@@ -159,12 +159,38 @@ function locate(dir) {
   return { gitDir: path.resolve(gitDir), commonDir: path.resolve(dir, common || gitDir) };
 }
 
+// chaves locais como o PRÓPRIO git as lê (pentest 2026-11-30: o leitor de texto juntava a linha seguinte a um comentário
+// terminado em '\' e perdia a chave que o git lia). --no-includes: include.* já pausa por si, e nada de abrir o arquivo
+// incluído (caminho de rede). null = este git não lista com escopo (antigo): fica só o leitor de texto.
+function gitKeys(dir) {
+  const out = probe(['-C', dir, 'config', '--no-includes', '--list', '--show-scope', '--show-origin', '-z']);
+  if (out == null) return null;
+  const tok = out.split('\0'); const keys = []; const files = new Set();
+  for (let i = 0; i + 2 < tok.length; i += 3) {
+    const scope = tok[i], origin = tok[i + 1], kv = tok[i + 2];
+    if (scope !== 'local' && scope !== 'worktree') continue;
+    const nl = kv.indexOf('\n');
+    keys.push({ key: (nl < 0 ? kv : kv.slice(0, nl)).toLowerCase(), value: nl < 0 ? null : kv.slice(nl + 1) });
+    if (origin.startsWith('file:')) files.add(path.resolve(dir, origin.slice(5)));
+  }
+  return { keys, files: [...files] };
+}
+
 function check(dir) {
   const key = String(dir);
   const loc = locate(key);
   const hit = cache.get(key);
   if (hit && hit.loc === (loc && loc.gitDir) && hit.sig === sigOf(hit.files)) return hit.result;
   const r = scanRepo(key, loc);
+  if (loc) {
+    const g = gitKeys(key);
+    if (g) {
+      const risky = new Set(r.risky);
+      for (const { key: k, value } of g.keys) if (isRisky(k, value)) risky.add(k);
+      r.risky = [...risky].slice(0, 20);
+      for (const f of g.files) if (!r.files.some(x => x.file === f)) { let st = null; try { st = fs.statSync(f); } catch {} r.files.push({ file: f, mtimeMs: st ? st.mtimeMs : 0, size: st ? st.size : -1 }); }
+    }
+  }
   const result = r.risky.length ? { ok: false, paused: true, reason: PAUSED_MSG, keys: r.risky } : { ok: true, repo: r.repo };
   cache.set(key, { loc: loc && loc.gitDir, files: r.files, sig: r.files.map(f => `${f.file}|${f.mtimeMs}|${f.size}`).join('\n'), result });
   if (cache.size > 200) cache.delete(cache.keys().next().value);

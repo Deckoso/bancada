@@ -137,3 +137,15 @@ test('descoberta igual à do git: .git vazio (o git sobe ao pai), .git/commondir
   // repositório comum segue normal
   assert.equal(gs.check(repo().root).ok, true);
 });
+
+// pentest 2026-11-30 (F-001): o leitor de texto divergia do git — comentário terminado em "\" escondia a chave seguinte
+test('a config é lida pelo próprio git: comentário terminado em barra invertida não esconde a chave', async () => {
+  const { root, mark } = repo();
+  fs.writeFileSync(path.join(root, '.gitattributes'), '*.txt filter=a\n');
+  fs.appendFileSync(path.join(root, '.git', 'config'), `[filter "a"]\n# nota \\\n\tclean = touch "${mark}"; cat\n[core]\n; \\\n\tpager = x\n`);
+  assert.equal(gs.parseConfig(fs.readFileSync(path.join(root, '.git', 'config'), 'utf8')).some(k => k.key === 'filter.a.clean'), false, 'o leitor de texto sozinho não vê');
+  const r = gs.check(root);
+  assert.equal(r.ok, false); assert.ok(r.keys.includes('filter.a.clean') && r.keys.includes('core.pager'), r.keys.join());
+  fs.appendFileSync(path.join(root, 'a.txt'), 'b\n'); await git.status(root); await files.list(root, '');
+  assert.equal(fs.existsSync(mark), false, 'o filtro nunca rodou');
+});
