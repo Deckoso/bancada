@@ -35,9 +35,13 @@ const BLOCKED = new Set(['app:pickFolder', 'app:openInCursor', 'app:importPrompt
   'voice:status', 'voice:download', 'voice:cancel', 'voice:setModel', 'voice:transcribe', 'voice:openHelp',
   'shot:screen', 'shot:send', 'shot:cancel', 'shot:abort', 'shot:status',
   // v0.8: atualização é do computador
-  'update:status', 'update:check', 'update:setAuto']);
+  'update:status', 'update:check', 'update:setAuto',
+  // v0.9 github: no celular só VER o estado da nuvem (github:estado, em REMOTE_OK). Guardar, mandar, trazer, criar, contas,
+  // login, instalar e baixar projeto são ações de git/rede do computador e ficam bloqueadas.
+  'github:guardar', 'github:mandar', 'github:trazer', 'github:criar', 'github:contas', 'github:trocarConta', 'github:finishLogin',
+  'github:instalar', 'github:cancelar', 'github:repos', 'github:raiz', 'github:clonar']);
 // e qualquer canal novo dessas famílias, mesmo que esquecido na lista acima
-const BLOCKED_PREFIX = /^(voice|shot|update):/;
+const BLOCKED_PREFIX = /^(voice|shot|update):/;   // v0.9 github: github:* é bloqueado por lista, exceto github:estado
 // Lista de LIBERAÇÃO: só estes canais são atendidos para o celular. Canal novo no index.js fica bloqueado até alguém
 // decidir e pôr aqui ou em BLOCKED (o teste "todo canal classificado" falha enquanto isso não acontece).
 const REMOTE_OK = new Set([
@@ -52,6 +56,7 @@ const REMOTE_OK = new Set([
   'engines:list', 'engines:check', 'engines:details', 'engines:suggest', 'ai:installed', 'ai:status',
   // arquivos e git dentro do projeto; foto do celular → anexo
   'files:roots', 'files:list', 'files:read', 'git:status', 'git:diff', 'git:commit', 'attach:image',
+  'github:estado',   // v0.9 github: só leitura (o estado em português)
   // sessões, resumo, faixa de atividade, servidores (leitura), layout (leitura)
   'sessions:forProject', 'sessions:unassigned', 'sessions:assign', 'sessions:rescan', 'summary:refresh', 'summary:status',
   'activity:list', 'servers:list', 'ui:layoutGet',
