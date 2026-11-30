@@ -598,7 +598,11 @@ function registerIpc() {
     if (dest) {
       const text = plat.quotePath(r.file) + ' ';
       out.pasted = !!ptys.paste(dest, text);
-      if (out.pasted) out.undo = snipUndo.record(dest, text, r.file);
+      // Claude/Codex/agy transformam o caminho colado num chip ([Image #1]): apagar por backspaces levaria junto o que a
+      // pessoa já tinha digitado (provado no Claude Code 2.1.332). Nelas não há "Desfazer": quem tira é a própria pessoa.
+      let fg = ''; try { fg = String(ptys.foreground(dest) || ''); } catch {}
+      out.ai = isClaudeFg(fg) || /^(codex|agy|gemini)$/i.test(fg);
+      if (out.pasted && !out.ai) out.undo = snipUndo.record(dest, text, r.file);
     }
     if (!plat.IS_WIN) { try { out.perm = systemPreferences.getMediaAccessStatus('screen'); } catch {} }
     return out;

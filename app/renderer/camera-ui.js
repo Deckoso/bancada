@@ -59,7 +59,8 @@
     finally { busy = false; waitPill(false); }
     if (!r) { if (native) toast('Nenhum recorte chegou (cancelado ou demorou mais de 30 s).', 4000); return; }
     if (!r.pasted) { toast(`O terminal ${name} não está mais aberto: o recorte ficou salvo nos anexos da Bancada.`, 6000); return; }
-    undoToast(name, r.undo);
+    if (r.undo) undoToast(name, r.undo);
+    else toast(r.ai ? `Recorte colado em ${name} (para tirar, apague o [Image] no terminal)` : `Recorte colado em ${name}`, 3500);
     if (r.via === 'mac' && r.perm && r.perm !== 'granted') toast(`Se a imagem saiu só com o papel de parede, falta a permissão de Gravação de Tela: ${T.screenHelp}`, 8000);
     if (window.Terminals) window.Terminals.focus(target);
   }
