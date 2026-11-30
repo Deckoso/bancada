@@ -14,15 +14,16 @@ const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;   // arquivos de terminais que sumiram
 
 // controle (menos \n), C1, separadores de linha/parágrafo, marcas invisíveis de direção e BOM — montado por faixas de código
-const INVISIBLE = new RegExp('[' + [[0, 9], [0x0b, 0x1f], [0x7f, 0x9f], [0x200b, 0x200f], [0x2028, 0x2029], [0x202a, 0x202e], [0x2060, 0x2069], [0xfeff, 0xfeff]]
+const INVISIBLE = new RegExp('[' + [[0, 9], [0x0b, 0x1f], [0x7f, 0x9f], [0x200b, 0x200f], [0x2028, 0x2029], [0x202a, 0x202e], [0x2060, 0x2069], [0x00ad, 0x00ad], [0x061c, 0x061c], [0x180e, 0x180e], [0x3164, 0x3164], [0xfe00, 0xfe0f], [0xfeff, 0xfeff]]
   .map(([a, b]) => String.fromCharCode(a) + '-' + String.fromCharCode(b)).join('') + ']', 'g');
+const TAGS = /[\u{E0000}-\u{E007F}]/gu;   // revisão v0.9 LOW-7: texto escondido em "tags" Unicode
 
 // tira controle (menos \n), C1, marcas invisíveis de direção, junta linhas em branco e corta no teto
 function cleanContext(text, max = MAX_CHARS) {
   let t = String(text == null ? '' : text)
     .replace(/\r\n?/g, '\n')
     .replace(/\t/g, ' ')
-    .replace(INVISIBLE, '')
+    .replace(INVISIBLE, '').replace(TAGS, '')
     .replace(/[ ]{2,}/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();

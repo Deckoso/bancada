@@ -111,7 +111,7 @@ class CodexBridge {
     let child;
     try { child = this.spawn(l.cmd, l.args, { stdio: ['pipe', 'pipe', 'pipe'], env: this.env, windowsHide: true, ...l.opts }); }
     catch (e) { this.onDead(null, `não abriu: ${e.code || e.message}`); return; }
-    this.proc = child; this.ready = false; this.buf = '';
+    this.proc = child; this.ready = false; this.buf = ''; this.startedAt = this.now();
     child.on('error', (e) => { if (this.proc === child) this.onDead(child, `erro: ${e.code || e.message}`); });
     child.on('exit', (code, sig) => { if (this.proc === child) this.onDead(child, `saiu (${sig || code})`); });
     if (child.stdin) child.stdin.on('error', () => {});
@@ -143,9 +143,9 @@ class CodexBridge {
     const p = this.proc; this.proc = null; this.ready = false;
     if (!p) return;
     try { p.kill('SIGTERM'); } catch {}
-    clearTimeout(this.killTimer);
-    this.killTimer = setTimeout(() => { try { p.kill('SIGKILL'); } catch {} }, KILL_GRACE_MS); if (this.killTimer.unref) this.killTimer.unref();
-    p.once && p.once('exit', () => clearTimeout(this.killTimer));
+    // um timer por processo (revisão v0.9 LOW-5): matar o B não cancela o SIGKILL ainda pendente do A
+    const t = setTimeout(() => { try { p.kill('SIGKILL'); } catch {} }, KILL_GRACE_MS); if (t.unref) t.unref();
+    p.once && p.once('exit', () => clearTimeout(t));
   }
 
   // encerra com o último Codex
@@ -205,7 +205,9 @@ class CodexBridge {
       if (timedOut) return this.fail(child, timedOut.reason);
       this.setLimits(lim.status === 'fulfilled' ? parseLimits(lim.value, this.now()) : null);
       if (thr.status === 'fulfilled') this.setThreads(parseThreads(thr.value));
-      if (lim.status === 'fulfilled' || thr.status === 'fulfilled') this.restarts = 0;     // funcionou: zera a contagem de reinícios
+      // funcionou E ficou de pé por mais de 60 s: só então zera a contagem (revisão v0.9 LOW-4: senão um app-server que
+      // responde uma vez e cai reabriria para sempre)
+      if ((lim.status === 'fulfilled' || thr.status === 'fulfilled') && this.now() - (this.startedAt || 0) > 60000) this.restarts = 0;
       this.lastPollAt = this.now();
     } finally { this.polling = false; }
     if (this.proc === child && this.ready) this.schedule();

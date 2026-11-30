@@ -104,7 +104,7 @@ test('chamada sem resposta em 5 s (aqui 40 ms): derruba e reinicia com espera cr
   b.stop();
 });
 
-test('processo que cai: reinicia e, se voltar a funcionar, zera a contagem de reinícios', async () => {
+test('processo que cai: reinicia; a contagem só zera depois de 60 s de pé (não reabre para sempre)', async () => {
   let n = 0;
   const { spawn, spawned } = fakeSpawn((c, m) => {
     if (m.method === 'initialize') { c.reply(m.id, {}); return; }
@@ -114,7 +114,7 @@ test('processo que cai: reinicia e, se voltar a funcionar, zera a contagem de re
   const b = new CodexBridge({ bin: '/bin/codex', spawn, win: false, backoff: [10, 10, 10], pollMs: 10000 });
   b.setCount(1);
   assert.ok(await until(() => b.limits && b.state().status === 'ready', 3000));
-  assert.equal(spawned.length, 2); assert.equal(b.restarts, 0);
+  assert.equal(spawned.length, 2); assert.equal(b.restarts, 1, 'voltou agora: ainda não zera');
   b.stop();
 });
 

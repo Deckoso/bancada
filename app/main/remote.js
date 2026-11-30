@@ -277,6 +277,7 @@ class Remote {
     if (m.ch === 'pty:write' || m.ch === 'pty:resize') { const fn = this.handlers.get(m.ch); if (fn) fn(...m.args); return; }
     const reply = (r) => { if (client.ws.readyState === 1) client.ws.send(JSON.stringify({ id: m.id, ...r })); };
     if (BLOCKED.has(m.ch) || BLOCKED_PREFIX.test(String(m.ch)) || !REMOTE_OK.has(m.ch)) return reply({ ok: false, error: 'não disponível no acesso remoto', code: 'REMOTE_BLOCKED' });
+    if (m.ch === 'github:estado') m.args = [Array.isArray(m.args) ? m.args[0] : undefined];   // revisão v0.9 HIGH-1: o celular não dispara fetch
     if (m.ch === 'perm:answer') { const bad = permArgsBad(m.args); if (bad) return reply({ ok: false, error: bad, code: 'INVALID' }); }   // v0.9 permissão
     const fn = this.handlers.get(m.ch);
     if (!fn) return reply({ ok: false, error: 'canal desconhecido', code: 'ERR' });

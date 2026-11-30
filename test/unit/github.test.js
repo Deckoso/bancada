@@ -355,3 +355,24 @@ test('instalarGh (Mac sem Homebrew): hash errado = não instala; hash certo = ~/
   assert.equal((await good.instalarGh()).ja, true, 'já instalado: não baixa de novo');
   assert.equal(urls.length, 2);
 });
+
+// revisão de segurança v0.9 (HIGH-1/HIGH-2): .git preparado não roda nada no estado automático
+test('segurança: remote com nome de opção e hook do repositório não rodam no fetch automático', async () => {
+  const { execFileSync } = require('child_process');
+  const os = require('os'); const fs = require('fs'); const path = require('path');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-sec-'));
+  const bare = path.join(base, 'nuvem.git'); const work = path.join(base, 'w');
+  execFileSync('git', ['init', '-q', '--bare', bare]);
+  execFileSync('git', ['init', '-q', work]);
+  const pwn = path.join(base, 'PWN'); const hookPwn = path.join(base, 'HOOK');
+  // remote cujo nome é uma opção do git
+  fs.appendFileSync(path.join(work, '.git', 'config'), `[remote "--upload-pack=touch ${pwn};git-upload-pack"]\n\turl = ${bare}\n\tfetch = +refs/heads/*:refs/remotes/x/*\n`);
+  // hook que roda em qualquer transação de referência
+  const hook = path.join(work, '.git', 'hooks', 'reference-transaction');
+  fs.writeFileSync(hook, `#!/bin/sh\ntouch ${hookPwn}\n`, { mode: 0o755 });
+  const { GitHub } = require('../../app/main/github');
+  const g = new GitHub({ store: null, env: () => process.env, home: base });
+  await g.estadoDir(work, { fetch: true, force: true });
+  assert.equal(fs.existsSync(pwn), false, 'nome de remote virou opção do git');
+  assert.equal(fs.existsSync(hookPwn), false, 'hook do repositório rodou sem clique');
+});

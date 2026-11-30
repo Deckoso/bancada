@@ -75,7 +75,7 @@ class Worktrees {
   // dir: pasta onde ficam as cópias (<pasta de dados da Bancada>/worktrees) · store: banco (tabela tasks)
   constructor({ store, dir }) {
     this.store = store; this.base = path.resolve(dir);
-    this.noHooks = path.join(this.base, '.sem-hooks');     // pasta que não existe: o git não acha hook nenhum
+    this.noHooks = process.platform === 'win32' ? 'NUL' : '/dev/null';   // revisão v0.9 LOW-3: nada que o agente da tarefa possa plantar
     this.ident = new Map();
   }
 
@@ -196,9 +196,9 @@ class Worktrees {
     if (!fs.existsSync(task.path)) throw fail('ORPHAN', 'a pasta desta tarefa não existe mais');
     this.assertSafe(task.path);
     const range = `${task.base_branch}...${task.branch}`;
-    const names = await this.git(task.path, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--name-status', '-z', range]);
-    const stat = await this.git(task.path, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--shortstat', range]);
-    const ahead = await this.git(task.path, ['rev-list', '--count', `${task.base_branch}..${task.branch}`]);
+    const names = await this.git(task.path, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--name-status', '-z', '--end-of-options', range]);
+    const stat = await this.git(task.path, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--shortstat', '--end-of-options', range]);
+    const ahead = await this.git(task.path, ['rev-list', '--count', '--end-of-options', `${task.base_branch}..${task.branch}`]);
     const dirty = await this.git(task.path, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
     return { task, baseBranch: task.base_branch, ahead: Number(ahead.out.trim()) || 0, files: names.ok ? parseNameStatus(names.out) : [],
       shortstat: stat.out.trim(), dirty: dirty.ok ? parsePorcelain(dirty.out) : [] };
@@ -227,7 +227,7 @@ class Worktrees {
       await this.must(task.path, ['add', '-A'], { write: true });
       await this.must(task.path, ['commit', '-F', '-'], { write: true, input: msg.slice(0, 2000), env, timeout: 60000 });
     }
-    const ahead = Number((await this.git(task.path, ['rev-list', '--count', `${task.base_branch}..${task.branch}`])).out.trim()) || 0;
+    const ahead = Number((await this.git(task.path, ['rev-list', '--count', '--end-of-options', `${task.base_branch}..${task.branch}`])).out.trim()) || 0;
     if (!ahead) return { merged: false, empty: true, message: 'a tarefa não tem nenhuma mudança salva para juntar' };
     const m = await this.git(root, ['merge', '--no-ff', '-m', `Junta a tarefa "${task.name}"`, task.branch], { write: true, env, timeout: 60000 });
     if (!m.ok) {

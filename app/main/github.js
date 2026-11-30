@@ -126,7 +126,17 @@ function slugValido(s) { const m = SLUG_RE.exec(String(s == null ? '' : s)); ret
 const LOGIN_RE = /^[A-Za-z0-9-]{1,39}$/;
 
 // arquivos que quase sempre guardam senha/chave: não vão para a nuvem sem a pessoa confirmar
-const SEGREDO_RE = /(^|\/)(\.env(\.[^/]*)?|[^/]*\.(pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa|dsa)|credentials\.json|\.netrc)$/i;
+// desliga hooks por variável de ambiente (vale para o git chamado direto e para o git que o gh chama)
+function noHooks(env, win) {
+  const n = Number(env.GIT_CONFIG_COUNT) || 0;
+  env[`GIT_CONFIG_KEY_${n}`] = 'core.hooksPath'; env[`GIT_CONFIG_VALUE_${n}`] = win ? 'NUL' : '/dev/null';
+  env.GIT_CONFIG_COUNT = String(n + 1);
+  return env;
+}
+// nome de remote/branch que vira argumento do git: nunca começa com "-" (viraria opção — revisão v0.9, HIGH-1)
+const REMOTE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+const BRANCH_OK = (b) => typeof b === 'string' && /^[A-Za-z0-9._][A-Za-z0-9._\/-]{0,199}$/.test(b) && !b.includes('..');
+const SEGREDO_RE = /(^|\/)(\.env(\.[^/]*)?|[^/]*\.(pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa|dsa)|credentials\.json|\.netrc|\.npmrc|\.pypirc|[^/]*\.(p8|keystore|jks)|service-account[^/]*\.json|\.aws\/credentials)$/i;
 const SEGREDO_OK_RE = /\.(example|sample|template|dist)$/i;
 function arquivosSecretos(files) {
   return (files || []).map(f => String(f.path)).filter(p => SEGREDO_RE.test(p.replace(/\\/g, '/')) && !SEGREDO_OK_RE.test(p));
@@ -214,12 +224,16 @@ class GitHub {
   _git(dir, args, o = {}) {
     const read = o.read !== false;
     const env = this.env('git'); if (read) env.GIT_OPTIONAL_LOCKS = '0';
+    // segurança (revisão v0.9, HIGH-2): hooks do repositório NUNCA rodam no que a Bancada faz sozinha (estado, fetch
+    // automático). Só nos cliques explícitos (Guardar/Mandar/Trazer: o.hooks === true) o projeto roda os hooks dele (husky).
+    if (o.hooks !== true) noHooks(env, this.win);
     return runBin('git', [...SAFE_GIT, ...(o.pre || []), '-C', dir, ...args], { cwd: dir, timeout: o.timeout || T_GIT, input: o.input, env });
   }
   _gh(args, o = {}) {
     const bin = this.ghBin();
     if (!bin) return Promise.resolve({ ok: false, code: -1, out: '', err: 'gh não instalado', missing: true });
-    return runBin(bin, args, { cwd: o.cwd || this.home, timeout: o.timeout || T_GH, env: this.env('gh') });
+    const env = this.env('gh'); noHooks(env, this.win);   // o git que o gh chama (clone, repo create --push) também sem hooks
+    return runBin(bin, args, { cwd: o.cwd || this.home, timeout: o.timeout || T_GH, env });
   }
 
   // ---------- projeto → pasta ----------
@@ -240,9 +254,9 @@ class GitHub {
 
   // ---------- estado ----------
   async _remoteName(dir, upstream) {
-    if (upstream && upstream.includes('/')) return upstream.split('/')[0];
+    if (upstream && upstream.includes('/')) { const n = upstream.split('/')[0]; return REMOTE_RE.test(n) ? n : null; }
     const r = await this._git(dir, ['remote']);
-    const names = r.ok ? r.out.split('\n').map(s => s.trim()).filter(Boolean) : [];
+    const names = r.ok ? r.out.split('\n').map(s => s.trim()).filter(n => REMOTE_RE.test(n)) : [];
     return names.includes('origin') ? 'origin' : names[0] || null;
   }
   async _readState(dir) {
@@ -268,7 +282,7 @@ class GitHub {
     const last = this.lastFetch.get(dir) || 0;
     if (!force && Date.now() - last < FETCH_MIN_MS) return Promise.resolve({ skipped: true });
     this.lastFetch.set(dir, Date.now());
-    const pr = this._git(dir, ['fetch', '--quiet', '--no-tags', '--no-recurse-submodules', remoteName], { read: false, timeout: T_FETCH })
+    const pr = this._git(dir, ['fetch', '--quiet', '--no-tags', '--no-recurse-submodules', '--end-of-options', remoteName], { read: false, timeout: T_FETCH })
       .then(r => ({ ok: r.ok, offline: !r.ok, err: redact(r.err) }))
       .finally(() => this.fetching.delete(dir));
     this.fetching.set(dir, pr);
@@ -358,7 +372,7 @@ class GitHub {
       if (!add.ok) return { ok: false, code: 'GIT', message: 'Não consegui preparar os arquivos.', ajuda: textoAjuda('o git não conseguiu preparar os arquivos para guardar a versão.', add.err), estado: s };
       const id = await this._identity(dir);
       // a mensagem vai por stdin (-F -): sem limite de linha e sem interpretar nada
-      const c = await this._git(dir, ['commit', '-F', '-'], { pre: id, input: texto, read: false, timeout: 60000 });
+      const c = await this._git(dir, ['commit', '-F', '-'], { pre: id, input: texto, read: false, hooks: true, timeout: 60000 });
       if (!c.ok) return { ok: false, code: 'GIT', message: 'Não consegui guardar a versão.', ajuda: textoAjuda('o git não conseguiu guardar a versão.', c.err || c.out), estado: await this.estadoDir(dir) };
       const h = await this._git(dir, ['rev-parse', '--short', 'HEAD']);
       return { ok: true, hash: h.ok ? h.out.trim() : null, arquivos: list.length, message: 'Versão guardada neste computador.', estado: await this.estadoDir(dir) };
@@ -379,8 +393,9 @@ class GitHub {
       if (s.semCommits) return { ok: false, code: 'NADA', message: 'Ainda não há versão guardada para mandar. Guarde uma versão primeiro.', estado: s };
       if (!s.canMandar) return { ok: true, nada: true, message: s.changed ? 'As mudanças ainda não viraram uma versão. Guarde uma versão primeiro.' : 'Não falta mandar nada.', estado: s };
       // nunca --force; sem upstream, cria o vínculo (-u) com a nuvem
-      const args = s.upstream ? ['push'] : ['push', '-u', s.remote.name, s.branch];
-      const r = await this._git(dir, args, { read: false, timeout: T_NET });
+      if (!s.upstream && (!REMOTE_RE.test(String(s.remote.name)) || !BRANCH_OK(s.branch))) return { ok: false, code: 'INVALID', message: 'O nome do remote ou da branch deste projeto é estranho; não vou mandar por segurança.' };
+      const args = s.upstream ? ['push'] : ['push', '-u', '--end-of-options', s.remote.name, s.branch];
+      const r = await this._git(dir, args, { read: false, hooks: true, timeout: T_NET });
       if (!r.ok) {
         const ex = explicarFalhaRede(r.err);
         const rejeitado = /rejected|non-fast-forward|fetch first/i.test(r.err);
@@ -402,7 +417,7 @@ class GitHub {
       if (s.ahead > 0 && s.behind > 0) return { ok: false, code: 'DIVERGIU', message: 'A nuvem e este computador mudaram ao mesmo tempo. A Bancada não junta sozinha: peça ajuda à IA.', ajuda: textoAjuda('a nuvem e a minha pasta ganharam versões diferentes ao mesmo tempo e preciso juntar sem perder nada.'), estado: s };
       if (!(s.behind > 0)) return { ok: true, nada: true, message: 'Não há novidade na nuvem.', estado: s };
       // --ff-only: só avança em linha reta. Se não der, o git não mexe em nada.
-      const r = await this._git(dir, ['pull', '--ff-only', '--no-rebase'], { read: false, timeout: T_NET });
+      const r = await this._git(dir, ['pull', '--ff-only', '--no-rebase'], { read: false, hooks: true, timeout: T_NET });
       if (!r.ok) {
         const ex = explicarFalhaRede(r.err);
         const sobrescreve = /would be overwritten|overwritten by merge|untracked working tree files/i.test(r.err);
@@ -530,13 +545,16 @@ class GitHub {
     if (!c.installed) return { ok: false, code: 'SEM_GH', message: 'Instale o GitHub CLI em Ajustes → Contas primeiro.' };
     if (!c.logged) return { ok: false, code: 'SEM_LOGIN', message: 'Conecte sua conta do GitHub primeiro.' };
     this.job = { kind: 'clone' };
+    // reserva o nome de forma atômica (revisão v0.9, LOW-1): se algo criar a pasta enquanto conferimos a conta, não clonamos
+    // e, se o clone falhar, só apagamos a pasta que NÓS criamos (vazia no início)
+    try { fs.mkdirSync(target); } catch { this.job = null; return { ok: false, code: 'PASTA_EXISTE', message: `Já existe uma pasta chamada "${name}" em ${real}.` }; }
     try {
       this.onLog({ kind: 'clone', text: `Baixando ${repo} para ${target}…\n` });
       const r = await this._gh(['repo', 'clone', repo, target], { cwd: real, timeout: T_JOB });
       if (!r.ok) {
         const ex = explicarFalhaRede(r.err);
         // se falhou no meio, não deixa pasta pela metade (só se fomos nós que criamos: ela não existia antes)
-        try { if (fs.existsSync(target)) fs.rmSync(target, { recursive: true, force: true }); } catch {}
+        try { fs.rmSync(target, { recursive: true, force: true }); } catch {}
         return { ok: false, code: ex ? ex.code : 'GH', message: ex ? ex.message : 'Não consegui baixar o projeto.', ajuda: textoAjuda('não consegui baixar um repositório do GitHub.', r.err) };
       }
       return { ok: true, dir: target, name };

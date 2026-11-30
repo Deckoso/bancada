@@ -32,9 +32,10 @@ function err(msg, code) { const e = new Error(msg); e.code = code; return e; }
 function pidAlive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
 
 // marcas de direção/invisíveis (Trojan Source) e controle, menos \n e \t — montado por faixas de código
-const INVISIBLE = new RegExp('[' + [[0, 8], [0x0b, 0x1f], [0x7f, 0x9f], [0x200b, 0x200f], [0x2028, 0x2029], [0x202a, 0x202e], [0x2060, 0x2069], [0xfeff, 0xfeff]]
+const INVISIBLE = new RegExp('[' + [[0, 8], [0x0b, 0x1f], [0x7f, 0x9f], [0x200b, 0x200f], [0x2028, 0x2029], [0x202a, 0x202e], [0x2060, 0x2069], [0x00ad, 0x00ad], [0x061c, 0x061c], [0x180e, 0x180e], [0x3164, 0x3164], [0xfe00, 0xfe0f], [0xfeff, 0xfeff]]
   .map(([a, b]) => String.fromCharCode(a) + '-' + String.fromCharCode(b)).join('') + ']', 'g');
-const plain = (v) => String(v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v)).replace(/\r\n?/g, '\n').replace(INVISIBLE, '');
+const TAGS = /[\u{E0000}-\u{E007F}]/gu;   // revisão v0.9 LOW-7: texto escondido em "tags" Unicode
+const plain = (v) => String(v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v)).replace(/\r\n?/g, '\n').replace(INVISIBLE, '').replace(TAGS, '');
 
 // o que o cartão mostra: o comando/arquivo INTEIRO (texto puro)
 function describeInput(tool, input) {
@@ -55,7 +56,10 @@ function describeInput(tool, input) {
 // SÓ as de destino "session" — uma sugestão para userSettings/projectSettings/localSettings gravaria no disco do usuário
 function cleanSuggestions(s) {
   if (!Array.isArray(s) || s.length > 10) return null;
-  const keep = s.filter(x => x && typeof x === 'object' && !Array.isArray(x) && typeof x.type === 'string' && x.type.length <= 40 && x.destination === 'session');
+  // revisão v0.9 LOW-6: lista fechada — regras e pastas (nunca a raiz/home inteira); mudar o modo só para aceitar edições
+  const okType = (x) => x.type === 'addRules' || (x.type === 'addDirectories' && Array.isArray(x.directories) && x.directories.every(d => typeof d === 'string' && d.length > 1 && !/^([A-Za-z]:)?[\\/]?$/.test(d) && d !== require('os').homedir()))
+    || (x.type === 'setMode' && x.mode === 'acceptEdits');
+  const keep = s.filter(x => x && typeof x === 'object' && !Array.isArray(x) && typeof x.type === 'string' && x.type.length <= 40 && x.destination === 'session' && okType(x));
   if (!keep.length) return null;
   const j = JSON.stringify(keep);
   return j.length <= MAX_SUGGESTIONS_BYTES ? JSON.parse(j) : null;
