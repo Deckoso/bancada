@@ -87,6 +87,8 @@
     app: { importPromptPad: call('app:importPromptPad'), pickFolder: call('app:pickFolder'), openInCursor: call('app:openInCursor') },
     capture: { submit: call('capture:submit'), hide: call('capture:hide'), onOpen: on('capture:open') },
     remote: null,
+    // v0.9 sinais: no celular só se lê a opção
+    sinais: { openingContext: call('sinais:openingContext'), setOpeningContext: null },
     asks: { list: call('asks:list'), answer: call('asks:answer'), dismiss: call('asks:dismiss'), onChanged: on('asks:changed') },
   activity: { list: call('activity:list'), onChanged: on('activity:changed') },
   pulse: { list: call('pulse:list'), onChanged: on('pulse:changed') },

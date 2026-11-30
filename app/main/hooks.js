@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const plat = require('./platform');
 const { pendingLaunches } = require('./activity');
+const openingContext = require('./opening-context');   // v0.9 sinais: SessionStart
 
 const MAX_LOG = 256 * 1024;
 const STALE_MS = 10 * 60 * 1000;      // trabalhando sem evento por 10 min → "?" (ex.: Esc no meio, que não dispara Stop)
@@ -26,7 +27,7 @@ const EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFai
 const LIMIT_ERRORS = new Set(['rate_limit', 'billing_error']);
 const AUTH_ERRORS = new Set(['authentication_failed', 'oauth_org_not_allowed', 'account_on_hold', 'verification_required', 'cloud_credential_error']);
 // v0.9 sinais: o fim da conversa/turno não pode ficar para trás (Windows roda os outros em segundo plano)
-const SYNC_EVENTS = new Set(['Stop', 'StopFailure', 'SessionEnd']);
+const SYNC_EVENTS = new Set(['Stop', 'StopFailure', 'SessionEnd', 'SessionStart']);   // SessionStart imprime o contexto: precisa esperar
 const FAIL_STATES = new Set(['limit', 'auth', 'error']);
 const FAIL_STOP_GRACE_MS = 5000;    // um Stop logo depois do StopFailure não apaga o erro
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
@@ -237,6 +238,10 @@ class ClaudeHooks {
   setup() {
     fs.mkdirSync(this.eventsDir, { recursive: true, mode: 0o700 });
     try { fs.chmodSync(this.dir, 0o700); fs.chmodSync(this.eventsDir, 0o700); } catch {}
+    // v0.9 sinais: contexto de abertura (context/<terminal>.txt); arquivos de terminais que sumiram há mais de 7 dias saem
+    const ctxDir = path.join(this.dir, 'context');
+    fs.mkdirSync(ctxDir, { recursive: true, mode: 0o700 }); try { fs.chmodSync(ctxDir, 0o700); } catch {}
+    openingContext.configure(this.dir); openingContext.sweep(ctxDir);
     const hooks = {};
     const psFallback = this.win && (!!this.env.BANCADA_HOOKS_PS || CMD_UNSAFE.test(this.dir) || CMD_UNSAFE.test(String(this.exe)));
     if (this.win && !psFallback) {
@@ -250,6 +255,8 @@ class ClaudeHooks {
         if (!SYNC_EVENTS.has(ev)) h.async = true;
         hooks[ev] = [{ hooks: [h] }];
       }
+      // v0.9 sinais: o mesmo hook.js imprime o contexto de abertura no SessionStart
+      hooks.SessionStart = [{ hooks: [{ type: 'command', command: plat.sys32('cmd.exe'), args: ['/d', '/c', cmd, 'SessionStart'], timeout: 10 }] }];
     } else if (this.win) {
       // Windows (reserva): PowerShell chamado direto (forma "exec", sem shell — funciona com ou sem o Git Bash). Em segundo plano
       // (async) para o Claude não esperar o PowerShell abrir a cada ferramenta; só o Stop espera, para o "terminou"
@@ -261,11 +268,19 @@ class ClaudeHooks {
         if (!SYNC_EVENTS.has(ev)) h.async = true;
         hooks[ev] = [{ hooks: [h] }];
       }
+      // v0.9 sinais: contexto de abertura (SessionStart) em PowerShell
+      const ctxPs = path.join(this.dir, 'context.ps1');
+      fs.writeFileSync(ctxPs, '\ufeff' + openingContext.contextScriptPs(ctxDir), { mode: 0o600 });
+      hooks.SessionStart = [{ hooks: [{ type: 'command', command: plat.powershellExe(), args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ctxPs, 'SessionStart'], timeout: 10 }] }];
     } else {
       const emit = path.join(this.dir, 'emit.sh');
       fs.writeFileSync(emit, emitScript(this.eventsDir), { mode: 0o700 });
       fs.chmodSync(emit, 0o700);
       for (const ev of EVENTS) hooks[ev] = [{ hooks: [{ type: 'command', command: `/bin/sh ${q(emit)} ${ev}`, timeout: 5 }] }];
+      // v0.9 sinais: contexto de abertura (SessionStart) — imprime o texto que a Bancada escreveu para este terminal
+      const ctx = path.join(this.dir, 'context.sh');
+      fs.writeFileSync(ctx, openingContext.contextScript(ctxDir), { mode: 0o700 }); fs.chmodSync(ctx, 0o700);
+      hooks.SessionStart = [{ hooks: [{ type: 'command', command: `/bin/sh ${q(ctx)}`, timeout: 5 }] }];
     }
     // v0.4: as ferramentas de cartão só perguntam ao usuário (não leem nem gravam nada): liberadas sem pedir permissão
     const permissions = { allow: ['mcp__bancada__lista', 'mcp__bancada__perguntar', 'mcp__bancada__pendencias'] };

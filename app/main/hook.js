@@ -31,6 +31,17 @@ function append(file, text) {
   return false;
 }
 
+// v0.9 sinais (A3): SessionStart não registra nada — imprime o contexto de abertura deste terminal (context/<id>.txt, escrito
+// pela Bancada antes de abrir o terminal), no formato que o Claude espera. Sem arquivo ou sem texto: não imprime nada.
+const CTRL = /[\x00-\x09\x0b-\x1f\x7f]/g;
+function contextJson(dir, id) {
+  if (!valid(id, 'SessionStart')) return null;
+  try {
+    const t = fs.readFileSync(path.join(dir, 'context', `${id}.txt`)).subarray(0, 6000).toString('utf8').replace(CTRL, '');
+    return t.trim() ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: t } }) : null;
+  } catch { return null; }
+}
+
 function main() {
   const ev = process.argv[2];
   const id = process.env.BANCADA_TERM_ID;
@@ -40,10 +51,15 @@ function main() {
   process.stdin.on('data', (c) => { if (size < MAX_IN) { chunks.push(c); size += c.length; } });
   process.stdin.on('error', () => process.exit(0));
   process.stdin.on('end', () => {
+    if (ev === 'SessionStart') {
+      const out = contextJson(__dirname, id);
+      if (out) { process.stdout.write(out + '\n', () => process.exit(0)); return; }
+      process.exit(0);
+    }
     if (valid(id, ev)) append(path.join(__dirname, 'events', `${id}.log`), line(ev, Buffer.concat(chunks).toString('utf8')));
     process.exit(0);
   });
 }
 
 if (require.main === module) main();
-module.exports = { clip, line, valid };
+module.exports = { clip, line, valid, contextJson };

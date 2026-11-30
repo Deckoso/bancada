@@ -35,7 +35,9 @@ const BLOCKED = new Set(['app:pickFolder', 'app:openInCursor', 'app:importPrompt
   'voice:status', 'voice:download', 'voice:cancel', 'voice:setModel', 'voice:transcribe', 'voice:openHelp',
   'shot:screen', 'shot:send', 'shot:cancel', 'shot:abort', 'shot:status',
   // v0.8: atualização é do computador
-  'update:status', 'update:check', 'update:setAuto']);
+  'update:status', 'update:check', 'update:setAuto',
+  // v0.9 sinais: ligar/desligar o contexto de abertura é ajuste do computador (ler pode)
+  'sinais:setOpeningContext']);
 // e qualquer canal novo dessas famílias, mesmo que esquecido na lista acima
 const BLOCKED_PREFIX = /^(voice|shot|update):/;
 // Lista de LIBERAÇÃO: só estes canais são atendidos para o celular. Canal novo no index.js fica bloqueado até alguém
@@ -60,6 +62,8 @@ const REMOTE_OK = new Set([
   'pulse:list', 'limits:get', 'feedback:current', 'feedback:answer', 'feedback:dismiss',
   // aguardando decisão: links:readMd lê qualquer .md; settings:set muda atalho/skip padrão
   'links:resolve', 'links:readMd', 'settings:get', 'settings:set',
+  // v0.9 sinais: ler se o contexto de abertura está ligado
+  'sinais:openingContext',
 ]);
 // terminal de login das IAs (ai-login-*): nem abrir, nem digitar, nem ver pelo celular
 const isLoginTerm = (m) => /^pty:/.test(m.ch) && m.args && (/^ai-login-/.test(String(m.args[0] && typeof m.args[0] === 'object' ? m.args[0].id : m.args[0])));

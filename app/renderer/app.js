@@ -1138,13 +1138,19 @@
       const paths = h('textarea', { class: 'aurora-input', rows: 3 }); paths.value = (p.paths || []).join('\n');
       const aliases = h('input', { class: 'aurora-input', value: (p.aliases || []).join(', '), placeholder: 'outros nomes: meuapp, meu app' });
       const eng = engineSelect(p.engine_id);
-      c.append(h('h2', { text: p.name }), field('Nome', name), field('Tipo', kind), field('Motor (onde o Claude deste projeto roda)', eng),
+      // v0.9 sinais: o Claude abre sabendo onde parou (padrão ligado); só no computador
+      const openCtx = h('input', { type: 'checkbox', checked: true });
+      const openCtxRow = window.__REMOTE || !B.sinais || !B.sinais.setOpeningContext ? null
+        : h('label', { class: 'row small', title: 'O Claude abre sabendo o "onde parei", o próximo passo e até 5 pendências deste projeto.' }, openCtx, h('span', { text: ' Claude abre sabendo onde parei' }));
+      if (openCtxRow) B.sinais.openingContext(p.id).then((on) => { openCtx.checked = !!on; }).catch(() => {});
+      c.append(h('h2', { text: p.name }), field('Nome', name), field('Tipo', kind), field('Motor (onde o Claude deste projeto roda)', eng), ...(openCtxRow ? [openCtxRow] : []),
         field('Pastas do projeto (uma por linha)', paths), field(`Apelidos (ajudam a achar as sessões e o #tag do ${K.note})`, aliases),
         h('div', { class: 'row between' },
           h('button', { class: 'aurora-btn aurora-btn--text danger', onclick: async () => { if (!confirm(`Apagar ${p.name}? As notas somem da lista.`)) return; await B.projects.update(p.id, { deleted: true }); close(); await loadProjects(); go(focusProjects()[0] ? 'project' : 'today', focusProjects()[0] && focusProjects()[0].id); } }, 'Apagar projeto'),
           h('div', { class: 'row' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar'),
             h('button', { class: 'aurora-btn aurora-btn--primary', onclick: async () => {
               try {
+                if (openCtxRow) await B.sinais.setOpeningContext(p.id, openCtx.checked);
                 await B.projects.update(p.id, { name: name.value, kind: kind.value, engine_id: eng.value || null, paths: paths.value.split('\n').map(s => s.trim()).filter(Boolean), aliases: aliases.value.split(',').map(s => s.trim()).filter(Boolean) });
                 close(); await loadProjects(); renderSide(); renderHead(); renderPanel();
               } catch (e) { toast(e.message); }

@@ -60,7 +60,7 @@ test('hooks do Windows (reserva BANCADA_HOOKS_PS=1): PowerShell direto (sem shel
     assert.match(x.command, /powershell\.exe$/);
     assert.deepEqual(x.args.slice(0, 5), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File']);
     assert.equal(x.args[6], ev);
-    assert.equal(x.async, ['Stop', 'StopFailure', 'SessionEnd'].includes(ev) ? undefined : true, ev);
+    assert.equal(x.async, ['Stop', 'StopFailure', 'SessionEnd', 'SessionStart'].includes(ev) ? undefined : true, ev);
   }
   const raw = fs.readFileSync(path.join(dir, 'emit.ps1'));
   assert.deepEqual([...raw.slice(0, 3)], [0xef, 0xbb, 0xbf], 'BOM: o PowerShell 5.1 só lê acento em UTF-8 com BOM');

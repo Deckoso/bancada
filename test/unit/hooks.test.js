@@ -14,10 +14,10 @@ function mk() {
 }
 const emit = (dir, termId, ev, payload) => execFileSync('/bin/sh', [path.join(dir, 'emit.sh'), ev], { input: JSON.stringify(payload), env: { ...process.env, BANCADA_TERM_ID: termId } });
 
-test('settings.json tem os 16 hooks apontando para emit.sh (com aspas no caminho com espaço) e permissões fechadas', () => {
+test('settings.json tem os 16 hooks de evento + SessionStart apontando para emit.sh (com aspas no caminho com espaço) e permissões fechadas', () => {
   const { dir, h } = mk();
   const s = JSON.parse(fs.readFileSync(h.settingsFile, 'utf8'));
-  assert.deepEqual(Object.keys(s.hooks).sort(), ['Notification', 'PermissionDenied', 'PermissionRequest', 'PostCompact', 'PostToolUse', 'PostToolUseFailure', 'PreCompact', 'PreToolUse', 'SessionEnd', 'Stop', 'StopFailure', 'SubagentStart', 'SubagentStop', 'TaskCompleted', 'TaskCreated', 'UserPromptSubmit']);
+  assert.deepEqual(Object.keys(s.hooks).sort(), ['Notification', 'PermissionDenied', 'PermissionRequest', 'PostCompact', 'PostToolUse', 'PostToolUseFailure', 'PreCompact', 'PreToolUse', 'SessionEnd', 'SessionStart', 'Stop', 'StopFailure', 'SubagentStart', 'SubagentStop', 'TaskCompleted', 'TaskCreated', 'UserPromptSubmit']);
   assert.match(s.hooks.Stop[0].hooks[0].command, /^\/bin\/sh '.*hooks dir-.*\/emit\.sh' Stop$/);
   assert.equal(fs.statSync(path.join(dir, 'emit.sh')).mode & 0o777, 0o700);
   assert.equal(fs.statSync(h.settingsFile).mode & 0o777, 0o600);

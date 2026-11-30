@@ -18,6 +18,7 @@ const { Activity } = require('./activity');
 const { ProjectPulse } = require('./project-pulse');
 const { Servers } = require('./servers');
 const { AskBroker } = require('./asks');
+const openingContext = require('./opening-context');   // v0.9 sinais
 const { AiTools, IDS: AI_IDS, firstProjectDir } = require('./ai-tools');
 const files = require('./files');
 const links = require('./links');
@@ -399,6 +400,8 @@ function registerIpc() {
     if (row && project) {
       // terminal salvo: o processo principal decide pasta e comando (motor + foco no projeto); a página não escolhe
       const initialPrompt = initialPrompts.get(row.id) || null; initialPrompts.delete(row.id);
+      // v0.9 sinais: contexto de abertura (onde parei + próximo passo + pendências) que o hook SessionStart entrega ao Claude
+      if (row.startup === 'bancada:claude') { try { openingContext.prepareForTerminal(store, project, row.id); } catch (e) { log.warn('main', 'contexto de abertura: ' + errText(e)); } }
       const spec = launchSpec({ store, terminal: row, project, promptDir: path.join(USER_DIR, 'foco'), hooksSettings: hooks.settingsFile, extraDirs: [ANEXOS_DIR],
         bins: { claude: ai.find('claude'), codex: ai.find('codex'), google: ai.find('google') },
         bridge: { mcpConfig: (tid, pid) => asks.configFor(tid, pid), pluginDir: path.join(USER_DIR, PLUGIN_DIR_NAME) }, initialPrompt });
@@ -417,6 +420,9 @@ function registerIpc() {
     return asks.answer(v.text(id, 200), payload || {});
   });
   handle('asks:dismiss', (id) => asks.dismiss(v.text(id, 200)));
+  // v0.9 sinais: opção por projeto "Claude abre sabendo onde parou" (padrão ligado)
+  handle('sinais:openingContext', (pid) => openingContext.isEnabled(store, v.id(pid)));
+  handle('sinais:setOpeningContext', (pid, on) => openingContext.setEnabled(store, v.id(pid), !!on));
   handle('terminals:newConversation', (id) => { store.setTerminalSession(v.id(id), null); return true; });
   handle('terminals:reorder', (pid, ids) => { store.reorderTerminals(v.id(pid), v.idList(ids, 50)); return true; });
   handle('projects:reorder', (ids) => { store.reorderProjects(v.idList(ids, 200)); return true; });
