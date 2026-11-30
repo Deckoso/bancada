@@ -10,11 +10,15 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const plat = require('./platform');
+const { execFileSync } = require('child_process');
 
 // valem mais que a config do repositório; o diff ainda vai com --no-ext-diff --no-textconv
 // protocol.ext/fd: um remote "ext::<comando>" é um programa; a config local pode liberar — o -c da linha de comando vence
 // (pentest 2026-11-30: fetch automático do quadro Nuvem rodava o comando de um remote ext::)
-const SAFE_GIT = ['-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', '-c', 'protocol.ext.allow=never', '-c', 'protocol.fd.allow=never'];
+// safe.bareRepository=explicit: uma pasta de projeto que É um repositório bare (com core.worktree) não vira repositório sem
+// --git-dir explícito (pentest 2026-11-30: o git usava a config dela e a trava nem via repositório ali)
+const SAFE_GIT = ['-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', '-c', 'protocol.ext.allow=never', '-c', 'protocol.fd.allow=never',
+  '-c', 'safe.bareRepository=explicit'];
 const PAUSED_MSG = 'git pausado: este repositório define programas na configuração dele';
 const MAX_FILE = 256 * 1024;
 const MAX_INCLUDES = 10;
@@ -104,8 +108,8 @@ function expandInclude(p, baseDir) {
 }
 
 // lê a config local (e o que ela inclui) sem executar nada; devolve { files: [{file, mtimeMs, size}], risky: [chaves] }
-function scanRepo(dir) {
-  const loc = findGitDir(dir);
+function scanRepo(dir, located) {
+  const loc = located === undefined ? findGitDir(dir) : located;
   if (!loc) return { repo: false, files: [], risky: [] };
   const queue = [path.join(loc.commonDir, 'config'), path.join(loc.gitDir, 'config.worktree')];
   const seen = new Set(); const files = []; const risky = new Set();
@@ -133,12 +137,34 @@ function scanRepo(dir) {
 const cache = new Map();
 const sigOf = (files) => files.map(f => { let st = null; try { st = fs.statSync(f.file); } catch {} return `${f.file}|${st ? st.mtimeMs : 0}|${st ? st.size : -1}`; }).join('\n');
 
+// ---- onde o git acha o repositório (pentest 2026-11-30): a procura própria (findGitDir) diferia da do git — .git vazio
+// (o git sobe ao pai), arquivo .git/commondir, pasta que é um gitdir — e a trava conferia a config errada. Agora quem
+// responde é o próprio git, com o SAFE_GIT: `rev-parse` só descobre (não roda filtro, hook nem fsmonitor).
+const T_PROBE = 5000;
+function probe(args) {
+  try {
+    return execFileSync('git', [...SAFE_GIT, ...args], { encoding: 'utf8', timeout: T_PROBE, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
+      cwd: path.dirname(process.execPath),   // Windows: nunca procurar git.exe na pasta do projeto (LC-WIN-01)
+      stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' } });
+  } catch { return null; }
+}
+function locate(dir) {
+  let out = probe(['-C', dir, 'rev-parse', '--path-format=absolute', '--absolute-git-dir', '--git-common-dir']);
+  if (out == null) {   // git antigo (sem --path-format): o common-dir vem relativo à pasta
+    out = probe(['-C', dir, 'rev-parse', '--absolute-git-dir', '--git-common-dir']);
+    if (out == null) return null;
+  }
+  const [gitDir, common] = out.split(/\r?\n/);
+  if (!gitDir) return null;
+  return { gitDir: path.resolve(gitDir), commonDir: path.resolve(dir, common || gitDir) };
+}
+
 function check(dir) {
   const key = String(dir);
-  const loc = findGitDir(key);
+  const loc = locate(key);
   const hit = cache.get(key);
   if (hit && hit.loc === (loc && loc.gitDir) && hit.sig === sigOf(hit.files)) return hit.result;
-  const r = scanRepo(key);
+  const r = scanRepo(key, loc);
   const result = r.risky.length ? { ok: false, paused: true, reason: PAUSED_MSG, keys: r.risky } : { ok: true, repo: r.repo };
   cache.set(key, { loc: loc && loc.gitDir, files: r.files, sig: r.files.map(f => `${f.file}|${f.mtimeMs}|${f.size}`).join('\n'), result });
   if (cache.size > 200) cache.delete(cache.keys().next().value);
@@ -147,4 +173,4 @@ function check(dir) {
 
 function pausedError() { const e = new Error(PAUSED_MSG); e.code = 'GIT_PAUSED'; return e; }
 
-module.exports = { SAFE_GIT, PAUSED_MSG, check, parseConfig, findGitDir, scanRepo, isRisky, pausedError, _cache: cache };
+module.exports = { SAFE_GIT, PAUSED_MSG, check, parseConfig, findGitDir, locate, scanRepo, isRisky, pausedError, _cache: cache };

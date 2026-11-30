@@ -108,3 +108,32 @@ test('protocol.ext.allow + remote ext:: e gpg.ssh.defaultKeyCommand: pausado, e 
   assert.equal(gs.isRisky('submodule.a.update', '!touch x'), true);
   assert.equal(gs.isRisky('submodule.a.update', 'rebase'), false);
 });
+
+// pentest 2026-11-30 (F-002): a trava procurava o repositório de um jeito e o git de outro — conferia a config errada
+test('descoberta igual à do git: .git vazio (o git sobe ao pai), .git/commondir e pasta que é um repositório bare', async () => {
+  // A: projeto numa subpasta com .git vazio; a config que vale é a do pai
+  const a = repo();
+  fs.writeFileSync(path.join(a.root, '.gitattributes'), '* filter=b\n');
+  const app = path.join(a.root, 'app'); fs.mkdirSync(app); fs.writeFileSync(path.join(app, 'x.txt'), 'x\n');
+  a.g('add', '-A'); a.g('commit', '-q', '-m', 'app'); fs.mkdirSync(path.join(app, '.git'));
+  a.g('config', 'filter.b.clean', `touch "${a.mark}"; cat`);
+  assert.equal(gs.check(app).ok, false, '.git vazio: o git usa o .git do pai');
+  fs.appendFileSync(path.join(app, 'x.txt'), 'y\n'); await git.status(app);
+  assert.equal(fs.existsSync(a.mark), false);
+  // C: .git/commondir aponta outra pasta, cuja config o git lê
+  const c = repo(); const gd = path.join(c.root, '.git'); fs.mkdirSync(path.join(gd, 'esc'));
+  for (const f of ['HEAD', 'config', 'objects', 'refs']) fs.cpSync(path.join(gd, f), path.join(gd, 'esc', f), { recursive: true });
+  fs.writeFileSync(path.join(gd, 'commondir'), 'esc\n');
+  c.g('config', '--file', path.join(gd, 'esc', 'config'), 'core.pager', 'x');
+  assert.equal(gs.check(c.root).ok, false, 'commondir: a config de verdade é a de .git/esc');
+  // B: a pasta do projeto é um gitdir (bare + core.worktree): com o SAFE_GIT o git não a trata como repositório
+  const b = repo(); const bare = b.root + '-bare';
+  fs.cpSync(path.join(b.root, '.git'), bare, { recursive: true }); fs.cpSync(path.join(b.root, 'a.txt'), path.join(bare, 'a.txt'));
+  execFileSync('git', ['--git-dir=' + bare, 'config', 'core.bare', 'false']); execFileSync('git', ['--git-dir=' + bare, 'config', 'core.worktree', '.']);
+  fs.writeFileSync(path.join(bare, '.gitattributes'), '* filter=c\n');
+  execFileSync('git', ['--git-dir=' + bare, 'config', 'filter.c.clean', `touch "${b.mark}"; cat`]);
+  await git.status(bare); await gitview.status(bare);
+  assert.equal(fs.existsSync(b.mark), false, 'repositório bare embutido: nada roda');
+  // repositório comum segue normal
+  assert.equal(gs.check(repo().root).ok, true);
+});
