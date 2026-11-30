@@ -9,6 +9,7 @@
   // v0.7 Windows: Ctrl no lugar do ⌘ (com Shift onde a tecla sozinha é do terminal: Ctrl+T, Ctrl+J… o Claude usa)
   const WIN = T.win;
   const HOST = T.host;
+  const HOST_PATH_HINT = T.win ? 'C:\\caminho\\da\\pasta' : '/caminho/da/pasta';   // v0.9 várias pastas
   if (WIN) document.body.classList.add('win');
   const K = WIN ? { n: (i) => `Ctrl+${i}`, t: 'Ctrl+Shift+T', split: 'Ctrl+Shift+\\', enter: 'Ctrl+Enter', note: 'Alt+Espaço' }
     : { n: (i) => `⌘${i}`, t: '⌘T', split: '⌘\\', enter: '⌘↩', note: '⌥Space' };
@@ -34,6 +35,8 @@
     tree: null, focusTerm: null, cst: {}, ctx: {}, urls: {}, panelTab: load('bancada.panelTab', 'project'),
     cardOrder: load('bancada.cardOrder', CARD_IDS), collapsed: load('bancada.collapsed', { sessions: false, commands: true }),
   };
+  // v0.9 tarefa isolada: tarefas abertas por projeto (a lista vem do banco; o chip da aba cruza pelo caminho da cópia)
+  S.tasks = {}; S.orphanSeen = {};
   function load(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v || d; } catch { return d; } }
   function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 
@@ -88,6 +91,8 @@
     await loadLive();
     await restoreTree().catch(() => {});
     B.onDataChanged(async (ev) => {
+      // v0.9 tarefa isolada: tarefa criada/juntada/descartada (aqui ou em outro aparelho)
+      if (ev.kind === 'tasks' && ev.project_id) { await afterTaskChange(ev.project_id).catch(() => {}); return; }
       if (ev.kind === 'project' || ev.kind === 'items') {
         await loadProjects(); renderSide();
         if (S.view === 'project' && (!ev.project_id || ev.project_id === S.activeId)) { renderHead(); renderPanel(); }
@@ -245,6 +250,13 @@
     const actions = h('div', { class: 'head-actions no-drag' });
     if (p.status === 'focus') actions.appendChild(h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: () => park(p) }, 'Estacionar'));
     else actions.appendChild(h('button', { class: 'aurora-btn aurora-btn--primary sm', onclick: () => bringToFocus(p) }, 'Trazer para o foco'));
+    // v0.9 tarefa isolada: sempre à vista, com a explicação (data-help) — nunca escondido para quem está começando
+    if (dir && !window.__REMOTE) actions.appendChild(h('button', { class: 'aurora-btn aurora-btn--glass sm', 'data-help': TASK_HELP, title: TASK_HELP, onclick: () => newTaskModal(p) }, '+ Tarefa isolada'));
+    const myTasks = S.tasks[p.id] || [];
+    if (myTasks.length) {
+      const orph = myTasks.filter(k => k.status === 'orphan').length;
+      actions.appendChild(h('button', { class: `aurora-btn aurora-btn--glass sm ${orph ? 'task-warn' : ''}`, title: 'Tarefas isoladas deste projeto', onclick: () => tasksModal(p) }, `Tarefas · ${myTasks.length}${orph ? ` (${orph} sem pasta)` : ''}`));
+    }
     if (dir && !window.__REMOTE) actions.appendChild(h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: () => B.app.openInCursor(dir).catch(e => toast(e.message)) }, 'Abrir no Cursor'));
     actions.appendChild(h('button', { class: 'aurora-btn aurora-btn--glass sm icon', title: 'Ajustes do projeto', onclick: () => projectSettingsModal(p) }, '⋯'));
     head.appendChild(actions);
@@ -279,6 +291,7 @@
   }
 
   async function ensureLayout(p) {
+    if (!S.tasks[p.id]) await loadTasks(p.id);   // v0.9 tarefa isolada
     if (!S.layout[p.id]) {
       S.layout[p.id] = await B.terminals.list(p.id);
       if (!S.layout[p.id].length) {
@@ -365,6 +378,7 @@
       dotFor(id),
       h('span', { class: 'pane-title', text: m ? `${shortName(m.p.name)} · ${m.t.name}` : id }),
       stateOf(id) ? h('span', { class: `pane-state st-${stateOf(id)}`, text: STATE_LABEL[stateOf(id)] }) : null,
+      m && taskOf(m.t) ? taskChip(taskOf(m.t)) : null,   // v0.9 tarefa isolada
       h('span', { class: 'pane-extras' }, urlChips(id), ctxChip(id), window.CameraUI ? window.CameraUI.button(id) : null, window.VoiceUI ? window.VoiceUI.button(id) : null,
         n > 1 ? h('button', { class: 'pane-x', title: 'Fechar painel (o terminal continua rodando na aba)', onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); closePane(id); } }, '×') : null));
   }
@@ -510,6 +524,7 @@
         oncontextmenu: (e) => { e.preventDefault(); tabMenu(t); } },
         dotFor(t.id),
         h('span', { text: tabLabel(p, t) }),
+        taskOf(t) ? taskChip(taskOf(t)) : null,   // v0.9 tarefa isolada
         h('button', { class: 'tab-x', title: 'Fechar terminal', onclick: (e) => { e.stopPropagation(); closeTerminal(t); } }, '×'));
       draggable(el, { kind: 'tab', id: t.id, text: t.name });
       tabs.appendChild(el);
@@ -532,7 +547,10 @@
     const others = (S.layout[p.id] || []).filter(t => !visible.has(t.id));
     modal((c, close) => {
       const pick = (id, zone = 'right') => { close(); placeTab(id, S.focusTerm, zone); };
-      const add = async (t, zone) => { try { await B.terminals.save(t); } catch (e) { toast(e.message); return; } S.layout[p.id] = [...(S.layout[p.id] || []), t]; pick(t.id, zone); };
+      const add = async (t, zone) => {
+        // v0.9 várias pastas: terminal novo da divisão também pergunta a pasta
+        if ((p.paths || []).length > 1 && (/^bancada:(claude|codex|agy)$/.test(t.startup || '') || t.cwd === p.paths[0])) { const f = await pickProjectFolder(p); if (f === undefined) return; if (f) t.cwd = f; }
+        try { await B.terminals.save(t); } catch (e) { toast(e.message); return; } S.layout[p.id] = [...(S.layout[p.id] || []), t]; pick(t.id, zone); };
       const newClaude = (skip) => ({ id: newId(), project_id: p.id, name: skip ? 'claude ⚡' : 'claude', cwd: null, startup: 'bancada:claude', skip_perms: !!skip });
       const zone = h('select', { class: 'aurora-input sm' }, h('option', { value: 'right', text: 'à direita' }), h('option', { value: 'bottom', text: 'abaixo' }));
       c.append(h('h2', { text: 'Dividir a tela' }),
@@ -558,6 +576,9 @@
         t.id !== S.focusTerm ? h('button', { class: 'park-opt', onclick: () => go2('right') }, h('strong', { text: 'Abrir à direita do painel em foco' })) : null,
         t.id !== S.focusTerm ? h('button', { class: 'park-opt', onclick: () => go2('bottom') }, h('strong', { text: 'Abrir abaixo do painel em foco' })) : null,
         shown && L.count(S.tree) > 1 ? h('button', { class: 'park-opt', onclick: () => { close(); closePane(t.id); } }, h('strong', { text: 'Fechar o painel (o terminal continua na aba)' })) : null,
+        // v0.9 tarefa isolada
+        !window.__REMOTE && taskOf(t) ? h('button', { class: 'park-opt', onclick: () => { close(); concludeModal(taskOf(t)); } }, h('strong', { text: 'Concluir a tarefa…' }), h('span', { class: 'muted small', text: `junta ${taskOf(t).branch} na ${taskOf(t).base_branch}` })) : null,
+        !window.__REMOTE && taskOf(t) ? h('button', { class: 'park-opt', onclick: () => { close(); discardTask(taskOf(t)); } }, h('strong', { text: 'Descartar a tarefa…' }), h('span', { class: 'muted small', text: 'apaga a cópia e a branch' })) : null,
         h('button', { class: 'park-opt', onclick: () => { close(); terminalModal(t); } }, h('strong', { text: 'Ajustes do terminal…' }))),
         h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar')));
     });
@@ -565,8 +586,10 @@
 
   async function quickClaude(skip) {
     const p = proj(S.activeId); if (!p) return;
+    const folder = await pickProjectFolder(p);   // v0.9 várias pastas: pergunta quando há mais de uma
+    if (folder === undefined) return;
     const n = (S.layout[p.id] || []).filter(t => t.startup === 'bancada:claude' && !!t.skip_perms === !!skip).length;
-    const t = { id: newId(), project_id: p.id, name: skip ? `claude ⚡${n ? ' ' + (n + 1) : ''}` : `claude${n ? ' ' + (n + 1) : ''}`, cwd: null, startup: 'bancada:claude', skip_perms: !!skip };
+    const t = { id: newId(), project_id: p.id, name: skip ? `claude ⚡${n ? ' ' + (n + 1) : ''}` : `claude${n ? ' ' + (n + 1) : ''}`, cwd: folder || null, startup: 'bancada:claude', skip_perms: !!skip };
     try { await B.terminals.save(t); } catch (e) { toast(e.message); return; }
     S.layout[p.id] = [...(S.layout[p.id] || []), t]; S.activeTab[p.id] = t.id; showTerminals({ fromTab: true });
   }
@@ -579,14 +602,18 @@
       const hasDir = !!(p.paths || [])[0];
       const allowed = ([v]) => v === 'bancada:engine' ? !!eng : v === 'bancada:claude' ? canClaude(p) : AI_OF[v] ? hasDir : true;
       const sel = h('select', { class: 'aurora-input' }, STARTUPS.filter(allowed).map(([v, l]) => h('option', { value: v, text: AI_OF[v] && !S.aiInstalled[AI_OF[v]] ? `${l} — não instalado` : l })));
-      const cwd = h('input', { class: 'aurora-input', value: (p.paths || [])[0] || '', placeholder: '/caminho/da/pasta' });
-      const cwdField = field('Pasta', cwd);
+      // v0.9 várias pastas: com mais de uma pasta no projeto, a pessoa escolhe em qual o terminal abre
+      const multi = (p.paths || []).length > 1;
+      const cwd = multi
+        ? h('select', { class: 'aurora-input' }, p.paths.map((d, i) => h('option', { value: d, text: `${folderName(d)}${i === 0 ? ' (principal)' : ''} — ${shortPath(d)}` })))
+        : h('input', { class: 'aurora-input', value: (p.paths || [])[0] || '', placeholder: '/caminho/da/pasta' });
+      const cwdField = field(multi ? 'Em qual pasta do projeto abrir?' : 'Pasta', cwd);
       const skip = h('input', { type: 'checkbox', checked: !!S.settings.claude_skip_default });
       const skipField = h('label', { class: 'field check' }, skip, h('span', { text: 'Sem permissões (--dangerously-skip-permissions): o Claude não pede confirmação de nada' }));
       const hint = h('p', { class: 'muted small' });
       const sync = () => {
         const tok = sel.value.startsWith('bancada:');
-        cwdField.classList.toggle('hidden', tok);
+        cwdField.classList.toggle('hidden', multi ? sel.value === 'bancada:engine' : tok);
         skipField.classList.toggle('hidden', sel.value !== 'bancada:claude');
         const ai = AI_OF[sel.value];
         hint.textContent = ai && !S.aiInstalled[ai] ? 'Esta IA ainda não está instalada: abra Ajustes → Assistentes de IA e clique em Instalar.'
@@ -600,7 +627,7 @@
       };
       sel.addEventListener('change', sync); sync();
       const ok = async () => {
-        const t = { id: newId(), project_id: p.id, name: name.value.trim() || 'terminal', cwd: sel.value.startsWith('bancada:') ? null : (cwd.value.trim() || null), startup: sel.value || null, skip_perms: sel.value === 'bancada:claude' && skip.checked };
+        const t = { id: newId(), project_id: p.id, name: name.value.trim() || 'terminal', cwd: sel.value === 'bancada:engine' || (!multi && sel.value.startsWith('bancada:')) ? null : (cwd.value.trim() || null), startup: sel.value || null, skip_perms: sel.value === 'bancada:claude' && skip.checked };
         try { await B.terminals.save(t); } catch (e) { toast(e.message); return; }
         S.layout[p.id] = [...(S.layout[p.id] || []), t]; S.activeTab[p.id] = t.id; close(); showTerminals({ fromTab: true });
       };
@@ -703,12 +730,14 @@
       // projeto em foco que ainda não foi aberto: busca os terminais salvos (sem criar nenhum) e redesenha a sala
       if (!S.layout[pid] && !officeLoading.has(pid)) {
         officeLoading.add(pid);
+        if (!S.tasks[pid]) loadTasks(pid).then(() => { if (window.ActivityUI) window.ActivityUI.Office.sync(); });
         B.terminals.list(pid).then((l) => { if (!S.layout[pid] && l && l.length) S.layout[pid] = l; if (window.ActivityUI) window.ActivityUI.Office.sync(); }).catch(() => {});   // uma vez por projeto: sem isso, projeto sem terminal buscaria em laço
       }
       for (const t of S.layout[pid] || []) {
         const st = S.cst[t.id] && S.cst[t.id].state;
         if (!st && !/^bancada:/.test(t.startup || '')) continue;
-        out.push({ id: t.id, name: t.name, projectId: p.id, projectName: shortName(p.name), state: st && st !== 'off' ? st : null });
+        const tk = taskOf(t);   // v0.9 tarefa isolada: plaquinha da branch na mesa do Escritório
+        out.push({ id: t.id, name: t.name, projectId: p.id, projectName: shortName(p.name), state: st && st !== 'off' ? st : null, branch: tk ? tk.branch : null });
       }
     }
     return out.slice(0, 16);
@@ -1120,21 +1149,245 @@
     });
   }
 
+  // ================= v0.9 várias pastas =================
+  const shortPath = (d) => String(d).replace(/^(\/Users\/|[A-Za-z]:\\Users\\)[^/\\]+/, '~');
+  const folderName = (d) => String(d).split(/[\\/]/).filter(Boolean).pop() || String(d);
+
+  // pergunta em qual pasta abrir; com 0 ou 1 pasta não pergunta. Devolve o caminho, null (sem pasta) ou undefined (cancelou)
+  function pickProjectFolder(p) {
+    const paths = p.paths || [];
+    if (paths.length < 2) return Promise.resolve(paths[0] || null);
+    return new Promise((resolve) => {
+      let chosen; // undefined = cancelou
+      modal((c, close) => {
+        c.append(h('h2', { text: 'Em qual pasta abrir?' }), h('p', { class: 'muted small', text: `${p.name} tem ${paths.length} pastas.` }),
+          h('div', { class: 'park-list' }, paths.map((d, i) => h('button', { class: 'park-opt', onclick: () => { chosen = d; close(); } },
+            h('strong', { text: `${folderName(d)}${i === 0 ? ' (principal)' : ''}` }), h('span', { class: 'muted small', text: shortPath(d) })))),
+          h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar')));
+      }, { onClose: () => resolve(chosen) });
+    });
+  }
+
+  // editor das pastas do projeto: cada mudança é gravada na hora e validada no processo principal (pasta local que existe,
+  // nunca de rede). A 1ª é a principal (onde os terminais abrem por padrão).
+  function foldersEditor(p0) {
+    const box = h('div', { class: 'folders' });
+    const typed = h('input', { class: 'aurora-input', placeholder: HOST_PATH_HINT });
+    const apply = async (next) => {
+      try { await B.projects.update(p0.id, { paths: next }); }
+      catch (e) { toast(e.message, 5000); return false; }
+      await loadProjects(); renderSide(); renderHead(); renderPanel(); paint(); return true;
+    };
+    const add = async (d) => {
+      d = String(d || '').trim(); if (!d) return;
+      if (/^[\\/]{2}/.test(d)) { toast('Pasta de rede não serve: use uma pasta do disco deste ' + HOST); return; }
+      const cur = (proj(p0.id) || p0).paths || [];
+      if (cur.includes(d)) { toast('Esta pasta já está no projeto'); return; }
+      if (cur.length >= 10) { toast('No máximo 10 pastas por projeto'); return; }
+      if (await apply([...cur, d])) typed.value = '';
+    };
+    function paint() {
+      const cur = (proj(p0.id) || p0).paths || [];
+      clear(box);
+      if (!cur.length) box.appendChild(h('p', { class: 'muted small', text: 'Sem pasta (projeto de live, música ou outro).' }));
+      cur.forEach((d, i) => box.appendChild(h('div', { class: 'folder-row' },
+        h('div', { class: 'folder-name' }, h('strong', { text: folderName(d) }), i === 0 ? h('span', { class: 'chip neon', text: 'principal' }) : null),
+        h('span', { class: 'muted small mono folder-path', title: d, text: shortPath(d) }),
+        i > 0 ? h('button', { class: 'mini', title: 'Tornar principal: os terminais novos abrem nela', onclick: () => apply([d, ...cur.filter(x => x !== d)]) }, '↑ principal') : null,
+        h('button', { class: 'mini', title: 'Tirar do projeto (não apaga nada do disco)', onclick: () => apply(cur.filter(x => x !== d)) }, '×'))));
+      box.appendChild(h('div', { class: 'row' }, typed,
+        h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: () => add(typed.value) }, 'Adicionar'),
+        window.__REMOTE ? null : h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: async () => { const d = await B.app.pickFolder().catch(() => null); if (d) add(d); } }, 'Escolher…')));
+      box.appendChild(h('p', { class: 'muted small', text: 'As pastas são salvas na hora. Terminais novos perguntam em qual pasta abrir; Arquivos e Mudanças têm um seletor de pasta.' }));
+    }
+    typed.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(typed.value); } });
+    paint();
+    return box;
+  }
+
+  // ================= v0.9 tarefa isolada =================
+  const TASK_HELP = 'Cria uma cópia do projeto numa branch própria para o Claude trabalhar sem mexer no que você tem aberto. Quando terminar, você junta o resultado (Concluir) ou joga fora (Descartar). Nada vai para a internet.';
+  const TASK_CODE = { M: 'modificado', A: 'novo', D: 'apagado', R: 'renomeado', C: 'copiado', '?': 'novo', U: 'conflito' };
+
+  async function loadTasks(pid) {
+    try { S.tasks[pid] = await B.tasks.list(pid); } catch { S.tasks[pid] = []; }
+    const orph = S.tasks[pid].filter(k => k.status === 'orphan');
+    if (orph.length && !S.orphanSeen[pid]) { S.orphanSeen[pid] = true; const p = proj(pid); toast(`${p ? p.name + ': ' : ''}${orph.length} tarefa(s) isolada(s) sem a pasta (${orph.map(k => k.name).join(', ')}). Veja em Tarefas.`, 8000); }
+    return S.tasks[pid];
+  }
+  // a tarefa a que um terminal pertence: ele abre DENTRO da cópia (cwd = pasta da tarefa)
+  function taskOf(t) { return t && t.cwd ? (S.tasks[t.project_id] || []).find(k => k.path === t.cwd && k.status === 'active') || null : null; }
+  function taskChip(task) {
+    const text = `⎇ ${task.branch} · :${task.port}`;
+    const title = `Tarefa isolada "${task.name}": cópia do projeto na branch ${task.branch} (saiu de ${task.base_branch}), porta ${task.port} na variável PORT.${window.__REMOTE ? '' : ' Clique para concluir ou descartar.'}`;
+    if (window.__REMOTE) return h('span', { class: 'chip task', title, text });
+    return h('button', { class: 'chip task', title, onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); taskModal(task); } }, text);
+  }
+
+  // terminais que sumiram no processo principal (tarefa juntada/descartada): tira da tela sem perguntar nada
+  async function forgetTerminal(pid, t) {
+    await window.Terminals.close(t.id);
+    S.layout[pid] = (S.layout[pid] || []).filter(x => x.id !== t.id);
+    delete S.cst[t.id]; delete S.ctx[t.id]; delete S.urls[t.id];
+    if (L.has(S.tree, t.id)) {
+      const next = S.layout[pid].find(x => !L.has(S.tree, x.id));
+      S.tree = next ? L.replace(S.tree, t.id, next.id) : L.remove(S.tree, t.id);
+      if (S.focusTerm === t.id) S.focusTerm = next ? next.id : (L.leaves(S.tree)[0] || null);
+      if (next) S.activeTab[pid] = next.id;
+      saveTree();
+    }
+    if (S.activeTab[pid] === t.id) delete S.activeTab[pid];
+  }
+  async function afterTaskChange(pid) {
+    await loadTasks(pid);
+    let dropped = false;
+    if (S.layout[pid]) {
+      const rows = await B.terminals.list(pid).catch(() => null);
+      if (rows) {
+        const keep = new Set(rows.map(r => r.id));
+        for (const t of S.layout[pid].filter(x => !keep.has(x.id))) { await forgetTerminal(pid, t); dropped = true; }
+      }
+    }
+    if (S.view === 'project' && S.activeId === pid) { renderTabs(); renderHead(); renderPanel(); if (dropped) { await renderPanes(); showTerminals(); } }
+    if (window.ActivityUI) window.ActivityUI.Office.sync();
+  }
+
+  async function openTaskClaude(p, task, name) {
+    await ensureLayout(p);
+    const t = { id: newId(), project_id: p.id, name: name || `tarefa ${task.name}`, cwd: task.path, startup: 'bancada:claude', skip_perms: false };
+    await B.terminals.save(t);
+    S.layout[p.id] = [...(S.layout[p.id] || []), t]; S.activeTab[p.id] = t.id;
+    return t;
+  }
+
+  function newTaskModal(p) {
+    if (window.__REMOTE) return;
+    modal((c, close) => {
+      const paths = p.paths || [];
+      const name = h('input', { class: 'aurora-input', placeholder: 'ex.: login-novo', autofocus: true, maxlength: 40 });
+      const folder = paths.length > 1 ? h('select', { class: 'aurora-input' }, paths.map((d, i) => h('option', { value: i, text: `${folderName(d)} — ${shortPath(d)}` }))) : null;
+      const env = h('input', { type: 'checkbox', checked: true });
+      const deps = h('input', { type: 'checkbox' });
+      const hint = h('p', { class: 'muted small' });
+      const err = h('p', { class: 'small danger hidden' });
+      const btn = h('button', { class: 'aurora-btn aurora-btn--primary' }, 'Criar e abrir o Claude');
+      const valid = () => /^[a-z0-9][a-z0-9-]{0,39}$/.test(name.value);
+      const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+      const sync = () => { hint.textContent = valid() ? `Branch tarefa/${name.value}. A Bancada escolhe uma porta própria (variável PORT) para o servidor da tarefa não brigar com o seu.` : 'Dê um nome curto: letras minúsculas, números e hífen.'; btn.disabled = !valid(); err.classList.add('hidden'); };
+      name.addEventListener('input', sync);
+      name.addEventListener('blur', () => { name.value = norm(name.value); sync(); });
+      const ok = async () => {
+        name.value = norm(name.value); sync(); if (!valid()) return;
+        btn.disabled = true; btn.textContent = 'Criando…';
+        try {
+          const r = await B.tasks.create({ projectId: p.id, name: name.value, copyEnv: env.checked, installDeps: deps.checked, repoIdx: folder ? Number(folder.value) : 0 });
+          close();
+          await loadTasks(p.id);
+          const t = await openTaskClaude(p, r.task);
+          if (r.installCommand) {   // o usuário vê a instalação rodando no terminal da própria tarefa
+            const ti = { id: newId(), project_id: p.id, name: 'instalar', cwd: r.task.path, startup: r.installCommand, skip_perms: false };
+            await B.terminals.save(ti); S.layout[p.id] = [...S.layout[p.id], ti];
+          }
+          if (r.dirtyMain) toast(`A pasta principal tem ${r.dirtyMain} mudança(s) não salva(s): a tarefa parte do último commit e não leva elas.`, 8000);
+          if (S.activeId !== p.id) S.activeId = p.id;
+          renderHead(); await showTerminals({ fromTab: true });
+        } catch (e) { err.textContent = String(e.message).replace(/^\[[A-Z_]+\]\s*/, ''); err.classList.remove('hidden'); btn.textContent = 'Criar e abrir o Claude'; btn.disabled = !valid(); }
+      };
+      btn.addEventListener('click', ok);
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
+      c.append(h('h2', { text: `Nova tarefa isolada em ${p.name}` }),
+        h('p', { class: 'muted small', text: TASK_HELP }),
+        field('Nome da tarefa', name), hint, folder ? field('Repositório (pasta do projeto)', folder) : null,
+        h('label', { class: 'field check' }, env, h('span', { text: 'Copiar os arquivos .env (segredos de desenvolvimento que o git ignora e não vêm junto)' })),
+        h('label', { class: 'field check' }, deps, h('span', { text: 'Instalar as dependências (npm, pnpm ou yarn) num terminal da tarefa, à vista' })),
+        err, h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar'), btn));
+      sync();
+    });
+  }
+
+  function tasksModal(p) {
+    modal((c, close) => {
+      const list = S.tasks[p.id] || [];
+      c.append(h('h2', { text: `Tarefas isoladas de ${p.name}` }),
+        list.length ? h('div', { class: 'park-list' }, list.map(k => h('button', { class: 'park-opt', onclick: () => { close(); taskModal(k); } },
+          h('strong', { text: `${k.name}${k.status === 'orphan' ? ' — sem pasta' : ''}` }), h('span', { class: 'muted small', text: `${k.branch} · saiu de ${k.base_branch} · porta ${k.port}` }))))
+          : h('p', { class: 'muted', text: 'Nenhuma tarefa aberta.' }),
+        h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Fechar'), h('button', { class: 'aurora-btn aurora-btn--primary', onclick: () => { close(); newTaskModal(p); } }, '+ Tarefa isolada')));
+    });
+  }
+
+  function taskModal(task) {
+    if (window.__REMOTE) return;
+    const p = proj(task.project_id); if (!p) return;
+    modal((c, close) => {
+      const orphan = task.status === 'orphan';
+      c.append(h('h2', { text: `Tarefa ${task.name}` }),
+        h('p', { class: 'muted small', text: orphan ? 'A pasta desta tarefa não existe mais (foi apagada fora da Bancada). Só dá para descartar o registro.' : `Cópia do projeto na branch ${task.branch}, que saiu de ${task.base_branch}. Porta ${task.port} (variável PORT).` }),
+        h('div', { class: 'muted small mono', text: shortPath(task.path) }),
+        h('div', { class: 'row wrap' },
+          orphan ? null : h('button', { class: 'aurora-btn aurora-btn--primary sm', onclick: () => { close(); concludeModal(task); } }, 'Concluir…'),
+          orphan ? null : h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: async () => { close(); try { await openTaskClaude(p, task, `tarefa ${task.name} ${((S.layout[p.id] || []).filter(t => t.cwd === task.path).length) + 1}`); S.activeId = p.id; await showTerminals({ fromTab: true }); } catch (e) { toast(e.message); } } }, 'Abrir outro Claude aqui'),
+          h('button', { class: 'aurora-btn aurora-btn--text danger sm', onclick: () => { close(); discardTask(task); } }, orphan ? 'Descartar o registro' : 'Descartar…'),
+          h('button', { class: 'aurora-btn aurora-btn--text sm', onclick: close }, 'Fechar')));
+    });
+  }
+
+  async function discardTask(task) {
+    if (!confirm(`Descartar a tarefa "${task.name}"?\n\nA cópia e a branch ${task.branch} serão apagadas, com tudo que o Claude fez nela e não foi juntado. Isso não pode ser desfeito.`)) return;
+    try { await B.tasks.discard(task.id); toast('Tarefa descartada'); } catch (e) { toast(e.message, 6000); }
+    await afterTaskChange(task.project_id);
+  }
+
+  async function concludeModal(task) {
+    let sum;
+    try { sum = await B.tasks.summary(task.id); } catch (e) { toast(e.message, 6000); return; }
+    modal((c, close) => {
+      const dirty = sum.dirty || []; const files = sum.files || [];
+      const nothing = !sum.ahead && !dirty.length;
+      const msg = h('input', { class: 'aurora-input', value: `Tarefa ${task.name}` });
+      const out = h('div', { class: 'task-out' });
+      const list = (arr) => h('div', { class: 'task-files mono small' }, arr.slice(0, 60).map(f => h('div', { title: TASK_CODE[f.code] || f.code }, h('span', { class: `fc c-${f.code === '?' ? 'u' : f.code}`, text: f.code }), ' ' + f.path)),
+        arr.length > 60 ? h('div', { class: 'muted', text: `… e mais ${arr.length - 60}` }) : null);
+      const go = h('button', { class: 'aurora-btn aurora-btn--primary', disabled: nothing }, `Juntar em ${sum.baseBranch}`);
+      const say = (cls, text, extra) => { clear(out); out.appendChild(h('p', { class: `small ${cls}`, text })); if (extra) out.appendChild(extra); };
+      go.addEventListener('click', async () => {
+        go.disabled = true; go.textContent = 'Juntando…';
+        try {
+          const r = await B.tasks.conclude(task.id, dirty.length ? { commitMessage: msg.value } : {});
+          if (r.merged) { close(); toast(`Juntado em ${r.base} (${r.hash}).${r.cleaned ? ' A cópia da tarefa foi apagada.' : ' A cópia ficou no disco: dá para apagar à mão.'}`, 7000); await afterTaskChange(task.project_id); return; }
+          if (r.conflict) say('amber-text', r.message, list(r.files.map(f => ({ code: 'U', path: f }))));
+          else say('muted', r.message || 'Nada para juntar.');
+        } catch (e) { say('danger', String(e.message).replace(/^\[[A-Z_]+\]\s*/, '')); }
+        go.disabled = nothing; go.textContent = `Juntar em ${sum.baseBranch}`;
+      });
+      c.classList.add('wide');
+      c.append(h('h2', { text: `Concluir a tarefa ${task.name}` }),
+        h('p', { class: 'muted small', text: `Junta a branch ${task.branch} na ${sum.baseBranch}, só aqui neste ${HOST} (nada é enviado para a internet). Se houver conflito, a Bancada desfaz e não altera nada.` }),
+        nothing ? h('p', { class: 'muted', text: 'A tarefa ainda não tem nenhuma mudança. Se não vai usar, descarte.' }) : null,
+        sum.ahead ? h('p', { class: 'small' }, h('strong', { text: `${sum.ahead} commit(s) salvos na tarefa` }), sum.shortstat ? ` · ${sum.shortstat}` : '') : null,
+        files.length ? list(files) : null,
+        dirty.length ? h('div', {}, h('p', { class: 'small amber-text', text: `${dirty.length} arquivo(s) ainda não salvos (commit) na tarefa. Para juntar, a Bancada salva eles primeiro, com esta mensagem:` }), list(dirty), msg) : null,
+        out,
+        h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar'), go));
+    });
+  }
+  // ================= fim v0.9 =================
+
   function projectSettingsModal(p) {
     modal((c, close) => {
       const name = h('input', { class: 'aurora-input', value: p.name });
       const kind = h('select', { class: 'aurora-input' }, Object.entries(KIND_LABEL).map(([k, l]) => h('option', { value: k, text: l, selected: p.kind === k })));
-      const paths = h('textarea', { class: 'aurora-input', rows: 3 }); paths.value = (p.paths || []).join('\n');
+      const folders = foldersEditor(p);   // v0.9 várias pastas: editor com validação na hora
       const aliases = h('input', { class: 'aurora-input', value: (p.aliases || []).join(', '), placeholder: 'outros nomes: meuapp, meu app' });
       const eng = engineSelect(p.engine_id);
       c.append(h('h2', { text: p.name }), field('Nome', name), field('Tipo', kind), field('Motor (onde o Claude deste projeto roda)', eng),
-        field('Pastas do projeto (uma por linha)', paths), field(`Apelidos (ajudam a achar as sessões e o #tag do ${K.note})`, aliases),
+        h('div', { class: 'field' }, h('span', { text: 'Pastas do projeto' }), folders), field(`Apelidos (ajudam a achar as sessões e o #tag do ${K.note})`, aliases),
         h('div', { class: 'row between' },
           h('button', { class: 'aurora-btn aurora-btn--text danger', onclick: async () => { if (!confirm(`Apagar ${p.name}? As notas somem da lista.`)) return; await B.projects.update(p.id, { deleted: true }); close(); await loadProjects(); go(focusProjects()[0] ? 'project' : 'today', focusProjects()[0] && focusProjects()[0].id); } }, 'Apagar projeto'),
           h('div', { class: 'row' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar'),
             h('button', { class: 'aurora-btn aurora-btn--primary', onclick: async () => {
               try {
-                await B.projects.update(p.id, { name: name.value, kind: kind.value, engine_id: eng.value || null, paths: paths.value.split('\n').map(s => s.trim()).filter(Boolean), aliases: aliases.value.split(',').map(s => s.trim()).filter(Boolean) });
+                await B.projects.update(p.id, { name: name.value, kind: kind.value, engine_id: eng.value || null, aliases: aliases.value.split(',').map(s => s.trim()).filter(Boolean) });
                 close(); await loadProjects(); renderSide(); renderHead(); renderPanel();
               } catch (e) { toast(e.message); }
             } }, 'Salvar'))));

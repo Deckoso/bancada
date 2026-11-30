@@ -19,14 +19,15 @@
     st.host = host; st.mode = mode; st.ctx = ctx; st.project = ctx.project;
     if (st.pid !== ctx.project.id) { st.pid = ctx.project.id; st.root = 0; st.open = {}; st.picked = {}; st.status = null; }
     const roots = ctx.project.paths || [];
+    if (st.root >= roots.length) { st.root = 0; st.open = {}; st.status = null; }   // v0.9 várias pastas: a pasta escolhida foi tirada do projeto
     clear(host);
     if (!roots.length) { host.appendChild(h('div', { class: 'fp-empty muted', text: 'Este projeto não tem pasta. Adicione uma em ⋯ → Pastas do projeto.' })); return; }
     const bar = h('div', { class: 'fp-bar' });
     if (roots.length > 1) {
-      const sel = h('select', { class: 'aurora-input sm' }, roots.map((r, i) => h('option', { value: i, text: r.split('/').pop(), selected: i === st.root })));
+      const sel = h('select', { class: 'aurora-input sm' }, roots.map((r, i) => h('option', { value: i, title: r, text: r.split(/[\\/]/).filter(Boolean).pop() || r, selected: i === st.root })));
       sel.addEventListener('change', () => { st.root = Number(sel.value); st.open = {}; st.status = null; render(host, mode, ctx); });
       bar.appendChild(sel);
-    } else bar.appendChild(h('span', { class: 'fp-root', title: roots[0], text: roots[0].split('/').pop() }));
+    } else bar.appendChild(h('span', { class: 'fp-root', title: roots[0], text: roots[0].split(/[\\/]/).filter(Boolean).pop() || roots[0] }));
     bar.appendChild(h('button', { class: 'mini', title: 'Atualizar', onclick: () => refresh(true) }, '↻'));
     host.appendChild(bar);
     const body = h('div', { class: 'fp-body' });

@@ -531,3 +531,20 @@ body.win .term-stale { font-family: "Segoe UI", sans-serif; }
   padding: 6px 8px 6px 14px; border-radius: 999px; background: rgba(20,20,26,.92); color: #e8e8ed; font-size: 12px;
   box-shadow: 0 8px 30px rgba(0,0,0,.35), 0 0 0 1px rgba(255,255,255,.08); }
 .shot-preview { display: block; max-width: 100%; max-height: 52vh; margin: 8px auto; border-radius: 10px; object-fit: contain; background: rgba(0,0,0,.25); box-shadow: 0 0 0 1px rgba(255,255,255,.08); }
+
+/* v0.9 tarefa isolada */
+.chip.task { border: 0; cursor: pointer; color: var(--neon-ink); background: rgba(124,92,255,.12); max-width: 190px; overflow: hidden; text-overflow: ellipsis; margin-left: 6px; flex: none; }
+.chip.task:hover { background: rgba(124,92,255,.2); }
+span.chip.task { cursor: default; }
+.aurora-btn.task-warn { color: var(--amber); }
+.task-files { max-height: 180px; overflow: auto; margin: 6px 0; padding: 6px 8px; border-radius: 8px; background: var(--input-bg); white-space: pre-wrap; word-break: break-all; }
+.task-files .fc { display: inline-block; width: 14px; font-weight: 700; text-align: center; }
+.task-files .fc.c-M { color: var(--amber); } .task-files .fc.c-A, .task-files .fc.c-u { color: var(--ok); } .task-files .fc.c-D, .task-files .fc.c-U { color: var(--err); } .task-files .fc.c-R { color: #64a8ff; }
+.task-out:empty { display: none; }
+.task-out { margin: 6px 0; }
+
+/* v0.9 várias pastas */
+.folders { display: flex; flex-direction: column; gap: 6px; }
+.folder-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--input-bg); }
+.folder-name { display: flex; align-items: center; gap: 6px; flex: none; }
+.folder-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
