@@ -132,6 +132,13 @@ function settings(p) {
   if ('claude_skip_default' in p) o.claude_skip_default = !!p.claude_skip_default;
   if ('mac_perm_notice_ok' in p) o.mac_perm_notice_ok = !!p.mac_perm_notice_ok;
   if ('shot_native' in p) o.shot_native = !!p.shot_native;   // v0.9 recorte: Windows usa a Ferramenta de Captura (plano B)
+  // v0.9 nível
+  if ('level' in p) { if (!require('./level').LEVELS.includes(p.level)) throw bad('nível inválido'); o.level = p.level; }
+  if ('seen_tips' in p) {
+    if (!Array.isArray(p.seen_tips) || p.seen_tips.length > 30 || !p.seen_tips.every(t => typeof t === 'string' && require('./level').TIP_ID.test(t))) throw bad('dicas inválidas');
+    o.seen_tips = [...new Set(p.seen_tips)];
+  }
+  if ('tips_off' in p) o.tips_off = !!p.tips_off;
   return o;
 }
 
