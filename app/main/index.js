@@ -228,7 +228,8 @@ function onClaudeState(e) {
   const project = row ? store.getProject(row.project_id) : null;
   const payload = { ...e, projectId: project ? project.id : null };
   // v0.9 sinais: hora em que o limite zera, pela barra de status (a janela de 5 h mais perto de zerar que ainda vale)
-  if (e.state === 'limit') { payload.resetsAt = e.reset ? null : limitResetsAt();   // a hora dita no próprio erro vale mais que a da barra de status const s = hooks.get(e.id); if (s) s.resetsAt = payload.resetsAt; }
+  // (a hora dita no próprio erro vale mais que a da barra de status)
+  if (e.state === 'limit') { payload.resetsAt = e.reset ? null : limitResetsAt(); const s = hooks.get(e.id); if (s) s.resetsAt = payload.resetsAt; }
   if ((e.state === 'done' || e.state === 'waiting') && e.transcript) {
     const ctx = contextMeter.measure(e.transcript);
     if (ctx) { payload.ctx = ctx; const s = hooks.get(e.id); if (s) s.ctx = ctx; }
