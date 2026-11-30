@@ -52,6 +52,7 @@
       const myTasks = a ? a.tasks.slice(0, MAX_TASKS).map(k => ({ ...k, termId: t.id, projectId: t.projectId })) : [];
       actors.push({ id: t.id, termId: t.id, kind, idx: i, name: `${t.projectName || ''} · ${t.name || ''}`, pose: p.pose, mode: MODE[p.pose], label: p.label,
         verb: p.verb || null, what: p.what || '', since: p.since || null, count: p.count, taskIdx: tasks.length, nTasks: myTasks.length,
+        branch: t.branch || null,   // v0.9 tarefa isolada: plaquinha da branch na mesa
         line: p.pose === 'follow' && myTasks[0] ? myTasks[0].line || null : null });
       tasks.push(...myTasks);
       if (a) for (const ag of a.agents) {

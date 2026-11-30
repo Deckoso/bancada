@@ -296,7 +296,7 @@ function plant(x, z, h) {
 
 // ------- texturas de tela -------
 function drawMonitor(desk, info) {
-  const key = info ? `${info.anim}|${info.verb}|${info.what}|${info.mode}|${S.pal.dark}` : `off|${S.pal.dark}`;
+  const key = info ? `${info.anim}|${info.verb}|${info.what}|${info.mode}|${info.branch || ''}|${S.pal.dark}` : `off|${S.pal.dark}`;
   if (desk.key === key) return; desk.key = key;
   const { ctx, c, t } = desk.mon; const P = S.pal;
   ctx.fillStyle = '#0b0b0e'; ctx.fillRect(0, 0, c.width, c.height);
@@ -309,7 +309,9 @@ function drawMonitor(desk, info) {
     ctx.font = '15px "SF Mono", Menlo, monospace'; ctx.fillStyle = '#a1a1aa';
     const w = clip(info.what || '', 60); ctx.fillText(w.slice(0, 26), 14, 70); if (w.length > 26) ctx.fillText(w.slice(26, 52), 14, 92);
     // "linhas de código" desenhadas (dá vida sem precisar de dado)
-    for (let i = 0; i < 4; i++) { ctx.fillStyle = i % 2 ? '#2a2a33' : '#33334a'; ctx.fillRect(14, 106 + i * 8, 40 + ((i * 53 + w.length * 7) % 160), 4); }
+    for (let i = 0; i < (info.branch ? 2 : 4); i++) { ctx.fillStyle = i % 2 ? '#2a2a33' : '#33334a'; ctx.fillRect(14, 106 + i * 8, 40 + ((i * 53 + w.length * 7) % 160), 4); }
+    // v0.9 tarefa isolada: plaquinha com a branch da tarefa, na própria mesa
+    if (info.branch) { rr(ctx, 10, 118, c.width - 20, 20, 6); ctx.fillStyle = '#2b2547'; ctx.fill(); ctx.font = '13px "SF Mono", Menlo, monospace'; ctx.fillStyle = '#c9bdff'; ctx.fillText(clip('⎇ ' + info.branch, 28), 18, 133); }
   } else {
     ctx.fillStyle = '#16161a'; ctx.fillRect(0, 0, c.width, c.height);
     ctx.strokeStyle = '#2a2a30'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(c.width / 2, c.height / 2, 14, 0, Math.PI * 2); ctx.stroke();
@@ -479,7 +481,7 @@ function assign(list) {
     let a = S.actors.get(w.id);
     if (!a) { a = makeActor({ ...w, start: w.kind === 'agent' || S.started ? { ...DOOR } : { x: 6 + Math.random() * 4, z: 4 + Math.random() * 1.5 } }); S.actors.set(w.id, a); }
     const prevMode = a.mode; Object.assign(a, { name: w.name, mode: w.mode, verb: w.verb, what: w.what, bubble: w.bubble, termId: w.termId, color: w.color, taskIdx: w.taskIdx,
-      nTasks: w.nTasks || 0, count: w.count || 0, label: w.label || '', since: w.since || null, line: w.line || null, silent: !!w.silent, lastSignalAt: w.lastSignalAt || null, task: w.task || '' });
+      branch: w.branch || null, nTasks: w.nTasks || 0, count: w.count || 0, label: w.label || '', since: w.since || null, line: w.line || null, silent: !!w.silent, lastSignalAt: w.lastSignalAt || null, task: w.task || '' });
     if (a.badgeM.color.getHexString() !== new THREE.Color(w.color).getHexString()) { a.badgeM.color.set(w.color); a.badgeM.emissive.set(w.color); }
     a.anim = w.mode === 'waiting' ? 'waiting' : w.mode === 'stalled' ? 'stalled' : w.mode === 'follow' || w.mode === 'machine' ? 'watch' : w.mode === 'limit' ? 'limit'
       : w.silent ? 'silent' : (ANIM_BY_VERB[w.verb] || (w.mode === 'desk' ? 'think' : 'idle'));
@@ -842,7 +844,7 @@ function update(model) {
   assign(model.actors || []);
   // telas das mesas acompanham quem está sentado nelas
   const byDesk = new Map(); for (const a of S.actors.values()) if (a.desk != null && a.mode !== 'leave') byDesk.set(a.desk, a);
-  for (const d of S.desks) { const a = byDesk.get(d.i); drawMonitor(d, a && a.mode !== 'sofa' && a.mode !== 'machine' ? { anim: a.anim, verb: a.mode === 'waiting' ? 'Esperando você' : a.anim === 'stalled' ? 'Sem sinal' : (a.verb || 'Pensando'), what: a.what || '', mode: a.mode } : null); }
+  for (const d of S.desks) { const a = byDesk.get(d.i); drawMonitor(d, a && a.mode !== 'sofa' && a.mode !== 'machine' ? { anim: a.anim, verb: a.mode === 'waiting' ? 'Esperando você' : a.anim === 'stalled' ? 'Sem sinal' : (a.verb || 'Pensando'), what: a.what || '', mode: a.mode, branch: a.branch || null } : null); }
   screens(model);
   drawMeetScreen([...S.actors.values()].filter(a => a.kind === 'agent' && a.seat != null && a.mode !== 'leave').length);
   if (model.pending) drawBoard(model.pending);
