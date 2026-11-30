@@ -76,6 +76,11 @@ contextBridge.exposeInMainWorld('bancada', {
     shellCheck: call('ai:shellCheck'), fixShell: call('ai:fixShell'), firstProject: call('ai:firstProject'), onLog: on('ai:log') },
   // v0.9 tarefa isolada
   tasks: { list: call('tasks:list'), create: call('tasks:create'), summary: call('tasks:summary'), conclude: call('tasks:conclude'), discard: call('tasks:discard') },
+  // v0.9 github
+  github: { estado: call('github:estado'), guardar: call('github:guardar'), mandar: call('github:mandar'), trazer: call('github:trazer'), criar: call('github:criar'),
+    contas: call('github:contas'), trocarConta: call('github:trocarConta'), finishLogin: call('github:finishLogin'), instalar: call('github:instalar'),
+    cancelar: call('github:cancelar'), repos: call('github:repos'), raiz: call('github:raiz'), clonar: call('github:clonar'), onLog: on('github:log') },
+  // v0.9 github (fim)
   onDataChanged: on('data:changed'),
   onMorning: on('morning:open'),
 });

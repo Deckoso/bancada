@@ -609,3 +609,14 @@ span.chip.task { cursor: default; }
 #voice-pill.warn .vp-txt { color: #ffb340; }
 #voice-pill.warn .vp-dot { background: #ffb340; }
 @media (prefers-reduced-motion: reduce) { #voice-pill .vp-wave i { transition: none; } }
+/* v0.9 github: quadro Nuvem, contas e lista de repositórios */
+.cloud .cloud-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 2px; }
+.cloud .cloud-detail { margin: 2px 0 8px; }
+.cloud p { margin: 6px 0; }
+.cloud-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--stroke-2); flex: none; display: inline-block; }
+.cloud-dot.ok { background: var(--ok); }
+.cloud-dot.warn { background: var(--amber); }
+.cloud-dot.bad { background: var(--err); }
+.gh-acct { padding: 4px 0; }
+.gh-repos { max-height: 38vh; overflow: auto; margin: 8px 0; }
+/* v0.9 github (fim) */

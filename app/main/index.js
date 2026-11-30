@@ -43,6 +43,10 @@ const { SnipOverlay } = require('./snip-overlay');
 const snipCore = require('./snip-core');
 const { Updater, bundleOf } = require('./updater');
 const { Worktrees } = require('./worktrees');   // v0.9 tarefa isolada
+// v0.9 github
+const GitHubMod = require('./github');
+let ghub = null;
+// v0.9 github (fim)
 
 const RENDERER = path.join(__dirname, '..', 'renderer');
 const USER_DIR = process.env.BANCADA_DATA_DIR || path.join(app.getPath('appData'), 'Bancada');
@@ -383,6 +387,9 @@ function registerIpc() {
     const opts = v.ptyCreate(o);
     const row = store.getTerminal(opts.id);
     // login de uma IA (Ajustes → Assistentes de IA): o comando sai do catálogo; a página só escolhe qual IA
+    // v0.9 github: login oficial do gh (código + navegador) no terminal embutido; o id ai-login-* já é barrado no celular
+    if (opts.id === 'ai-login-github') { ptys.kill(opts.id); return ptys.create({ ...opts, name: 'login github', cwd: ai.home, startup: null, exec: ghub.loginExec(), oneShot: true }); }
+    // v0.9 github (fim)
     const login = /^ai-login-([a-z]+)$/.exec(opts.id);
     if (login) {
       if (!AI_IDS.includes(login[1])) throw Object.assign(new Error('IA desconhecida'), { code: 'INVALID' });
@@ -564,6 +571,28 @@ function registerIpc() {
     try { return store.createProject({ name: 'Meu primeiro projeto', kind: 'software', paths: [dir], status: 'focus' }); }
     catch { return store.createProject({ name: 'Meu primeiro projeto', kind: 'software', paths: [dir], status: 'shelf' }); }
   });
+  // v0.9 github: a nuvem de cada projeto (E11). Só 'github:estado' é liberado ao celular (ver); o resto é do computador.
+  handle('github:estado', (pid, o) => ghub.estado(v.id(pid), { fetch: !!(o && o.fetch === true), force: !!(o && o.force === true) }));
+  handle('github:guardar', (pid, msg, o) => ghub.guardar(v.id(pid), msg == null ? '' : v.text(msg, 5000), { ignorarSegredos: !!(o && o.ignorarSegredos === true) }));
+  handle('github:mandar', (pid) => ghub.mandar(v.id(pid)));
+  handle('github:trazer', (pid) => ghub.trazer(v.id(pid)));
+  handle('github:criar', (pid, o) => ghub.criarRepo(v.id(pid), { nome: v.text(o && o.nome, 100), publico: !!(o && o.publico === true), confirmaPublico: !!(o && o.confirmaPublico === true), ignorarSegredos: !!(o && o.ignorarSegredos === true) }));
+  handle('github:contas', (force) => ghub.contas({ force: force === true }));
+  handle('github:trocarConta', (login) => ghub.trocarConta(v.text(login, 60)));
+  handle('github:finishLogin', () => ghub.finishLogin());
+  handle('github:instalar', () => ghub.instalarGh());
+  handle('github:cancelar', () => ghub.cancelar());
+  handle('github:repos', () => ghub.listarRepos());
+  handle('github:raiz', () => ghub.raiz());
+  handle('github:clonar', async (o) => {
+    const r = await ghub.clonarRepo({ repo: v.text(o && o.repo, 140), parentDir: o && o.parentDir ? v.dir(o.parentDir) : undefined });
+    if (!r.ok) return r;
+    const had = store.listProjects().find(p => (p.paths || []).includes(r.dir));
+    let project = had;
+    if (!had) { project = store.createProject({ name: r.name, kind: 'software', paths: [r.dir], status: 'shelf' }); reader.reclassifyAll(); summarizer.refreshProject(project.id).catch(() => {}); }
+    return { ok: true, dir: r.dir, project };
+  });
+  // v0.9 github (fim)
   handle('ui:layoutGet', () => store.kvGet('pane_tree', null));
   handle('ui:layoutSet', (tree) => { store.kvSet('pane_tree', v.paneTree(tree)); return true; });
   handle('terminals:byIds', (ids) => v.idList(ids, 8).map(id => store.getTerminal(id)).filter(Boolean));
@@ -813,6 +842,11 @@ app.whenReady().then(() => {
   ptys = new PtyManager({ send, envPath: (p) => ai.envPath(p) });
   // v0.9 recorte: toda escrita no terminal (digitação, voz, fila…) invalida o "Desfazer" do recorte daquele terminal
   { const w = ptys.write.bind(ptys); ptys.write = (id, data) => { const ok = w(id, data); if (ok) snipUndo.noteInput(id, data); return ok; }; }
+  // v0.9 github: nuvem do projeto. Projetos baixados entram na raiz configurada (kv projects_root), na pasta PROJETOS de quem já
+  // tem uma, ou em Documentos/Bancada (quem está começando). O progresso da instalação/clonagem só vai para a janela do computador.
+  ghub = GitHubMod.init({ store, env: () => ai.env(), home: ai.home, onLog: (m) => sendLocal('github:log', m),
+    projectsRoot: () => { const k = store.kvGet('projects_root', null); return (typeof k === 'string' && k) || projectsDir() || path.join(docsDir(), 'Bancada'); } });
+  // v0.9 github (fim)
   // pulso de cada projeto (terminais comuns, servidor local, git, testes, Codex/Google pela saída). Tipo do terminal pelo
   // comando de abertura salvo; terminal sem tipo com Claude de hooks conta como Claude.
   pulse = new ProjectPulse({ ptys,

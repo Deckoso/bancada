@@ -106,6 +106,8 @@
     ai: { installed: call('ai:installed'), status: call('ai:status'), onLog: on('ai:log') },   // no celular só o status; instalar/conectar é no Mac
     // v0.9 tarefa isolada: no celular só a lista (chip da branch); criar/concluir/descartar é no computador
     tasks: { list: call('tasks:list'), create: null, summary: null, conclude: null, discard: null },
+    // v0.9 github: o celular só vê o estado da nuvem; o resto é do computador
+    github: { estado: call('github:estado'), guardar: null, mandar: null, trazer: null, criar: null, contas: null, trocarConta: null, finishLogin: null, instalar: null, cancelar: null, repos: null, raiz: null, clonar: null, onLog: () => () => {} },
     onDataChanged: on('data:changed'),
     onMorning: on('morning:open'),
   };
