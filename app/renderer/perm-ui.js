@@ -44,7 +44,7 @@
     if (!strip) { strip = h('div', { id: 'perm-strip' }); host.parentElement.insertBefore(strip, host); }
     while (strip.firstChild) strip.removeChild(strip.firstChild);
     strip.appendChild(h('span', { class: 'perm-strip-t', text: hidden.length === 1 ? '🔐 1 pedido de permissão esperando:' : `🔐 ${hidden.length} pedidos de permissão esperando:` }));
-    for (const p of hidden.slice(0, 4)) strip.appendChild(h('button', { class: 'perm-strip-b', onclick: () => goTerm(p.project, p.term) }, `${p.tool}${p.termName ? ' · ' + p.termName : ''}`));
+    for (const p of hidden.slice(0, 4)) strip.appendChild(h('button', { 'data-help': 'Um terminal está pedindo permissão. Clique para ir até ele.', class: 'perm-strip-b', onclick: () => goTerm(p.project, p.term) }, `${p.tool}${p.termName ? ' · ' + p.termName : ''}`));
   }
 
   async function decide(p, decision, el) {
@@ -59,7 +59,7 @@
   function build(p, more) {
     const remote = !!window.__REMOTE;
     if (!shownAt.has(p.id)) shownAt.set(p.id, Date.now());
-    const mk = (cls, key, label, decision, title) => h('button', { class: cls, title, onclick: () => { if (Date.now() - shownAt.get(p.id) < GUARD_MS) return; decide(p, decision, el); } },
+    const mk = (cls, key, label, decision, title) => h('button', { 'data-help': title, class: cls, title, onclick: () => { if (Date.now() - shownAt.get(p.id) < GUARD_MS) return; decide(p, decision, el); } },
       h('span', { class: 'perm-key', text: key }), ' ' + label);
     const where = [p.projectName, p.termName].filter(Boolean).join(' · ');
     const body = h('pre', { class: 'perm-text', tabindex: '0' }); body.textContent = p.text || '(sem detalhe)';      // texto puro: nunca HTML

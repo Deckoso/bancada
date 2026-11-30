@@ -328,7 +328,7 @@
         if (!rows.length) list.appendChild(h('div', { class: 'muted small', text: 'Nenhum terminal arquivado.' }));
         for (const t of rows) {
           list.appendChild(h('div', { class: 'row between' }, h('span', { text: `${t.name}${t.archived_at ? ' · arquivado ' + ago(t.archived_at) : ''}` }),
-            h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
+            h('button', { 'data-help': 'Volta este terminal para as abas, com a mesma conversa.', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
               try { await B.terminals.unarchive(t.id); S.layout[p.id] = await B.terminals.list(p.id); await refreshArchived(p.id); renderTabs(); await renderPanes(); await fill(); toast(`"${t.name}" voltou para as abas.`); }
               catch (e) { toast(e.message); }
             } }, 'Desarquivar')));
