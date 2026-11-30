@@ -213,7 +213,7 @@
       if (!c.installed) {
         const log = h('pre', { class: 'ai-log hidden' });
         box.append(h('p', { class: 'small amber-text', text: '1 de 2 · Falta o programa oficial do GitHub (GitHub CLI). A Bancada instala para você, sem senha de administrador.' }),
-          h('div', { class: 'row wrap' }, h('button', { class: 'aurora-btn aurora-btn--primary sm', onclick: async () => {
+          h('div', { class: 'row wrap' }, h('button', { 'data-help': 'github-instalar', class: 'aurora-btn aurora-btn--primary sm', onclick: async () => {
             if (busy) return; busy = true; log.classList.remove('hidden'); log.textContent = '';
             const off = B.github.onLog((m) => { if (m.kind !== 'install') return; log.textContent = (log.textContent + m.text).slice(-60000); log.scrollTop = log.scrollHeight; });
             try { const r = await B.github.instalar(); toast(r.ok ? 'GitHub CLI instalado' : (r.message || 'Não consegui instalar'), 6000); } catch (e) { toast(clean(e), 6000); }
@@ -223,7 +223,7 @@
       }
       if (!c.logged) {
         box.append(h('p', { class: 'small', text: '2 de 2 · Conectar a sua conta. Vai abrir um terminal aqui: o navegador abre no github.com, você copia o código que aparece, cola na página do GitHub e confirma.' }),
-          h('div', { class: 'row wrap' }, h('button', { class: 'aurora-btn aurora-btn--primary sm', onclick: () => loginModal({ after: () => { paint(true); if (after) after(); } }) }, 'Conectar ao GitHub')));
+          h('div', { class: 'row wrap' }, h('button', { 'data-help': 'github-conectar', class: 'aurora-btn aurora-btn--primary sm', onclick: () => loginModal({ after: () => { paint(true); if (after) after(); } }) }, 'Conectar ao GitHub')));
         return;
       }
       for (const a of c.accounts) {

@@ -1,0 +1,147 @@
+// v0.9 nível: dicionário ÚNICO das explicações dos botões (id → frase simples, 1–2 linhas, PT-BR de quem está começando).
+// Uso na tela: data-help="<id>" ou data-help="<texto solto>" (se não for um id conhecido, o próprio texto é mostrado).
+// Textos que mudam com o sistema do computador passam por T (window.UI.T): nunca "⌘", "Finder" ou "Mac" fixos aqui.
+'use strict';
+(function () {
+  function build(T) {
+    return {
+      // --- barra lateral ---
+      'hoje': 'Sua lista do dia: até 3 coisas para fazer hoje, escolhidas entre os seus projetos.',
+      'inbox': 'Onde caem as anotações rápidas que ainda não têm um projeto.',
+      'estante': 'Projetos guardados que você não está tocando agora. Clique para ver ou esconder a lista.',
+      'projeto-item': 'Abre este projeto: o terminal com a IA, as anotações e os arquivos dele.',
+      'novo-projeto': 'Cria um projeto novo: uma pasta onde a IA vai trabalhar para você.',
+      'guiado': 'A IA faz perguntas, uma de cada vez, e no fim monta o pedido do seu projeto. Bom para quando você ainda não sabe por onde começar.',
+      'ajustes': 'Contas das IAs, voz, atualizações, tema e o resto das configurações.',
+      'conversa-nova': 'Abre um chat sem projeto: para tirar dúvida, pesquisar ou começar uma ideia. Se virar projeto, a Bancada cria a pasta para você.',
+      'conversas': 'Suas conversas soltas, as que ainda não viraram projeto. Clique numa para continuar de onde parou.',
+      'abrir-lista-projetos': 'Abre a lista dos seus projetos.',
+      'abrir-painel': 'Abre o painel do projeto: anotações, arquivos e o que mudou.',
+      'teclas': 'Teclas que faltam no teclado do celular, para mexer no terminal.',
+
+      // --- cabeçalho do projeto ---
+      'estacionar': 'Guarda este projeto na Estante, para abrir espaço entre os que você está tocando agora. Nada é apagado.',
+      'trazer-foco': 'Coloca este projeto de volta entre os que você está tocando agora.',
+      'tarefa-isolada': 'Cria uma cópia do projeto para a IA trabalhar sem mexer no que você tem aberto. Quando terminar, você junta o resultado ou joga fora.',
+      'tarefas-abertas': 'Mostra as tarefas isoladas que ainda estão abertas neste projeto.',
+      'abrir-cursor': 'Abre a pasta deste projeto no Cursor, um editor de programas. É opcional.',
+      'ajustes-projeto': 'Nome, pastas, motor e outras opções só deste projeto.',
+      'motor': 'O motor é uma pasta com instruções que a IA lê antes de trabalhar. Se você não usa, tudo funciona do mesmo jeito.',
+      'abrir-terminal': 'Abre um terminal: a janela onde você conversa com a IA.',
+
+      // --- terminal ---
+      'novo-claude': 'Abre uma conversa nova com o Claude, a IA da Anthropic, neste projeto. Ele pergunta antes de mexer nos seus arquivos.',
+      'novo-claude-livre': 'Igual ao botão ao lado, mas o Claude age sem perguntar nada antes. Só use se confiar no que vai pedir.',
+      'novo-terminal': `Abre um terminal novo neste projeto. Atalho: ${T.win ? 'Ctrl+Shift+T' : '⌘T'}.`,
+      'dividir': 'Divide a tela para você ver dois terminais lado a lado.',
+      'fechar-terminal': 'Fecha este terminal. O que a IA estava fazendo nele para.',
+      'fechar-painel': 'Fecha só esta metade da tela. O terminal continua funcionando na aba.',
+      'previa': 'Abre no navegador o que este projeto está mostrando agora, para você ver funcionando.',
+      'terminal-tamanho': 'O terminal está no tamanho de outro aparelho. Clique para ajustar ao desta tela.',
+      'camera-recorte': `Recorta um pedaço da tela e manda a imagem para a IA, para ela ver o seu problema. Atalho: ${T.shotKey}.`,
+      'camera-foto': 'Tira ou escolhe uma foto e manda para a IA deste terminal.',
+      'microfone': `Segure para falar e solte para enviar: o que você disser vira texto no terminal, sem apertar Enter. Atalho: ${T.voiceKey}.`,
+      'microfone-celular': 'O microfone só funciona no computador. No celular, use o teclado.',
+      'perguntas-aviso': 'A IA está esperando uma resposta sua. Clique para ver a pergunta.',
+
+      // --- abas do painel e cartões ---
+      'aba-project': 'Anotações, próximo passo e o que importa deste projeto.',
+      'aba-files': 'Os arquivos do projeto. Clique num para ler.',
+      'aba-changes': 'O que a IA mudou nos arquivos desde a última vez que você guardou.',
+      'aba-office': 'Mostra o que cada IA está fazendo agora, como num escritório.',
+      'escopo-projeto': 'Mostra só as IAs deste projeto.',
+      'escopo-todos': 'Mostra as IAs de todos os seus projetos.',
+      'escritorio-centrar': 'Volta o escritório para a vista inicial.',
+      'escritorio-tela-cheia': 'Abre o escritório em tela cheia. Esc volta.',
+      'cartao-titulo': 'Abre ou recolhe este quadro.',
+      'resumo-atualizar': 'Pede um resumo novo do que aconteceu na última conversa com a IA neste projeto.',
+      'colar-terminal': 'Cola o texto no terminal sem apertar Enter: você confere antes de enviar.',
+      'passo-feito': 'Marca como feito e pergunta qual é o próximo passo.',
+      'item-feito': 'Marca como feito.',
+      'por-hoje': 'Põe na sua lista de hoje.',
+      'apagar': 'Apaga esta anotação.',
+      'arquivar': 'Tira da lista e guarda. Não apaga.',
+      'copiar': 'Copia o texto para você colar em outro lugar.',
+      'virar-prompt': 'Transforma a anotação num pedido pronto para mandar para a IA.',
+      'o-que-resta': 'Pede para a IA mostrar o que falta fazer numa lista, para você marcar o que já fez.',
+      'sessao-tirar': 'Diz que esta conversa não é deste projeto e a tira daqui.',
+      'comandos-todos': 'Mostra todos os comandos que a IA conhece neste projeto.',
+      'comando': 'Cola este comando no terminal para você completar e enviar.',
+      'pasta-principal': 'Faz desta a pasta principal: os terminais novos abrem nela.',
+      'pasta-tirar': 'Tira esta pasta do projeto. Nada é apagado do computador.',
+      'pasta-adicionar': 'Acrescenta ao projeto a pasta que você digitou.',
+      'pasta-escolher': `Escolhe uma pasta no ${T.files}.`,
+      'motor-selecionar': 'Escolhe a pasta do motor, aquela com as instruções para a IA. É opcional.',
+      'motor-remover': 'Tira este motor da lista. A pasta dele não é apagada.',
+      'tarefa-chip': 'Esta aba trabalha numa tarefa isolada. Clique para ver, concluir ou descartar.',
+      'tarefa-concluir': 'Junta o que a IA fez nesta tarefa ao seu projeto.',
+      'tarefa-claude': 'Abre uma conversa com o Claude dentro desta tarefa.',
+      'tarefa-juntar': 'Junta o resultado da tarefa ao projeto principal. Nada vai para a internet.',
+
+      // --- Hoje / Inbox ---
+      'hoje-feito': 'Marca esta tarefa do dia como feita (ou desfaz).',
+      'hoje-tirar': 'Tira da lista de hoje. Ela volta para o projeto.',
+      'hoje-projeto': 'Abre o projeto desta tarefa.',
+      'onboarding-foco': 'Põe este projeto entre os que você está tocando agora (até 3).',
+      'terminal-sem-permissoes': 'Reabre o Claude neste terminal no outro modo (com ou sem perguntar antes de agir). A conversa continua.',
+      'terminal-conversa-nova': 'Começa uma conversa nova neste terminal. A antiga continua salva no histórico do Claude.',
+      'tela-ajustes': 'Abre as configurações do computador para você liberar a gravação de tela.',
+      'github-instalar': 'Instala o programa oficial do GitHub no computador, sem pedir senha de administrador.',
+      'hoje-sugestao': 'Põe esta sugestão na sua lista de hoje.',
+
+      // --- arquivos e mudanças ---
+      'atualizar': 'Confere de novo os arquivos.',
+      'arquivo-abrir': 'Abre este arquivo para ler.',
+      'arquivo-cursor': 'Abre este arquivo no Cursor, um editor de programas.',
+      'arquivo-revelar': `Mostra este arquivo no ${T.files}.`,
+      'arquivo-colar': 'Cola o caminho do arquivo no terminal, para a IA saber de qual você está falando.',
+      'arquivo-mudancas': 'Mostra o que mudou neste arquivo.',
+      'guardar-selecionados': 'Guarda uma versão com os arquivos marcados, só neste computador.',
+      'voltar': 'Volta para o que você estava vendo.',
+
+      // --- Ajustes ---
+      'ia-instalar': 'Instala esta IA no computador. Você não precisa digitar nada.',
+      'ia-entrar': 'Entra na conta que você assina desta IA. A Bancada nunca vê a sua senha.',
+      'ia-atualizar': 'Instala a versão mais nova desta IA.',
+      'ia-testar': 'Confere de novo se está instalada, atualizada e com a conta conectada.',
+      'ia-trocar-conta': 'Troca a conta ou entra de novo.',
+      'ajustar-terminal': `Arruma o ${T.terminal} do computador para ele achar as IAs. Só mexe se um terminal de fora da Bancada não achar o comando.`,
+      'celular-parear': 'Mostra um código para ligar o seu celular à Bancada. Só funciona pela rede privada Tailscale.',
+      'celular-revogar': 'Desliga este celular. Para voltar, será preciso ligar de novo.',
+      'relatar-problema': 'Copia um relatório curto para você colar numa mensagem pedindo ajuda. Não leva conversas nem senhas.',
+      'importar-notas': 'Traz as anotações do PromptPad para cá. As que já estão aqui não se repetem.',
+      'atualizacao-procurar': 'Vê se existe uma versão nova da Bancada.',
+      'voz-baixar': 'Baixa o que a Bancada precisa para entender a sua voz. Depois disso ela funciona sem internet.',
+      'voz-ajustes': 'Abre as configurações do computador para você liberar o microfone.',
+      'nivel-trocar': 'Escolha como a Bancada aparece: com explicações em cada botão ou do jeito enxuto.',
+      'dicas-de-novo': 'Mostra de novo os avisos de primeira vez e as dicas.',
+
+      // --- nuvem / GitHub (as frases do quadro ficam em github-ui.js; estas são dos botões de fora dele) ---
+      'github-projeto': 'Baixa para este computador um projeto que já está na sua conta do GitHub e abre aqui.',
+      'github-conectar': 'Liga a sua conta do GitHub. Você digita a senha só no site oficial deles.',
+      'github-nuvem': 'A nuvem é uma cópia do seu projeto guardada no GitHub, um site que guarda código. Se o computador quebrar, nada se perde.',
+    };
+  }
+
+  // Balões de primeira vez, um por vez, nesta ordem. anchor = onde o balão aponta; se não existir na tela, o passo é pulado.
+  const TIPS = [
+    { id: 'conversa-nova', anchor: '[data-tip-anchor="conversa-nova"]', title: 'Conversa nova', text: 'conversa-nova' },
+    { id: 'projetos', anchor: '#btn-new-project', title: 'Seus projetos', text: 'novo-projeto' },
+    { id: 'terminal', anchor: '#tabs .tab.add:not(.claude):not(.split-btn)', title: 'O terminal', text: 'abrir-terminal' },
+    { id: 'camera', anchor: '.pane-cam', title: 'Mostrar a tela para a IA', text: 'camera-recorte' },
+    { id: 'microfone', anchor: '.pane-mic:not(.off)', title: 'Falar em vez de digitar', text: 'microfone' },
+    { id: 'nuvem', anchor: '.card[data-id="cloud"]', title: 'Nuvem', text: 'github-nuvem' },
+  ];
+
+  function make(dict) {
+    return {
+      dict, TIPS,
+      has: (id) => Object.prototype.hasOwnProperty.call(dict, id),
+      // id conhecido → frase do dicionário; qualquer outra coisa → o próprio texto
+      get(v) { const s = String(v == null ? '' : v); return Object.prototype.hasOwnProperty.call(dict, s) ? dict[s] : s; },
+    };
+  }
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = { build, make, TIPS };
+  if (typeof window !== 'undefined' && window.UI) window.HelpTexts = make(build(window.UI.T));
+})();

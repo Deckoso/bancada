@@ -144,11 +144,11 @@
     function barEl() {
       return h('div', { class: 'office-bar' },
         h('div', { class: 'panel-seg mini' },
-          h('button', { class: `seg-btn ${scope === 'project' ? 'on' : ''}`, onclick: () => setScope('project') }, 'Este projeto'),
-          h('button', { class: `seg-btn ${scope === 'all' ? 'on' : ''}`, onclick: () => setScope('all') }, 'Todos')),
+          h('button', { 'data-help': 'escopo-projeto', class: `seg-btn ${scope === 'project' ? 'on' : ''}`, onclick: () => setScope('project') }, 'Este projeto'),
+          h('button', { 'data-help': 'escopo-todos', class: `seg-btn ${scope === 'all' ? 'on' : ''}`, onclick: () => setScope('all') }, 'Todos')),
         h('span', { class: 'grow' }),
-        three ? h('button', { class: 'office-big', title: 'Voltar à vista inicial', onclick: () => window.Office3D && window.Office3D.recenter() }, '⟲') : null,
-        h('button', { class: `office-big ${big ? '' : 'wide'}`, title: big ? 'Voltar ao painel (Esc)' : 'Abrir em tela cheia', onclick: toggleBig }, big ? '✕' : '⤢ Tela cheia'));
+        three ? h('button', { 'data-help': 'escritorio-centrar', class: 'office-big', title: 'Voltar à vista inicial', onclick: () => window.Office3D && window.Office3D.recenter() }, '⟲') : null,
+        h('button', { 'data-help': 'escritorio-tela-cheia', class: `office-big ${big ? '' : 'wide'}`, title: big ? 'Voltar ao painel (Esc)' : 'Abrir em tela cheia', onclick: toggleBig }, big ? '✕' : '⤢ Tela cheia'));
     }
     function refreshBar() { if (!root) return; const old = root.querySelector('.office-bar'); if (old) old.replaceWith(barEl()); }
     function setScope(sc) { if (scope === sc) return; scope = sc; pendAt = 0; if (three) { refreshBar(); sync(); } else if (host) build(host); }

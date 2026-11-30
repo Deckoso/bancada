@@ -71,7 +71,7 @@
     let b = t.el.querySelector(':scope > .term-stale');
     if (!t.stale) { if (b) b.remove(); return; }
     if (b) return;
-    b = window.UI.h('button', { class: 'term-stale', title: 'O terminal está no tamanho do outro aparelho', onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); fitOne(t, true); } },
+    b = window.UI.h('button', { 'data-help': 'terminal-tamanho', class: 'term-stale', title: 'O terminal está no tamanho do outro aparelho', onmousedown: (e) => { e.preventDefault(); e.stopPropagation(); fitOne(t, true); } },
       window.__REMOTE ? 'Tamanho do computador · toque para ajustar aqui' : `📱 No tamanho do celular · clique para voltar ao do ${HOST}`);
     t.el.appendChild(b);
   }

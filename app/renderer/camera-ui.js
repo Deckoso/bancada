@@ -93,7 +93,7 @@
       const steps = st.checkup ? st.checkup.steps : [];
       box.replaceChildren(...steps.map(sp => checkLine(sp.fix === 'screen' ? { ...sp, hint: T.screenHelp } : sp)),
         h('div', { class: 'row wrap' },
-          steps.some(s => s.fix === 'screen') && B.voice ? h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: () => B.voice.openHelp('screen') }, 'Abrir ajustes de Gravação de Tela') : null,
+          steps.some(s => s.fix === 'screen') && B.voice ? h('button', { 'data-help': 'tela-ajustes', class: 'aurora-btn aurora-btn--glass sm', onclick: () => B.voice.openHelp('screen') }, 'Abrir ajustes de Gravação de Tela') : null,
           h('button', { class: 'aurora-btn aurora-btn--text sm', onclick: paint }, 'Testar')),
         h('p', { class: 'muted small', text: `📷 no cabeçalho do terminal (ou ${T.shotKey}): recorte uma parte da tela e a imagem vai para o terminal, sem passar pela Área de Trabalho.` }),
         T.win ? nativeOption() : null);
@@ -156,9 +156,9 @@
 
   function button(id) {
     // celular/iPad: 📷 = câmera ou galeria (a foto vai para o terminal no computador)
-    if (!B.shot) return window.__REMOTE && B.attach && B.attach.image ? h('button', { class: 'pane-cam', title: 'Tirar ou escolher uma foto e mandar para este terminal', 'aria-label': 'Foto',
+    if (!B.shot) return window.__REMOTE && B.attach && B.attach.image ? h('button', { 'data-help': 'camera-foto', class: 'pane-cam', title: 'Tirar ou escolher uma foto e mandar para este terminal', 'aria-label': 'Foto',
       onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); pickPhoto(id); } }, '📷') : null;
-    return h('button', { class: 'pane-cam', title: `Recortar a tela e mandar a imagem para este terminal (${T.shotKey}). Vai para os anexos da Bancada, não para a Área de Trabalho.`,
+    return h('button', { 'data-help': 'camera-recorte', class: 'pane-cam', title: `Recortar a tela e mandar a imagem para este terminal (${T.shotKey}). Vai para os anexos da Bancada, não para a Área de Trabalho.`,
       'aria-label': 'Recortar a tela', onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); screen(id); } }, '📷');
   }
 

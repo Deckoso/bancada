@@ -35,6 +35,7 @@ const QRCode = require('qrcode');
 const git = require('./git');
 const v = require('./validate');
 const plat = require('./platform');
+const { levelState } = require('./level');   // v0.9 nível
 const { Log, attachMain, attachRenderer, errText } = require('./log');
 const { buildReport } = require('./diagnostic');
 const { Feedback } = require('./feedback');
@@ -707,11 +708,13 @@ function registerIpc() {
     mac_perm_notice_ok: store.kvGet('mac_perm_notice_ok', false),
     shot_native: store.kvGet('shot_native', false),   // v0.9 recorte
     promptpad_available: fs.existsSync(PROMPTPAD_FILE),
+    ...levelState((k, d) => store.kvGet(k, d)),   // v0.9 nível: level, level_ask, seen_tips, tips_off
   }));
   handle('settings:set', (patch) => {
     const p = v.settings(patch);
     for (const [k, val] of Object.entries(p)) store.kvSet(k, val);
     if ('ai_summary' in p) store.kvSet('ai_summary_asked', true);   // escolha explícita: o cartão "manter?" não aparece
+    if ('level' in p) store.kvSet('level_chosen', true);   // v0.9 nível: a pessoa respondeu (o cartão de migração não volta)
     if ('hotkey' in p) registerHotkey();
     if ('morning_time' in p) morning.schedule();
     return true;

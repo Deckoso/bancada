@@ -45,7 +45,7 @@
     const status = h('p', { class: 'small', 'aria-live': 'polite' });
     const meta = h('p', { class: 'muted small' });
     const auto = h('input', { type: 'checkbox' });
-    const btn = h('button', { class: 'aurora-btn aurora-btn--glass sm' }, 'Procurar atualização');
+    const btn = h('button', { 'data-help': 'atualizacao-procurar', class: 'aurora-btn aurora-btn--glass sm' }, 'Procurar atualização');
     const paint = (st) => {
       if (!st) return;
       status.textContent = line(st);

@@ -296,7 +296,7 @@
     modal((c, close) => {
       const bar = h('progress', { class: 'voice-progress', max: String(st.model.size), value: '0' });
       const info = h('p', { class: 'muted small', text: st.downloading ? 'Baixando…' : '' });
-      const go = h('button', { class: 'aurora-btn aurora-btn--primary' }, `Baixar voz (≈ ${mb(st.model.size)} MB)`);
+      const go = h('button', { 'data-help': 'voz-baixar', class: 'aurora-btn aurora-btn--primary' }, `Baixar voz (≈ ${mb(st.model.size)} MB)`);
       const stop = h('button', { class: 'aurora-btn aurora-btn--text', onclick: () => { B.voice.cancel().catch(() => {}); } }, 'Parar download');
       off = B.voice.onProgress((p) => {
         bar.value = p.got;
@@ -331,15 +331,15 @@
       const lines = (st.checkup ? st.checkup.steps : []).map(sp => checkLine(sp.fix === 'mic' ? { ...sp, hint: T.micHelp } : sp));
       const bar = st.downloading ? h('progress', { class: 'voice-progress', max: String(st.downloading.total), value: String(st.downloading.got) }) : null;
       const fixes = new Set((st.checkup ? st.checkup.steps : []).map(s => s.fix).filter(Boolean));
-      const btn = (cls, label, fn) => h('button', { class: `aurora-btn ${cls} sm`, onclick: fn }, label);
+      const btn = (cls, label, fn, help) => h('button', { 'data-help': help, class: `aurora-btn ${cls} sm`, onclick: fn }, label);
       const model = h('select', { class: 'aurora-input sm', title: 'Modelo de voz' }, st.models.map(m => h('option', { value: m.id, text: m.label, selected: m.id === st.model.id })));
       model.addEventListener('change', async () => { try { await B.voice.setModel(model.value); } catch (e) { toast(e.message); } paint(); });
       box.replaceChildren(...lines, bar || '',
         h('div', { class: 'row wrap' },
-          fixes.has('download') && !st.downloading ? btn('aurora-btn--primary', `Baixar voz (≈ ${mb(st.model.size)} MB)`, () => { B.voice.download().then(() => paint(), (e) => { toast(String(e.message).replace(/^\[[A-Z_]+\]\s*/, ''), 5000); paint(); }); setTimeout(paint, 400); }) : null,
+          fixes.has('download') && !st.downloading ? btn('aurora-btn--primary', `Baixar voz (≈ ${mb(st.model.size)} MB)`, () => { B.voice.download().then(() => paint(), (e) => { toast(String(e.message).replace(/^\[[A-Z_]+\]\s*/, ''), 5000); paint(); }); setTimeout(paint, 400); }, 'voz-baixar') : null,
           st.downloading ? btn('aurora-btn--text', 'Parar download', () => B.voice.cancel().finally(paint)) : null,
           fixes.has('vc') ? btn('aurora-btn--primary', 'Instalar runtime', () => B.voice.openHelp('vc')) : null,
-          fixes.has('mic') ? btn('aurora-btn--glass', 'Abrir ajustes do microfone', () => B.voice.openHelp('mic')) : null,
+          fixes.has('mic') ? btn('aurora-btn--glass', 'Abrir ajustes do microfone', () => B.voice.openHelp('mic'), 'voz-ajustes') : null,
           h('label', { class: 'muted small' }, 'Modelo: ', model),
           btn('aurora-btn--text', 'Testar', () => paint())),
         h('p', { class: 'muted small', text: `Segure o 🎤 no cabeçalho do terminal (ou ${T.voiceKey}) e fale; solte e o texto aparece sem Enter. O áudio não sai deste ${T.host}.` }));
@@ -352,10 +352,10 @@
   // ---------- botão e atalho ----------
   function button(id) {
     // celular/iPad: microfone exige HTTPS (o remoto é HTTP no Tailscale) → botão apagado que explica
-    if (!B.voice) return window.__REMOTE ? h('button', { class: 'pane-mic off', 'aria-disabled': 'true', title: T.voiceRemote, 'aria-label': T.voiceRemote,
+    if (!B.voice) return window.__REMOTE ? h('button', { class: 'pane-mic off', 'aria-disabled': 'true', title: T.voiceRemote, 'data-help': 'microfone-celular', 'aria-label': T.voiceRemote,
       onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); toast(`${T.voiceRemote}: o navegador do celular só libera o microfone em conexão segura (HTTPS).`, 4000); } }, '🎤') : null;
     const mine = S.term === id && S.phase !== 'idle';
-    const b = h('button', { class: `pane-mic ${mine ? 'on' : ''} ${mine && S.phase === 'sending' ? 'sending' : ''}`, dataset: { id },
+    const b = h('button', { 'data-help': 'microfone', class: `pane-mic ${mine ? 'on' : ''} ${mine && S.phase === 'sending' ? 'sending' : ''}`, dataset: { id },
       title: `Falar: segure para gravar e solte para enviar · arraste para cima para travar · para a esquerda para cancelar · toque para ligar/desligar · Esc cancela (${T.voiceKey}). O texto cai no terminal sem Enter.`,
       onmousedown: (e) => e.stopPropagation(), 'aria-label': 'Falar' }, '🎤');
     b.addEventListener('pointerdown', (e) => { if (e.button) return; e.preventDefault(); e.stopPropagation(); press(id, 'pointer', e); });
