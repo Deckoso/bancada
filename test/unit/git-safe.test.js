@@ -85,3 +85,26 @@ test('include por caminho de rede: nunca abre, já pausa', () => {
   assert.equal(r.ok, false);
   assert.ok(r.keys.some(k => /caminho de rede/.test(k)));
 });
+
+// pentest 2026-11-30 (F-003): lista de chaves incompleta — remote "ext::<comando>" liberado por protocol.ext.allow rodava no
+// fetch automático do quadro Nuvem; gpg.ssh.defaultKeyCommand rodava no commit da tarefa isolada (que desliga hooks)
+test('protocol.ext.allow + remote ext:: e gpg.ssh.defaultKeyCommand: pausado, e o -c do SAFE_GIT barra o ext:: mesmo assim', async () => {
+  const { root, g, mark } = repo();
+  const prog = path.join(path.dirname(mark), path.basename(mark) + '.sh');
+  fs.writeFileSync(prog, `#!/bin/sh\ntouch "${mark}"\n`, { mode: 0o755 });
+  g('config', 'protocol.ext.allow', 'always');
+  g('remote', 'add', 'origin', `ext::${prog}`);
+  const r = gs.check(root);
+  assert.equal(r.ok, false); assert.ok(r.keys.includes('protocol.ext.allow'), r.keys.join());
+  const { GitHub } = require('../../app/main/github');
+  const st = await new GitHub({}).estadoDir(root, { fetch: true, force: true });
+  assert.equal(st.paused, true);
+  // defesa extra: mesmo que a trava falhasse, o SAFE_GIT proíbe o transporte ext::
+  try { execFileSync('git', [...gs.SAFE_GIT, '-C', root, 'fetch', '-q', 'origin'], { stdio: 'pipe' }); } catch {}
+  assert.equal(fs.existsSync(mark), false, 'o comando do remote ext:: nunca rodou');
+  g('config', '--unset', 'protocol.ext.allow');
+  for (const k of ['gpg.ssh.defaultkeycommand', 'gpg.x509.program', 'difftool.a.cmd', 'mergetool.a.cmd', 'protocol.allow', 'protocol.file.allow'])
+    assert.equal(gs.isRisky(k, 'x'), true, k);
+  assert.equal(gs.isRisky('submodule.a.update', '!touch x'), true);
+  assert.equal(gs.isRisky('submodule.a.update', 'rebase'), false);
+});

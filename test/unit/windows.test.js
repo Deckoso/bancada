@@ -148,7 +148,8 @@ test('segurança: aspas tipográficas dobradas, caminho de rede recusado, git se
   assert.throws(() => links.readMd('//srv/share/a.md'), /só arquivos/);
   const v = require('../../app/main/validate');
   assert.throws(() => v.dir('//srv/share'), /rede|absoluto|não existe/);
-  assert.match(fs.readFileSync(path.join(__dirname, '../../app/main/git-safe.js'), 'utf8'), /SAFE_GIT = \['-c', 'core\.fsmonitor=false', '-c', 'log\.showSignature=false'\]/);
+  { const { SAFE_GIT } = require('../../app/main/git-safe');
+    for (const c of ['core.fsmonitor=false', 'log.showSignature=false', 'protocol.ext.allow=never']) assert.ok(SAFE_GIT.includes(c), c); }
   for (const f of ['files.js', 'gitview.js', 'git.js']) assert.match(fs.readFileSync(path.join(__dirname, '../../app/main', f), 'utf8'), /const \{ SAFE_GIT, check: gitSafe \} = require\('\.\/git-safe'\)/, f);
   assert.match(emitScriptPs("C:\\Users\\Ana’s\\x"), /Join-Path 'C:\\Users\\Ana’’s\\x'/);
 });

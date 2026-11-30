@@ -12,7 +12,9 @@ const os = require('os');
 const plat = require('./platform');
 
 // valem mais que a config do repositório; o diff ainda vai com --no-ext-diff --no-textconv
-const SAFE_GIT = ['-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false'];
+// protocol.ext/fd: um remote "ext::<comando>" é um programa; a config local pode liberar — o -c da linha de comando vence
+// (pentest 2026-11-30: fetch automático do quadro Nuvem rodava o comando de um remote ext::)
+const SAFE_GIT = ['-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', '-c', 'protocol.ext.allow=never', '-c', 'protocol.fd.allow=never'];
 const PAUSED_MSG = 'git pausado: este repositório define programas na configuração dele';
 const MAX_FILE = 256 * 1024;
 const MAX_INCLUDES = 10;
@@ -21,7 +23,9 @@ const MAX_INCLUDES = 10;
 const RISKY = [
   /^core\.(fsmonitor|sshcommand|pager|editor|hookspath|askpass|gitproxy|alternaterefscommand)$/,
   /^filter\..+\.(clean|smudge|process)$/,
-  /^gpg\.program$/, /^gpg\..+\.program$/,
+  /^gpg\.program$/, /^gpg\..+\.program$/, /^gpg\..+\.defaultkeycommand$/,   // ssh: comando que devolve a chave ao assinar
+  /^protocol\./,                                       // protocol.ext.allow / protocol.allow: libera transporte que é comando
+  /^(difftool|mergetool)\..+\.cmd$/,
   /^diff\.external$/, /^diff\..+\.(textconv|command)$/,
   /^merge\..+\.driver$/,
   /^credential\.helper$/, /^credential\..+\.helper$/,
@@ -34,6 +38,7 @@ const RISKY = [
 const BOOL = /^(true|false|yes|no|on|off|1|0|)$/i;
 
 function isRisky(key, value) {
+  if (/^submodule\..+\.update$/.test(key)) return /^\s*!/.test(String(value == null ? '' : value));   // "!comando"
   if (key === 'core.fsmonitor') return !BOOL.test(String(value == null ? '' : value).trim());   // true = o daemon do próprio git
   return RISKY.some(re => re.test(key));
 }
