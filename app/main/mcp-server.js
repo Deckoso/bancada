@@ -164,8 +164,8 @@ function progress(token, n) { out({ jsonrpc: '2.0', method: 'notifications/progr
 // v0.9 conversa: modo de TESTE (cenários-ouro do agente central). Não fala com a Bancada: anota a chamada num arquivo e
 // responde um texto pronto. Só liga com a variável explícita; o app nunca a define.
 const TEST_LOG = process.env.BANCADA_MCP_TEST_LOG || '';
-const TEST_REPLY = { projetos: 'Projetos da pessoa (2):\n- **Loja Aurora** · pasta: /tmp/loja-aurora · onde parei: catálogo de produtos em andamento · próximo passo: página de contato · em foco\n- **Diário de viagens** · pasta: /tmp/diario · na estante',
-  resumo: 'Resumo guardado.', github_estado: 'Loja Aurora: 3 mudanças só neste computador. pode guardar: sim · pode mandar: não',
+const TEST_REPLY = { projetos: 'Projetos da pessoa (2):\n- **Clube de Corrida** · pasta: /tmp/clube-corrida · onde parei: tela de cadastro pronta, falta a de treinos · próximo passo: montar a tela de treinos · em foco\n- **Diário de Viagens** · pasta: /tmp/diario-viagens · na estante',
+  resumo: 'Resumo guardado.', github_estado: 'Clube de Corrida: 3 mudanças só neste computador. pode guardar: sim · pode mandar: não',
   levar_para_projeto: 'A pessoa aceitou. Contexto levado e terminal aberto no projeto.', criar_projeto: 'A pessoa aceitou. Projeto criado e terminal aberto nele.',
   github_guardar: 'Versão guardada.', github_mandar: 'Mandado para a nuvem.' };
 function testMode(rpcId, kind, args) {
