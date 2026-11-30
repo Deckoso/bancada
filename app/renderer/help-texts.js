@@ -12,6 +12,12 @@
       'projeto-item': 'Abre este projeto: o terminal com a IA, as anotações e os arquivos dele.',
       'novo-projeto': 'Cria um projeto novo: uma pasta onde a IA vai trabalhar para você.',
       'guiado': 'A IA faz perguntas, uma de cada vez, e no fim monta o pedido do seu projeto. Bom para quando você ainda não sabe por onde começar.',
+      // v0.9 atenção
+      'quem-precisa': `Mostra, numa lista só, tudo o que está esperando por você: pedidos, perguntas, erros e o que terminou. Atalho: ${T.attnKey}.`,
+      'modo-foco': 'Liga um modo sem interrupções: as bolinhas continuam acendendo, mas os avisos do sistema esperam você fazer uma pausa. Se algo ficar travado por mais de 15 minutos, avisa mesmo assim.',
+      'fila-item': 'Leva direto ao terminal ou ao cartão que espera por você.',
+      'resumo-ver': 'Abre a lista de quem precisa de você agora.',
+      'esfriando-projeto': 'Abre este projeto. Ele está parado há um tempo — sem pressa, é só um lembrete.',
       'ajustes': 'Contas das IAs, voz, atualizações, tema e o resto das configurações.',
       'conversa-nova': 'Abre um chat sem projeto: para tirar dúvida, pesquisar ou começar uma ideia. Se virar projeto, a Bancada cria a pasta para você.',
       'conversas': 'Suas conversas soltas, as que ainda não viraram projeto. Clique numa para continuar de onde parou.',

@@ -14,6 +14,11 @@
     <div class="side-top drag">
       <img class="brand-logo" src="assets/bancada-logo-128.png" alt=""><span class="brand">Bancada</span>
     </div>
+    <!-- v0.9 atenção: fila "Quem precisa de mim" e Modo foco -->
+    <div id="attn-row" class="attn-row">
+      <button class="ghost attn-btn" id="btn-attn" data-help="quem-precisa" aria-label="Quem precisa de mim">Quem precisa de mim <span class="attn-count" id="attn-count"></span></button>
+      <button class="ghost attn-focus" id="btn-focus" data-help="modo-foco" aria-pressed="false">◐ Foco</button>
+    </div>
     <div id="limits" class="limits hidden" aria-live="polite"></div>
     <div id="update-note" class="update-note hidden" role="status"></div>
     <nav id="nav">
@@ -35,6 +40,7 @@
     <div class="m-bar m-only-flex">
       <button class="mini m-only" id="m-side-btn" data-help="abrir-lista-projetos" title="Projetos">☰ Projetos</button>
       <span id="m-limits" class="limits m-limits hidden"></span>
+      <button class="mini m-only" id="m-attn-btn" data-help="quem-precisa" title="Quem precisa de mim">Quem precisa</button>
       <button class="mini m-only" id="m-panel-btn" data-help="abrir-painel" title="Painel">Painel ▸</button>
     </div>
     <header id="proj-head" class="drag"></header>
@@ -72,6 +78,7 @@
 <script src="files-panel.js"></script>
 <script src="asks-ui.js"></script>
 <script src="perm-ui.js"></script>
+<script src="attention-ui.js"></script>
 <script src="office-model.js"></script>
 <script src="activity-ui.js"></script>
 <script src="md-view.js"></script>

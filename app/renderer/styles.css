@@ -661,3 +661,29 @@ body.lvl-iniciante .pane-cam[data-help]::after, body.lvl-iniciante .pane-mic[dat
   border: 1px solid var(--stroke); font-size: 8.5px; font-weight: 700; line-height: 11px; text-align: center; opacity: .75; pointer-events: none; }
 body.lvl-iniciante :is(.aurora-btn, .ghost, .tab.add, .pane-cam, .pane-mic, .seg-btn)[data-help]:is(:hover, :focus-visible)::after { opacity: 1; color: var(--neon); border-color: var(--neon); }
 /* v0.9 nível (fim) */
+
+/* v0.9 atenção: fila "Quem precisa de mim", Modo foco, resumo em lote, agentes demais, esfriando. Sem vermelho: tudo em neutro/neon discreto. */
+.attn-row { display: flex; gap: 6px; padding: 0 10px 8px; }
+.attn-btn { display: flex; align-items: center; gap: 6px; text-align: left; }
+.attn-count { margin-left: auto; min-width: 16px; text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--dim); }
+.attn-count:empty { display: none; }
+.attn-count.on { color: var(--txt); background: var(--glass-2); border-radius: 8px; padding: 0 6px; }
+.attn-focus { flex: none; }
+.attn-focus.on { color: var(--neon-ink); border-color: var(--neon); }
+.attn-list { display: flex; flex-direction: column; gap: 4px; max-height: 60vh; overflow: auto; margin: 8px 0; }
+.attn-group { margin: 10px 2px 2px; font-size: 11px; letter-spacing: .02em; color: var(--faint); text-transform: uppercase; }
+.attn-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; text-align: left; width: 100%; padding: 8px 10px; border: 1px solid var(--stroke);
+  border-radius: var(--r-sm); background: none; color: var(--txt); }
+.attn-item:hover, .attn-item:focus-visible { border-color: var(--stroke-2); background: var(--glass-2); }
+.attn-where { font-weight: 600; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attn-title { grid-column: 1; color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attn-why { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 11px; color: var(--faint); white-space: nowrap; }
+.attn-item.cool .attn-why { color: var(--faint); font-style: italic; }
+.attn-empty { color: var(--dim); padding: 18px 4px; }
+.np-cool { margin: 2px 0 0 14px; font-size: 11px; color: var(--faint); font-style: italic; }
+.sum-card { max-height: 70vh; overflow: auto; }
+.sum-line { font-size: 12px; color: var(--dim); padding: 1px 0; }
+.sum-card .attn-group { margin-top: 6px; }
+.crowd-strip { display: flex; align-items: center; gap: 8px; padding: 5px 14px; font-size: 12px; color: var(--dim); background: var(--glass-2); border-bottom: 1px solid var(--stroke); }
+.crowd-strip .mini { margin-left: auto; }
+/* v0.9 atenção (fim) */

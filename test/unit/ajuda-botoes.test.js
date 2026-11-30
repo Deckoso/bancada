@@ -7,8 +7,8 @@ const fs = require('fs'); const path = require('path');
 const dir = path.join(__dirname, '../../app/renderer');
 const { build, make, TIPS } = require(path.join(dir, 'help-texts.js'));
 
-const WIN_T = { win: true, host: 'PC', files: 'Explorador', terminal: 'PowerShell', shotKey: 'Ctrl+Shift+R', voiceKey: 'Ctrl+Shift+M' };
-const MAC_T = { win: false, host: 'Mac', files: 'Finder', terminal: 'Terminal do Mac', shotKey: '⌘⇧R', voiceKey: '⌘⇧M' };
+const WIN_T = { win: true, host: 'PC', files: 'Explorador', terminal: 'PowerShell', shotKey: 'Ctrl+Shift+R', voiceKey: 'Ctrl+Shift+M', attnKey: 'Ctrl+Shift+P' };
+const MAC_T = { win: false, host: 'Mac', files: 'Finder', terminal: 'Terminal do Mac', shotKey: '⌘⇧R', voiceKey: '⌘⇧M', attnKey: '⌘⇧P' };
 const dictMac = build(MAC_T), dictWin = build(WIN_T);
 
 const read = (f) => fs.readFileSync(path.join(dir, f), 'utf8');
