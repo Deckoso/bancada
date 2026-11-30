@@ -376,3 +376,21 @@ test('segurança: remote com nome de opção e hook do repositório não rodam n
   assert.equal(fs.existsSync(pwn), false, 'nome de remote virou opção do git');
   assert.equal(fs.existsSync(hookPwn), false, 'hook do repositório rodou sem clique');
 });
+
+// pentest 2026-11-30 (F-005): no Windows o libuv procura um nome solto ("git") primeiro na pasta atual do filho. O git da
+// Bancada nunca pode rodar com a pasta do projeto como pasta atual (um git.exe na raiz do repositório rodaria).
+test('git da Nuvem nunca roda com a pasta do projeto como pasta atual', async () => {
+  const cp = require('child_process'); const orig = cp.execFile; const calls = [];
+  cp.execFile = function (file, args, opts, cb) { calls.push({ file, cwd: opts && opts.cwd }); return orig.apply(this, arguments); };
+  const modPath = require.resolve('../../app/main/github');
+  const saved = require.cache[modPath]; delete require.cache[modPath];
+  try {
+    const { GitHub } = require('../../app/main/github');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bancada-cwd-'));
+    execFileSync('git', ['-C', dir, 'init', '-q']);
+    await new GitHub({}).estadoDir(dir);
+    const gits = calls.filter(c => c.file === 'git');
+    assert.ok(gits.length > 0, 'o estado chamou o git');
+    for (const c of gits) assert.notEqual(path.resolve(String(c.cwd || process.cwd())), path.resolve(dir), 'cwd = pasta do projeto');
+  } finally { cp.execFile = orig; delete require.cache[modPath]; if (saved) require.cache[modPath] = saved; }
+});

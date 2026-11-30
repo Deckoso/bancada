@@ -21,6 +21,7 @@ const os = require('os');
 const crypto = require('crypto');
 const plat = require('./platform');
 const { SAFE_GIT, check: gitSafe } = require('./git-safe');
+const BIN_CWD = path.dirname(process.execPath);   // pasta do executável da Bancada: nunca conteúdo de projeto
 const { parseStatus } = require('./gitview');
 
 // ---------- o `gh` oficial: versão fixa, hash fixo ----------
@@ -227,7 +228,9 @@ class GitHub {
     // segurança (revisão v0.9, HIGH-2): hooks do repositório NUNCA rodam no que a Bancada faz sozinha (estado, fetch
     // automático). Só nos cliques explícitos (Guardar/Mandar/Trazer: o.hooks === true) o projeto roda os hooks dele (husky).
     if (o.hooks !== true) noHooks(env, this.win);
-    return runBin('git', [...SAFE_GIT, ...(o.pre || []), '-C', dir, ...args], { cwd: dir, timeout: o.timeout || T_GIT, input: o.input, env });
+    // cwd FORA da pasta do projeto (pentest 2026-11-30, LC-WIN-01): no Windows um nome solto ("git") é procurado primeiro na
+    // pasta atual do processo filho — um git.exe na raiz do repositório rodaria no estado automático. O -C já aponta o projeto.
+    return runBin('git', [...SAFE_GIT, ...(o.pre || []), '-C', dir, ...args], { cwd: BIN_CWD, timeout: o.timeout || T_GIT, input: o.input, env });
   }
   _gh(args, o = {}) {
     const bin = this.ghBin();
