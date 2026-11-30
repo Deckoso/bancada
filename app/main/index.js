@@ -21,6 +21,7 @@ const { AskBroker } = require('./asks');
 const openingContext = require('./opening-context');   // v0.9 sinais
 const { CodexBridge } = require('./codex-bridge');       // v0.9 codex
 const { PermBroker } = require('./perm');               // v0.9 permissão
+const { AttentionSources } = require('./attention-sources');   // v0.9 permissão (fonte da fila "Quem precisa de mim")
 const { AiTools, IDS: AI_IDS, firstProjectDir } = require('./ai-tools');
 const files = require('./files');
 const links = require('./links');
@@ -94,6 +95,7 @@ let pulse = null;
 let servers = null;   // v0.6: sala de servidores do Escritório
 let feedback = null;  // v0.8: cartões de retorno
 let limits = null;    // v0.8: medidor de limite (barra de status do Claude)
+let attn = null;      // v0.9 permissão: fontes da fila "Quem precisa de mim"
 let perm = null;      // v0.9 permissão: cartões de pedido de permissão do Claude
 let codex = null;     // v0.9 codex: app-server do Codex (limite do plano), só com terminal Codex aberto
 let voice = null;     // v0.8: voz → texto (whisper.cpp local, um processo por frase)
@@ -212,8 +214,16 @@ function codexSync() {
   codex.setCount(n);
 }
 
+// v0.9 permissão (B3): "já vi" — o usuário abriu/olhou o terminal: o "terminou" perde o destaque e a hora fica guardada
+function seenTerm(id) {
+  try { store.markSeen(id); } catch (e) { log.warn('main', 'já vi: ' + errText(e)); }
+  hooks.seen(id);
+  if (attn) attn.touch();
+}
+
 // ---------- estado do Claude (E1): bolinha na tela + aviso do macOS ----------
 function onClaudeState(e) {
+  if (attn) attn.touch();   // v0.9 permissão
   const row = store.getTerminal(e.id);
   const project = row ? store.getProject(row.project_id) : null;
   const payload = { ...e, projectId: project ? project.id : null };
@@ -399,6 +409,11 @@ function registerIpc() {
 
   handle('terminals:list', (pid) => store.listTerminals(v.id(pid)));
   handle('terminals:save', (t) => store.saveTerminal(v.terminal(t)));
+  // v0.9 permissão (B3): arquivar tira o terminal das listas (a conversa continua guardada); desarquivar traz de volta
+  handle('terminals:archive', (id) => { const i = v.id(id); hooks.reset(i); ptys.kill(i); const ok = store.archiveTerminal(i); if (attn) attn.touch(); return ok; });
+  handle('terminals:unarchive', (id) => { const r = store.unarchiveTerminal(v.id(id)); if (attn) attn.touch(); return r; });
+  handle('terminals:archived', (pid) => store.listArchivedTerminals(v.id(pid)));
+  handle('attention:sources', () => attn.snapshot());   // v0.9: o que a fila "Quem precisa de mim" lê (só leitura)
   handle('terminals:remove', (id) => { hooks.reset(v.id(id)); ptys.kill(v.id(id)); store.removeTerminal(v.id(id)); return true; });
 
   handle('pty:create', (o) => {
@@ -417,6 +432,7 @@ function registerIpc() {
       const initialPrompt = initialPrompts.get(row.id) || null; initialPrompts.delete(row.id);
       // v0.9 sinais: contexto de abertura (onde parei + próximo passo + pendências) que o hook SessionStart entrega ao Claude
       if (row.startup === 'bancada:claude') { try { openingContext.prepareForTerminal(store, project, row.id); } catch (e) { log.warn('main', 'contexto de abertura: ' + errText(e)); } }
+      seenTerm(row.id);   // v0.9 permissão: abrir o terminal = ver
       const spec = launchSpec({ store, terminal: row, project, promptDir: path.join(USER_DIR, 'foco'), hooksSettings: hooks.settingsFile, extraDirs: [ANEXOS_DIR],
         bins: { claude: ai.find('claude'), codex: ai.find('codex'), google: ai.find('google') },
         bridge: { mcpConfig: (tid, pid) => asks.configFor(tid, pid), pluginDir: path.join(USER_DIR, PLUGIN_DIR_NAME) }, initialPrompt });
@@ -572,8 +588,8 @@ function registerIpc() {
   handle('servers:list', () => (servers ? servers.list() : { servers: [], errors: [] }));
   handle('servers:refresh', () => { if (servers) servers.run(); return true; });
   handle('servers:edit', () => { if (servers) shell.openPath(servers.file); return true; });
-  handle('claude:seen', (id) => { hooks.seen(v.id(id)); return true; });
-  handle('ui:focusTerm', (id) => { focusedTerm = id ? v.id(id) : null; if (focusedTerm) hooks.seen(focusedTerm); return true; });
+  handle('claude:seen', (id) => { seenTerm(v.id(id)); return true; });
+  handle('ui:focusTerm', (id) => { focusedTerm = id ? v.id(id) : null; if (focusedTerm) seenTerm(focusedTerm); return true; });
   handle('pty:paste', (id, text) => ptys.paste(v.id(id), v.text(text, 64 * 1024)));
   handle('pty:live', () => ptys.list());
   // escrita e resize em alta frequência: canal sem resposta, mesma checagem de origem
@@ -759,7 +775,7 @@ app.whenReady().then(() => {
     busy: (id) => !!(activity && activity.busy(id)), extra: () => (statusLine ? { statusLine } : {}) });
   hooks.setup(); hooks.start();
   // v0.9 permissão: o hook grava o pedido em hooks/perm/<terminal>; aqui vira cartão (Mac e celular)
-  perm = new PermBroker({ dir: path.join(USER_DIR, 'hooks'), store, onChange: (l) => send('perm:changed', l) }).setup().start();
+  perm = new PermBroker({ dir: path.join(USER_DIR, 'hooks'), store, onChange: (l) => { send('perm:changed', l); if (attn) attn.touch(); } }).setup().start();
   activity = new Activity({ statsFile: path.join(USER_DIR, 'hooks', 'duracoes.json'), onChange: (x) => send('activity:changed', x), hookInfo: (id) => hooks.get(id) }).start();
   limits = new statusMeter.Limits({ dir: path.join(USER_DIR, 'hooks'), onChange: (x) => send('limits:changed', x) }).start();
   servers = new Servers({ file: path.join(USER_DIR, 'servidores.json'), onChange: (x) => send('servers:changed', x) }).start();
@@ -790,13 +806,14 @@ app.whenReady().then(() => {
     projectOf: (id) => { const r = store.getTerminal(id); return r ? r.project_id : null; },
     dirOf: (pid) => { const p = store.getProject(pid); return p && p.paths && p.paths[0] ? p.paths[0] : null; },
     git: (dir) => git.status(dir), onChange: (x) => { send('pulse:changed', x); codexSync(); } }).start();
-  asks = new AskBroker({ dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => send('asks:changed', list),
+  asks = new AskBroker({ dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => { send('asks:changed', list); if (attn) attn.touch(); },
     onItems: (pid) => send('data:changed', { kind: 'items', project_id: pid }),
     // a conversa que perguntou morreu: a resposta vai como mensagem (colagem + Enter) — SÓ se o Claude ainda é o programa
     // em primeiro plano. Se o terminal voltou a ser shell, colar + Enter executaria o texto (que traz itens escritos pelo
     // Claude) como comando. Nesse caso não envia nada.
     paste: (id, text) => isClaudeFg(ptys.foreground(id)) && ptys.paste(id, text) && !!setTimeout(() => { if (isClaudeFg(ptys.foreground(id))) ptys.write(id, '\r'); }, 120) }).setup();
   asks.start();
+  attn = new AttentionSources({ perm, asks, hooks, store });   // v0.9 permissão: fontes da fila "Quem precisa de mim" (a fila em si é de outro épico)
   const resumoDir = path.join(USER_DIR, 'resumo');
   reader = new SessionReader({ store, ignoreCwds: [resumoDir], onChange: (pids) => { send('sessions:changed', { projects: pids }); summarizer.onSessionsChanged(pids); } });
   summarizer = new Summarizer({ store, reader, workDir: resumoDir, onChange: (pid) => send('data:changed', { kind: 'project', project_id: pid }) });

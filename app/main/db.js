@@ -108,6 +108,9 @@ const MIGRATIONS = [
    CREATE TABLE session_pins (session_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, terminal_id TEXT, created_at INTEGER NOT NULL);`,
   // v4: Claude "sem permissões" por terminal (--dangerously-skip-permissions), escolha do usuário
   `ALTER TABLE terminals_layout ADD COLUMN skip_perms INTEGER NOT NULL DEFAULT 0;`,
+  // v0.9 permissão (B3): "já vi" (um "terminou" visto perde o destaque) e arquivar (esconde o terminal das listas, sem apagar a conversa)
+  `CREATE TABLE seen (term_id TEXT PRIMARY KEY, last_seen_at INTEGER NOT NULL);
+   ALTER TABLE terminals_layout ADD COLUMN archived_at INTEGER;`,
 ];
 
 function open(file) {
@@ -297,8 +300,24 @@ class Store {
 
   // ---------- terminais ----------
   listTerminals(projectId) {
-    return this.db.prepare('SELECT * FROM terminals_layout WHERE project_id=? ORDER BY position').all(projectId);
+    return this.db.prepare('SELECT * FROM terminals_layout WHERE project_id=? AND archived_at IS NULL ORDER BY position').all(projectId);   // v0.9: sem os arquivados
   }
+  // v0.9 permissão (B3): arquivar tira da lista (a linha e a conversa ficam); "já vi" guarda quando o terminal foi olhado pela última vez
+  listArchivedTerminals(projectId) {
+    return this.db.prepare('SELECT * FROM terminals_layout WHERE project_id=? AND archived_at IS NOT NULL ORDER BY archived_at DESC').all(projectId);
+  }
+  archiveTerminal(id, at = Date.now()) { const r = this.db.prepare('UPDATE terminals_layout SET archived_at=? WHERE id=? AND archived_at IS NULL').run(at, id); return r.changes > 0; }
+  unarchiveTerminal(id) {
+    // volta ao fim da fila de abas do projeto
+    const t = this.getTerminal(id); if (!t || t.archived_at == null) return null;
+    const pos = this.db.prepare('SELECT COALESCE(MAX(position),0)+1 p FROM terminals_layout WHERE project_id=?').get(t.project_id).p;
+    this.db.prepare('UPDATE terminals_layout SET archived_at=NULL, position=? WHERE id=?').run(pos, id);
+    return this.getTerminal(id);
+  }
+  markSeen(termId, at = Date.now()) {
+    this.db.prepare('INSERT INTO seen (term_id,last_seen_at) VALUES (?,?) ON CONFLICT(term_id) DO UPDATE SET last_seen_at=MAX(last_seen_at, excluded.last_seen_at)').run(termId, at);
+  }
+  lastSeen(termId) { const r = this.db.prepare('SELECT last_seen_at FROM seen WHERE term_id=?').get(termId); return r ? r.last_seen_at : 0; }
   saveTerminal({ id, project_id, name, cwd, startup = null, skip_perms = false }) {
     const t = clock();
     const pos = this.db.prepare('SELECT COALESCE(MAX(position),0)+1 p FROM terminals_layout WHERE project_id=?').get(project_id).p;
@@ -306,7 +325,7 @@ class Store {
       ON CONFLICT(id) DO UPDATE SET name=excluded.name, cwd=excluded.cwd, startup=excluded.startup, updated_at=excluded.updated_at, skip_perms=excluded.skip_perms`)
       .run(id, project_id, name, cwd, startup, pos, t, skip_perms ? 1 : 0);
   }
-  removeTerminal(id) { this.db.prepare('DELETE FROM terminals_layout WHERE id=?').run(id); }
+  removeTerminal(id) { this.db.prepare('DELETE FROM terminals_layout WHERE id=?').run(id); this.db.prepare('DELETE FROM seen WHERE term_id=?').run(id); }
   getTerminal(id) { return this.db.prepare('SELECT * FROM terminals_layout WHERE id=?').get(id); }
   setTerminalSession(id, sessionId) { this.db.prepare('UPDATE terminals_layout SET session_id=? WHERE id=?').run(sessionId, id); }
   reorderTerminals(projectId, ids) {

@@ -30,7 +30,7 @@
 
   const S = {
     projects: [], engines: [], view: 'project', activeId: null, settings: {}, aiInstalled: {},
-    layout: {}, activeTab: {}, shelfOpen: false,
+    layout: {}, activeTab: {}, shelfOpen: false, archivedN: {},   // v0.9 permissão: archivedN = quantos terminais arquivados por projeto
     tree: null, focusTerm: null, cst: {}, ctx: {}, urls: {}, panelTab: load('bancada.panelTab', 'project'),
     cardOrder: load('bancada.cardOrder', CARD_IDS), collapsed: load('bancada.collapsed', { sessions: false, commands: true }),
   };
@@ -284,12 +284,39 @@
   async function ensureLayout(p) {
     if (!S.layout[p.id]) {
       S.layout[p.id] = await B.terminals.list(p.id);
+      refreshArchived(p.id);   // v0.9 permissão
       if (!S.layout[p.id].length) {
         const t = defaultTerminal(p);
         if (t) { await B.terminals.save(t); S.layout[p.id] = [t]; }
       }
     }
     return S.layout[p.id];
+  }
+
+  // v0.9 permissão (B3): terminais arquivados (somem das abas, a conversa fica guardada)
+  function refreshArchived(pid) {
+    if (!B.terminals.archived) return Promise.resolve();
+    return B.terminals.archived(pid).then((l) => { const n = (l || []).length; if (S.archivedN[pid] !== n) { S.archivedN[pid] = n; if (S.activeId === pid) renderTabs(); } }).catch(() => {});
+  }
+  function archivedModal(p) {
+    modal((c, close) => {
+      const list = h('div', { class: 'park-list' });
+      const fill = async () => {
+        clear(list);
+        const rows = await B.terminals.archived(p.id).catch(() => []);
+        if (!rows.length) list.appendChild(h('div', { class: 'muted small', text: 'Nenhum terminal arquivado.' }));
+        for (const t of rows) {
+          list.appendChild(h('div', { class: 'row between' }, h('span', { text: `${t.name}${t.archived_at ? ' · arquivado ' + ago(t.archived_at) : ''}` }),
+            h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
+              try { await B.terminals.unarchive(t.id); S.layout[p.id] = await B.terminals.list(p.id); await refreshArchived(p.id); renderTabs(); await renderPanes(); await fill(); toast(`"${t.name}" voltou para as abas.`); }
+              catch (e) { toast(e.message); }
+            } }, 'Desarquivar')));
+        }
+      };
+      c.append(h('h2', { text: 'Terminais arquivados' }), h('p', { class: 'muted small', text: 'Arquivar esconde o terminal das abas e fecha o processo; a conversa do Claude fica guardada e continua de onde parou ao desarquivar.' }), list,
+        h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Fechar')));
+      fill();
+    });
   }
 
   function saveTree() { if (!window.__REMOTE) B.ui.layoutSet(S.tree).catch(() => {}); }
@@ -531,6 +558,7 @@
       tabs.appendChild(h('button', { class: 'tab add claude skip', title: `Novo Claude ${where} com --dangerously-skip-permissions (não pede confirmação de nada)`, onclick: () => quickClaude(true) }, '+ ⚡ sem permissões'));
     }
     tabs.appendChild(h('button', { class: 'tab add', title: `Novo terminal (${K.t})`, onclick: () => newTerminalModal() }, '+'));
+    if (S.archivedN[p.id] > 0 && !window.__REMOTE) tabs.appendChild(h('button', { class: 'tab add', title: 'Terminais arquivados', onclick: () => archivedModal(p) }, `🗄 ${S.archivedN[p.id]}`));   // v0.9 permissão
     if (!window.__REMOTE) tabs.appendChild(h('button', { class: 'tab add split-btn', title: `Dividir a tela: abrir outro terminal ao lado (${K.split}). Também dá para arrastar uma aba para a borda do painel.`, onclick: () => splitMenu() }, '◫ Dividir'));
   }
   function shortName(n) { return n.length > 14 ? n.slice(0, 13) + '…' : n; }
@@ -569,7 +597,9 @@
         t.id !== S.focusTerm ? h('button', { class: 'park-opt', onclick: () => go2('right') }, h('strong', { text: 'Abrir à direita do painel em foco' })) : null,
         t.id !== S.focusTerm ? h('button', { class: 'park-opt', onclick: () => go2('bottom') }, h('strong', { text: 'Abrir abaixo do painel em foco' })) : null,
         shown && L.count(S.tree) > 1 ? h('button', { class: 'park-opt', onclick: () => { close(); closePane(t.id); } }, h('strong', { text: 'Fechar o painel (o terminal continua na aba)' })) : null,
-        h('button', { class: 'park-opt', onclick: () => { close(); terminalModal(t); } }, h('strong', { text: 'Ajustes do terminal…' }))),
+        h('button', { class: 'park-opt', onclick: () => { close(); terminalModal(t); } }, h('strong', { text: 'Ajustes do terminal…' })),
+        // v0.9 permissão: arquivar = some das abas, a conversa fica guardada
+        h('button', { class: 'park-opt', onclick: () => { close(); closeTerminal(t, { archive: true }); } }, h('strong', { text: 'Arquivar (some das abas; a conversa fica guardada)' }))),
         h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar')));
     });
   }
@@ -647,11 +677,11 @@
     });
   }
 
-  async function closeTerminal(t) {
+  async function closeTerminal(t, { archive = false } = {}) {
     const m = meta(t.id); if (!m) return;
-    if (window.Terminals.isAlive(t.id) && !confirm(`Fechar o terminal "${t.name}"? O processo dentro dele será encerrado.`)) return;
+    if (window.Terminals.isAlive(t.id) && !confirm(archive ? `Arquivar o terminal "${t.name}"? O processo dentro dele será encerrado; a conversa fica guardada e volta ao desarquivar.` : `Fechar o terminal "${t.name}"? O processo dentro dele será encerrado.`)) return;
     await window.Terminals.close(t.id);
-    await B.terminals.remove(t.id);
+    if (archive) { await B.terminals.archive(t.id); S.archivedN[m.p.id] = (S.archivedN[m.p.id] || 0) + 1; } else await B.terminals.remove(t.id);   // v0.9 permissão
     S.layout[m.p.id] = S.layout[m.p.id].filter(x => x.id !== t.id);
     delete S.cst[t.id]; delete S.ctx[t.id]; delete S.urls[t.id];
     if (L.has(S.tree, t.id)) {

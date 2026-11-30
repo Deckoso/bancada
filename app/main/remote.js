@@ -66,6 +66,8 @@ const REMOTE_OK = new Set([
   'sinais:openingContext', 'codex:state',
   // v0.9 permissão: ver os pedidos e responder Permitir/Negar (o "sempre" é só do Mac: conferido em permArgsBad)
   'perm:list', 'perm:answer',
+  // v0.9 permissão (B3): arquivar/desarquivar terminal (menos que remover, que já é liberado) e ler as fontes da fila de atenção
+  'terminals:archive', 'terminals:unarchive', 'terminals:archived', 'attention:sources',
 ]);
 // v0.9 permissão: o celular só responde com (id do pedido, "allow" | "deny") — nada de "always" nem argumento a mais
 const PERM_ID_RE = /^[A-Za-z0-9_-]{1,80}~p\d{9,13}-\d{1,10}$/;
