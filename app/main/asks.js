@@ -12,6 +12,9 @@ const SCAN_MS = 1500;
 const NAME_RE = /^([A-Za-z0-9_-]{1,80})\.(\d{1,10})-(\d{1,6})\.json$/;
 const DEFAULT_OPTS = ['Já fiz', 'Adiar', 'Fazer agora'];
 const ADIAR_RE = /^adiar\b/i;
+// v0.9 conversa: ferramentas novas do mcp-server
+const QUICK_KINDS = new Set(['projetos', 'resumo', 'github_estado']);
+const CARD_KINDS = new Set(['levar_para_projeto', 'criar_projeto', 'github_guardar', 'github_mandar']);
 
 const clip = (s, n) => String(s == null ? '' : s).replace(/\s+$/g, '').slice(0, n);
 const line = (s, n) => clip(String(s == null ? '' : s).replace(/[\r\n]+/g, ' '), n);
@@ -46,7 +49,8 @@ function writeAtomic(file, data) {
 
 class AskBroker {
   // store: db da Bancada · paste(termId, text): cola no terminal (conversa morreu) · execPath: binário que roda o servidor
-  constructor({ dir, store, onChange, paste, onItems, execPath = process.execPath, serverSrc = path.join(__dirname, 'mcp-server.js') }) {
+  constructor({ dir, store, onChange, paste, onItems, chat = null, execPath = process.execPath, serverSrc = path.join(__dirname, 'mcp-server.js') }) {
+    this.chat = chat;   // v0.9 conversa: serviço do agente central (chat.js); sem ele as ferramentas novas respondem que não estão disponíveis
     this.dir = dir; this.store = store; this.onChange = onChange || (() => {}); this.paste = paste || (() => {}); this.onItems = onItems || (() => {});
     this.execPath = execPath; this.serverSrc = serverSrc;
     this.asksDir = path.join(dir, 'asks'); this.answersDir = path.join(dir, 'answers'); this.cfgDir = path.join(dir, 'cfg');
@@ -112,23 +116,60 @@ class AskBroker {
     try {
       if (raw.kind === 'pendencias') { this.write(name, this.pendencias(project, raw.args || {})); return 'quick'; }
       if (this.open.size >= MAX_OPEN) { this.write(name, { ok: false, text: 'Há cartões demais abertos na Bancada. Espere o usuário responder os outros.' }); return 'quick'; }
+      // v0.9 conversa: ferramentas do agente central (sem cartão: respondem na hora; com cartão: só agem depois do clique)
+      if (QUICK_KINDS.has(raw.kind) || CARD_KINDS.has(raw.kind)) return this.loadChat(name, raw, base);
       if (raw.kind === 'lista') return { ...base, kind: 'lista', args: normLista(raw.args || {}) };
       if (raw.kind === 'perguntar') return { ...base, kind: 'perguntar', args: normPerguntar(raw.args || {}) };
     } catch (e) { this.write(name, { ok: false, text: `Pedido inválido: ${e.message}` }); return 'quick'; }
     return null;
   }
 
+  // v0.9 conversa: tudo é assíncrono aqui (olhar o GitHub, montar o cartão). Retorna 'quick' (já tratado: o resultado entra
+  // depois, como resposta ou como cartão aberto). O arquivo do pedido pode sumir enquanto isso (Claude cancelou): confere.
+  loadChat(name, raw, base) {
+    const alive = () => fs.existsSync(path.join(this.asksDir, name));
+    const err = (e) => { if (alive()) this.write(name, { ok: false, text: String((e && e.message) || e).slice(0, 600) }); };
+    if (!this.chat) { this.write(name, { ok: false, text: 'As ferramentas do agente central não estão disponíveis nesta Bancada.' }); return 'quick'; }
+    if (QUICK_KINDS.has(raw.kind)) {
+      Promise.resolve().then(() => this.chat.tool(raw.kind, raw.args || {}, raw.term)).then((r) => { if (alive()) this.write(name, { ok: !!(r && r.ok), text: String((r && r.text) || (r && r.message) || '') }); }, err);
+      return 'quick';
+    }
+    if (this.open.size >= MAX_OPEN) { this.write(name, { ok: false, text: 'Há cartões demais abertos na Bancada. Espere o usuário responder os outros.' }); return 'quick'; }
+    Promise.resolve().then(() => this.chat.card(raw.kind, raw.args || {}, raw.term)).then((c) => {
+      if (!alive()) return;
+      const { _raizes, ...pub } = c.args;
+      this.open.set(name, { ...base, at: Date.now(), kind: 'acao', acao: c.acao, args: pub, card: c, busy: false });
+      this.onChange(this.list());
+    }, err);
+    return 'quick';
+  }
+
   write(name, ans) { writeAtomic(path.join(this.answersDir, name), JSON.stringify(ans)); }
 
-  list() { return [...this.open.values()].map(({ pid, ...a }) => a); }
+  list() { return [...this.open.values()].map(({ pid, card, busy, ...a }) => a); }
 
   // resposta vinda da tela (Mac ou celular). Retorna o texto que o Claude recebe.
-  answer(id, payload) {
+  // remote=true (celular, e o canal asks:answer em geral): cartões de git (guardar/mandar) são recusados; só o computador confirma
+  answer(id, payload, { remote = true } = {}) {
     const a = this.open.get(String(id));
     if (!a) { const e = new Error('esse cartão já foi respondido ou fechado'); e.code = 'GONE'; throw e; }
+    if (a.kind === 'acao') return this.answerAcao(a, payload || {}, remote);
     const text = a.kind === 'lista' ? this.answerLista(a, payload || {}) : answerPerguntar(a, payload || {});
     this.finish(a, text);
     return { text };
+  }
+
+  // v0.9 conversa: o clique no cartão. Só aqui a ação acontece. Retorna Promise<{text}>
+  async answerAcao(a, payload, remote) {
+    if (a.busy) { const e = new Error('esse cartão já está sendo atendido'); e.code = 'BUSY'; throw e; }
+    a.busy = true;
+    let r;
+    try { r = await this.chat.confirm(a.card, payload, a.term, { remote }); }
+    catch (e) { a.busy = false; throw e; }            // ex.: LOCAL_ONLY — o cartão continua aberto
+    // recusa e erro de nome/pasta voltam para a tela corrigir; o resto fecha o cartão
+    if (r && r.retry) { a.busy = false; const e = new Error(r.text); e.code = 'RETRY'; throw e; }
+    try { this.finish(a, String(r.text || '')); } catch (e) { if (e.code !== 'NO_CLAUDE') throw e; }   // a ação já foi feita
+    return { text: String(r.text || ''), ok: !!r.ok };
   }
 
   dismiss(id) {

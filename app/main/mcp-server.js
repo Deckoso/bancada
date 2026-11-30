@@ -11,6 +11,8 @@ const TERM = String(process.env.BANCADA_TERM_ID || '');
 const PROJECT = String(process.env.BANCADA_PROJECT || '');
 const POLL_MS = 300;
 const QUICK_MS = 10000;            // pendencias: a Bancada responde na hora; sem resposta em 10 s = Bancada fechada
+// v0.9 conversa: ferramentas que respondem sem cartão (tempo máximo de espera em ms; sem resposta = Bancada fechada)
+const QUICK = { pendencias: QUICK_MS, projetos: QUICK_MS, resumo: QUICK_MS, github_estado: 45000 };
 const MAX_ARGS = 64 * 1024;
 
 const TOOLS = [
@@ -68,6 +70,75 @@ const TOOLS = [
       required: ['acao'],
     },
   },
+  // v0.9 conversa: ferramentas do agente central (só funcionam dentro de uma Conversa Simples, exceto "projetos")
+  {
+    name: 'projetos',
+    description: 'Lista os PROJETOS da pessoa na Bancada (nome, pasta, onde parou, próximo passo, foco ou estante), sempre atualizada. ' +
+      'Use quando a lista em PROJETOS.md puder estar velha ou quando a pessoa citar um projeto. Responde na hora, sem cartão.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'levar_para_projeto',
+    description: 'Oferece LEVAR esta conversa para um projeto que já existe: abre um cartão "Levar para <projeto>?". Só com o clique da pessoa o ' +
+      'contexto é gravado em docs/ do projeto e um terminal de IA abre lá já sabendo do assunto. Use UMA vez por assunto, quando ele ' +
+      'bate com um projeto da lista. Espera a resposta (aceitou ou recusou).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projeto: { type: 'string', description: 'Nome do projeto, exatamente como está na lista' },
+        pacote: { type: 'object', description: 'O contexto para levar',
+          properties: { objetivo: { type: 'string' }, decisoes: { type: 'array', items: { type: 'string' } }, perguntas_abertas: { type: 'array', items: { type: 'string' } }, proximo_passo: { type: 'string' } } },
+      },
+      required: ['projeto', 'pacote'],
+    },
+  },
+  {
+    name: 'criar_projeto',
+    description: 'Oferece CRIAR um projeto novo (pasta própria com a estrutura da Bancada) quando a pessoa começa a montar algo. Abre um cartão ' +
+      'com o nome sugerido (a pessoa edita) e onde criar. Só com o clique a pasta é criada, o projeto entra na Bancada e um terminal ' +
+      'abre nele com o contexto. Diga antes, uma vez, que é hora de ter uma pasta. Espera a resposta.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        nome_sugerido: { type: 'string', description: 'Nome curto (ex.: "site da loja")' },
+        pacote: { type: 'object', description: 'O que já foi entendido; o que falta saber vai em perguntas_abertas',
+          properties: { objetivo: { type: 'string' }, decisoes: { type: 'array', items: { type: 'string' } }, perguntas_abertas: { type: 'array', items: { type: 'string' } }, proximo_passo: { type: 'string' } } },
+      },
+      required: ['nome_sugerido', 'pacote'],
+    },
+  },
+  {
+    name: 'resumo',
+    description: 'Guarda (ou atualiza) o RESUMO desta conversa na memória da Bancada (no máximo 20 resumos). Chame depois de uma troca que valha lembrar, ' +
+      'no máximo 1× por resposta. Responde na hora, sem cartão.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        texto: { type: 'string', description: 'Assunto na 1ª linha; depois o que foi dito/decidido e as pendências. Até 1.500 caracteres' },
+        vinculo: { type: 'string', description: 'Nome do projeto a que o assunto pertence, ou "avulso"' },
+        pertinencia: { type: 'string', enum: ['alta', 'media', 'baixa'], description: 'alta = vira trabalho; media = ideia que pode voltar; baixa = curiosidade' },
+        assuntos: { type: 'array', items: { type: 'string' }, description: 'Palavras-chave' },
+      },
+      required: ['texto', 'vinculo', 'pertinencia'],
+    },
+  },
+  {
+    name: 'github_estado',
+    description: 'Mostra o estado da "nuvem" (GitHub) de um projeto: mudanças só neste computador, novidades na nuvem. Somente leitura, sem cartão.',
+    inputSchema: { type: 'object', properties: { projeto: { type: 'string' } }, required: ['projeto'] },
+  },
+  {
+    name: 'github_guardar',
+    description: 'Oferece GUARDAR UMA VERSÃO (commit) das mudanças de um projeto. Abre um cartão com a mensagem (a pessoa pode editar); só com o clique guarda. ' +
+      'Nunca envia para a internet. Espera a resposta.',
+    inputSchema: { type: 'object', properties: { projeto: { type: 'string' }, mensagem: { type: 'string', description: 'Mensagem curta da versão (opcional)' } }, required: ['projeto'] },
+  },
+  {
+    name: 'github_mandar',
+    description: 'Oferece MANDAR para a nuvem (GitHub) as versões já guardadas de um projeto. Abre um cartão; só com o clique envia. Nunca usa força. Espera a resposta.',
+    inputSchema: { type: 'object', properties: { projeto: { type: 'string' } }, required: ['projeto'] },
+  },
+  // v0.9 conversa (fim)
 ];
 
 let seq = 0;
@@ -90,7 +161,20 @@ function writeAtomic(file, data) {
 const PROGRESS_MS = Math.max(200, Number(process.env.BANCADA_PROGRESS_MS) || 60 * 1000);   // env só para teste
 function progress(token, n) { out({ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken: token, progress: n, message: 'esperando a resposta no cartão da Bancada' } }); }
 
+// v0.9 conversa: modo de TESTE (cenários-ouro do agente central). Não fala com a Bancada: anota a chamada num arquivo e
+// responde um texto pronto. Só liga com a variável explícita; o app nunca a define.
+const TEST_LOG = process.env.BANCADA_MCP_TEST_LOG || '';
+const TEST_REPLY = { projetos: 'Projetos da pessoa (2):\n- **Loja Aurora** · pasta: /tmp/loja-aurora · onde parei: catálogo de produtos em andamento · próximo passo: página de contato · em foco\n- **Diário de viagens** · pasta: /tmp/diario · na estante',
+  resumo: 'Resumo guardado.', github_estado: 'Loja Aurora: 3 mudanças só neste computador. pode guardar: sim · pode mandar: não',
+  levar_para_projeto: 'A pessoa aceitou. Contexto levado e terminal aberto no projeto.', criar_projeto: 'A pessoa aceitou. Projeto criado e terminal aberto nele.',
+  github_guardar: 'Versão guardada.', github_mandar: 'Mandado para a nuvem.' };
+function testMode(rpcId, kind, args) {
+  try { fs.appendFileSync(TEST_LOG, JSON.stringify({ tool: kind, args: args || {} }) + '\n'); } catch {}
+  return text(rpcId, TEST_REPLY[kind] || 'Resposta de teste: a pessoa respondeu "sim, a primeira opção".');
+}
+
 function ask(rpcId, kind, args, progressToken) {
+  if (TEST_LOG) return testMode(rpcId, kind, args);
   if (!ASK_DIR || !/^[A-Za-z0-9_-]{1,80}$/.test(TERM)) return text(rpcId, 'A ponte da Bancada não está configurada neste terminal.', true);
   const body = JSON.stringify({ kind, args: args || {}, term: TERM, project: PROJECT, pid: process.pid, at: Date.now() });
   if (Buffer.byteLength(body) > MAX_ARGS) return text(rpcId, 'Pedido grande demais para o cartão (máx. 64 KB). Encurte os textos.', true);
@@ -104,7 +188,7 @@ function ask(rpcId, kind, args, progressToken) {
   let lastBeat = started; let beats = 0;
   const tick = () => {
     if (!open.has(rpcId)) return;
-    if (progressToken != null && kind !== 'pendencias' && Date.now() - lastBeat >= PROGRESS_MS) { lastBeat = Date.now(); progress(progressToken, ++beats); }
+    if (progressToken != null && !QUICK[kind] && Date.now() - lastBeat >= PROGRESS_MS) { lastBeat = Date.now(); progress(progressToken, ++beats); }
     let a = null;
     try { a = JSON.parse(fs.readFileSync(ansFile, 'utf8')); } catch {}
     if (a) {
@@ -113,13 +197,13 @@ function ask(rpcId, kind, args, progressToken) {
       try { fs.unlinkSync(askFile); } catch {}
       return text(rpcId, String(a.text || ''), !a.ok);
     }
-    if (kind === 'pendencias' && Date.now() - started > QUICK_MS) {
+    if (QUICK[kind] && Date.now() - started > QUICK[kind]) {
       open.delete(rpcId); try { fs.unlinkSync(askFile); } catch {}
       return text(rpcId, 'A Bancada não respondeu (está aberta?).', true);
     }
     entry.timer = setTimeout(tick, POLL_MS);
   };
-  entry.timer = setTimeout(tick, kind === 'pendencias' ? 60 : POLL_MS);
+  entry.timer = setTimeout(tick, QUICK[kind] ? 60 : POLL_MS);
 }
 
 function cancel(rpcId) {

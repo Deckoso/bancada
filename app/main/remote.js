@@ -42,7 +42,9 @@ const BLOCKED = new Set(['app:pickFolder', 'app:openInCursor', 'app:importPrompt
   // v0.9 github: no celular só VER o estado da nuvem (github:estado, em REMOTE_OK). Guardar, mandar, trazer, criar, contas,
   // login, instalar e baixar projeto são ações de git/rede do computador e ficam bloqueadas.
   'github:guardar', 'github:mandar', 'github:trazer', 'github:criar', 'github:contas', 'github:trocarConta', 'github:finishLogin',
-  'github:instalar', 'github:cancelar', 'github:repos', 'github:raiz', 'github:clonar']);
+  'github:instalar', 'github:cancelar', 'github:repos', 'github:raiz', 'github:clonar',
+  // v0.9 conversa: criar conversa nova e confirmar cartão de git são do computador (o celular só vê a lista e abre; confirma levar/criar por asks:answer)
+  'chats:create', 'asks:answerLocal']);
 // e qualquer canal novo dessas famílias, mesmo que esquecido na lista acima
 const BLOCKED_PREFIX = /^(voice|shot|update):/;   // v0.9 github: github:* é bloqueado por lista, exceto github:estado
 // Lista de LIBERAÇÃO: só estes canais são atendidos para o celular. Canal novo no index.js fica bloqueado até alguém
@@ -70,6 +72,8 @@ const REMOTE_OK = new Set([
   'links:resolve', 'links:readMd', 'settings:get', 'settings:set',
   // v0.9 tarefa isolada: o celular só vê a lista (chip com a branch e a porta)
   'tasks:list',
+  // v0.9 conversa: o celular só vê a lista de conversas e abre uma
+  'chats:list',
 ]);
 // terminal de login das IAs (ai-login-*): nem abrir, nem digitar, nem ver pelo celular
 const isLoginTerm = (m) => /^pty:/.test(m.ch) && m.args && (/^ai-login-/.test(String(m.args[0] && typeof m.args[0] === 'object' ? m.args[0].id : m.args[0])));
@@ -77,7 +81,7 @@ const isLoginTerm = (m) => /^pty:/.test(m.ch) && m.args && (/^ai-login-/.test(St
 // Arquivos que a página remota pode baixar (lista fechada; nada de caminho vindo do cliente)
 const STATIC = {
   '/': 'index.html', '/index.html': 'index.html', '/styles.css': 'styles.css', '/dom.js': 'dom.js', '/dnd.js': 'dnd.js',
-  '/terminals.js': 'terminals.js', '/layout.js': 'layout.js', '/files-panel.js': 'files-panel.js', '/asks-ui.js': 'asks-ui.js', '/office-model.js': 'office-model.js', '/voice-gesture.js': 'voice-gesture.js', /* v0.9 voz */ '/voice-ui.js': 'voice-ui.js', '/camera-ui.js': 'camera-ui.js', '/github-ui.js': 'github-ui.js', '/activity-ui.js': 'activity-ui.js', '/app.js': 'app.js', '/remote-bridge.js': 'remote-bridge.js', '/mobile.css': 'mobile.css',
+  '/terminals.js': 'terminals.js', '/layout.js': 'layout.js', '/files-panel.js': 'files-panel.js', '/asks-ui.js': 'asks-ui.js', '/office-model.js': 'office-model.js', '/voice-gesture.js': 'voice-gesture.js', /* v0.9 voz */ '/voice-ui.js': 'voice-ui.js', '/camera-ui.js': 'camera-ui.js', '/github-ui.js': 'github-ui.js', '/chat-ui.js': 'chat-ui.js', '/activity-ui.js': 'activity-ui.js', '/app.js': 'app.js', '/remote-bridge.js': 'remote-bridge.js', '/mobile.css': 'mobile.css',
   '/vendor/xterm.js': 'vendor/xterm.js', '/vendor/xterm.css': 'vendor/xterm.css', '/vendor/addon-fit.js': 'vendor/addon-fit.js',
   '/vendor/addon-web-links.js': 'vendor/addon-web-links.js', '/vendor/addon-unicode11.js': 'vendor/addon-unicode11.js', '/vendor/aurora-tokens.css': 'vendor/aurora-tokens.css',
   '/office3d.js': 'office3d.js', '/md-view.js': 'md-view.js', '/vendor/three/three.module.js': 'vendor/three/three.module.js', '/vendor/three/three.core.js': 'vendor/three/three.core.js', '/vendor/three/OrbitControls.js': 'vendor/three/OrbitControls.js',

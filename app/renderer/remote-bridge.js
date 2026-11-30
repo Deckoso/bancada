@@ -87,7 +87,9 @@
     app: { importPromptPad: call('app:importPromptPad'), pickFolder: call('app:pickFolder'), openInCursor: call('app:openInCursor') },
     capture: { submit: call('capture:submit'), hide: call('capture:hide'), onOpen: on('capture:open') },
     remote: null,
-    asks: { list: call('asks:list'), answer: call('asks:answer'), dismiss: call('asks:dismiss'), onChanged: on('asks:changed') },
+    asks: { list: call('asks:list'), answer: call('asks:answer'), answerLocal: null, dismiss: call('asks:dismiss'), onChanged: on('asks:changed') },
+    // v0.9 conversa: no celular só ver e abrir
+    chats: { list: call('chats:list'), create: null, onChanged: on('chats:changed'), onWarn: on('chats:warn'), onOpen: () => () => {} },
   activity: { list: call('activity:list'), onChanged: on('activity:changed') },
   pulse: { list: call('pulse:list'), onChanged: on('pulse:changed') },
     // a consulta aos servidores acontece só no Mac: o celular só lê o resultado

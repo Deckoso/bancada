@@ -171,7 +171,9 @@ const NOT_INSTALLED = (name) => `${name} não está instalado neste ${plat.MACHI
 // initialPrompt: primeira mensagem (ex.: "/bancada:entrevista setor novo"), só na abertura em que foi pedida
 // win: monta o comando para o PowerShell (Windows) em vez do zsh (Mac) — o Mac sai idêntico ao de sempre
 // workDir/isolated/task (v0.9 tarefa isolada): o Claude roda DENTRO da cópia da tarefa, sem motor
-function launchSpec({ store, terminal, project, promptDir, hooksSettings = null, extraDirs = [], bins = null, bridge = null, initialPrompt = null, win = plat.IS_WIN, workDir = null, isolated = false, task = null }) {
+function launchSpec({ store, terminal, project, promptDir, hooksSettings = null, extraDirs = [], bins = null, bridge = null, initialPrompt = null, win = plat.IS_WIN, workDir = null, isolated = false, task = null,
+  // v0.9 conversa: chat = { appendFile } (Conversa Simples: o papel do agente central) · openingContext = texto de abertura (levar/criar projeto)
+  chat = null, openingContext = null }) {
   const engineCfg = isolated ? null : store.engineFor(project);
   // v0.9 várias pastas: o terminal guarda a pasta escolhida (só vale se ainda é uma pasta do projeto)
   const chosen = terminal.cwd && (project.paths || []).includes(terminal.cwd) ? terminal.cwd : null;
@@ -212,8 +214,13 @@ function launchSpec({ store, terminal, project, promptDir, hooksSettings = null,
       if (bridge.pluginDir) { flag('--plugin-dir'); val(bridge.pluginDir); }
     }
     // o texto de foco vai por arquivo (várias linhas e aspas não passam bem por linha de comando)
-    const text = focusPrompt(projDir && projDir !== (project.paths || [])[0] ? { ...project, paths: [projDir, ...(project.paths || []).filter(x => x !== projDir)] } : project, engine, { bridge: !!bridge, task });
-    if (promptDir) {
+    let text = focusPrompt(projDir && projDir !== (project.paths || [])[0] ? { ...project, paths: [projDir, ...(project.paths || []).filter(x => x !== projDir)] } : project, engine, { bridge: !!bridge, task });
+    // v0.9 conversa: contexto de abertura (sem Enter e sem trabalhar sozinho: vai no texto de foco)
+    if (openingContext) text = text.replace(/\nNão comece a trabalhar sozinho: espere o pedido\.$/, '') + '\n' + String(openingContext).slice(0, 4000) + '\nNão comece a trabalhar sozinho: espere o pedido.';
+    if (chat) {
+      // v0.9 conversa: com motor, o papel do agente central entra pelo arquivo AGENTE.md; sem motor, a pasta fixa tem CLAUDE.md
+      if (engine && chat.appendFile) { flag('--append-system-prompt-file'); val(chat.appendFile); }
+    } else if (promptDir) {
       fs.mkdirSync(promptDir, { recursive: true, mode: 0o700 });
       const file = path.join(promptDir, `${terminal.id}.txt`);
       fs.writeFileSync(file, text, { mode: 0o600 });
