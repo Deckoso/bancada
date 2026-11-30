@@ -684,6 +684,7 @@
   function bindLive() {
     if (B.ui.onReport) B.ui.onReport(() => reportModal());
     if (B.limits) { B.limits.onChanged(renderLimits); B.limits.get().then(renderLimits).catch(() => {}); }
+    if (B.codex) { B.codex.onChanged(renderCodex); B.codex.state().then(renderCodex).catch(() => {}); }   // v0.9 codex
     if (B.feedback) { B.feedback.onCard((c) => feedbackCard(c)); B.feedback.current().then(feedbackCard).catch(() => {}); }
     B.claude.onState((e) => {
       if (e.state === 'off') delete S.cst[e.id]; else S.cst[e.id] = e;
@@ -1471,7 +1472,7 @@
     if (d.toDateString() === now.toDateString()) return `volta às ${hhmm(s)}`;
     return `volta ${d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')} às ${hhmm(s)}`;
   }
-  function limitsLine(a, many, i) {
+  function limitsLine(a, many, i, who) {
     const parts = []; const tips = []; let warn = false;
     for (const [k, label, tipLabel] of [['five_hour', '5 h', 'Janela de 5 h'], ['seven_day', 'semana', 'Semana']]) {
       const w = a[k]; if (!w) continue;
@@ -1480,14 +1481,20 @@
       if (w.resets_at) tips.push(`${tipLabel}: ${w.pct}% · ${backAt(w.resets_at)}`);
     }
     if (!parts.length) return null;
-    return h('div', { class: `limits-row${warn ? ' warn' : ''}`, title: tips.join('\n') || null }, `${many ? `Conta ${i + 1} · ` : ''}Limite ${parts.join(' · ')}`);
+    return h('div', { class: `limits-row${warn ? ' warn' : ''}`, title: tips.join('\n') || null }, `${who ? who + ' · ' : ''}${many ? `Conta ${i + 1} · ` : ''}Limite ${parts.join(' · ')}`);
   }
+  // v0.9 codex: o limite do plano do Codex fica numa linha própria, separada do Claude (âmbar a partir de 80%, nunca vermelho)
+  let lastLimits = { accounts: [] }; let codexLimits = null;
+  function renderCodex(st) { codexLimits = st && st.limits ? st.limits : null; renderLimits(); }
   function renderLimits(st) {
-    const list = (st && Array.isArray(st.accounts)) ? st.accounts : [];
+    if (st) lastLimits = st;
+    const list = (lastLimits && Array.isArray(lastLimits.accounts)) ? lastLimits.accounts : [];
     for (const sel of ['#limits', '#m-limits']) {
       const el = $(sel); if (!el) continue;
       clear(el);
       const rows = list.map((a, i) => limitsLine(a, list.length > 1, i)).filter(Boolean);
+      const cx = codexLimits ? limitsLine(codexLimits, false, 0, 'Codex') : null;   // v0.9 codex
+      if (cx) rows.push(cx);
       for (const r of (sel === '#m-limits' ? rows.slice(0, 1) : rows)) el.appendChild(r);
       el.classList.toggle('hidden', !rows.length);
     }

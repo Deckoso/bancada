@@ -19,6 +19,7 @@ const { ProjectPulse } = require('./project-pulse');
 const { Servers } = require('./servers');
 const { AskBroker } = require('./asks');
 const openingContext = require('./opening-context');   // v0.9 sinais
+const { CodexBridge } = require('./codex-bridge');       // v0.9 codex
 const { AiTools, IDS: AI_IDS, firstProjectDir } = require('./ai-tools');
 const files = require('./files');
 const links = require('./links');
@@ -92,6 +93,7 @@ let pulse = null;
 let servers = null;   // v0.6: sala de servidores do Escritório
 let feedback = null;  // v0.8: cartões de retorno
 let limits = null;    // v0.8: medidor de limite (barra de status do Claude)
+let codex = null;     // v0.9 codex: app-server do Codex (limite do plano), só com terminal Codex aberto
 let voice = null;     // v0.8: voz → texto (whisper.cpp local, um processo por frase)
 let shots = null;     // v0.8: recorte de tela → anexos/ → terminal
 let stopAnexosCleanup = null;
@@ -197,6 +199,17 @@ function copyPlugin(from, to) {
   } catch (e) { console.error('plugin da Bancada:', e.message); log.error('main', 'cópia do plugin: ' + errText(e)); }
 }
 
+// v0.9 codex: liga/desliga a ponte conforme o número de terminais Codex abertos
+let codexCount = -1;
+function codexSync() {
+  if (!codex || !pulse) return;
+  let n = 0; for (const p of Object.values(pulse.list())) for (const t of p.terms || []) if (t.kind === 'codex') n++;
+  if (n === codexCount) return;
+  codexCount = n;
+  if (n > 0) codex.setBin(ai.find('codex'));
+  codex.setCount(n);
+}
+
 // ---------- estado do Claude (E1): bolinha na tela + aviso do macOS ----------
 function onClaudeState(e) {
   const row = store.getTerminal(e.id);
@@ -251,7 +264,7 @@ function createMain() {
   // --hidden: aberto pelo Windows ao ligar o PC (no Mac o openAsHidden faz isso)
   mainWin.once('ready-to-show', () => { if (!process.env.BANCADA_HIDDEN && !process.argv.includes('--hidden')) mainWin.show(); });
   // v0.6: janela escondida/minimizada → a sala de servidores consulta 5× menos
-  for (const [ev, v] of [['hide', false], ['minimize', false], ['show', true], ['restore', true]]) mainWin.on(ev, () => { if (servers) servers.setVisible(v); });
+  for (const [ev, v] of [['hide', false], ['minimize', false], ['show', true], ['restore', true]]) mainWin.on(ev, () => { if (servers) servers.setVisible(v); if (codex) codex.setVisible(v); /* v0.9 codex */ });
   mainWin.on('close', (e) => {
     // fechar a janela não mata os terminais: a Bancada continua na bandeja
     if (!app.isQuitting) { e.preventDefault(); mainWin.hide(); }
@@ -618,6 +631,8 @@ function registerIpc() {
   });
   handle('capture:hide', () => { if (captureWin) captureWin.hide(); return true; });
   // relatar problema: monta o diagnóstico redigido, copia e devolve para a prévia (só no computador; bloqueado no remoto)
+  // v0.9 codex: estado da ponte com o Codex (limite do plano, conversas); só leitura
+  handle('codex:state', () => (codex ? codex.state() : { status: 'off', error: null, limits: null, threads: [] }));
   handle('limits:get', () => (limits ? limits.list() : { accounts: [] }));
   handle('feedback:current', () => (feedback ? feedback.current() : null));
   handle('feedback:answer', (kind, answer, note) => feedback.answer(v.text(kind, 10), v.text(answer, 40), note == null ? '' : v.text(String(note), 1000)));
@@ -757,13 +772,16 @@ app.whenReady().then(() => {
   // BANCADA_AI_HOME: só para teste (instalar numa pasta isolada sem tocar no ~ de verdade)
   ai = new AiTools({ home: process.env.BANCADA_AI_HOME || os.homedir(), onLog: (m) => send('ai:log', m) });
   ptys = new PtyManager({ send, envPath: (p) => ai.envPath(p) });
+  // v0.9 codex: um app-server só enquanto houver terminal Codex aberto (a contagem vem do pulso dos projetos, a cada 3 s)
+  codex = new CodexBridge({ env: ai.env(), version: app.getVersion(), log, onLimits: () => send('codex:changed', codex.state()), onThreads: () => send('codex:changed', codex.state()),
+    onStatus: () => send('codex:changed', codex.state()) });
   // pulso de cada projeto (terminais comuns, servidor local, git, testes, Codex/Google pela saída). Tipo do terminal pelo
   // comando de abertura salvo; terminal sem tipo com Claude de hooks conta como Claude.
   pulse = new ProjectPulse({ ptys,
     kindOf: (id) => { const r = store.getTerminal(id); const st = (r && r.startup) || ''; return /^bancada:codex/.test(st) ? 'codex' : /^bancada:agy/.test(st) ? 'agy' : (/^bancada:claude/.test(st) || hooks.get(id)) ? 'claude' : 'shell'; },
     projectOf: (id) => { const r = store.getTerminal(id); return r ? r.project_id : null; },
     dirOf: (pid) => { const p = store.getProject(pid); return p && p.paths && p.paths[0] ? p.paths[0] : null; },
-    git: (dir) => git.status(dir), onChange: (x) => send('pulse:changed', x) }).start();
+    git: (dir) => git.status(dir), onChange: (x) => { send('pulse:changed', x); codexSync(); } }).start();
   asks = new AskBroker({ dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => send('asks:changed', list),
     onItems: (pid) => send('data:changed', { kind: 'items', project_id: pid }),
     // a conversa que perguntou morreu: a resposta vai como mensagem (colagem + Enter) — SÓ se o Claude ainda é o programa
@@ -819,6 +837,7 @@ app.on('will-quit', () => {
   if (shots) { shots.abort(); shots.dropAll(); }
   if (stopAnexosCleanup) stopAnexosCleanup();
   if (limits) limits.stop();
+  if (codex) codex.stop();   // v0.9 codex
   if (engines) engines.stop();
   if (hooks) hooks.stop();
   if (activity) activity.stop();

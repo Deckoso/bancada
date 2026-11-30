@@ -62,8 +62,8 @@ const REMOTE_OK = new Set([
   'pulse:list', 'limits:get', 'feedback:current', 'feedback:answer', 'feedback:dismiss',
   // aguardando decisão: links:readMd lê qualquer .md; settings:set muda atalho/skip padrão
   'links:resolve', 'links:readMd', 'settings:get', 'settings:set',
-  // v0.9 sinais: ler se o contexto de abertura está ligado
-  'sinais:openingContext',
+  // v0.9 sinais: ler se o contexto de abertura está ligado · v0.9 codex: estado da ponte com o Codex (só leitura)
+  'sinais:openingContext', 'codex:state',
 ]);
 // terminal de login das IAs (ai-login-*): nem abrir, nem digitar, nem ver pelo celular
 const isLoginTerm = (m) => /^pty:/.test(m.ch) && m.args && (/^ai-login-/.test(String(m.args[0] && typeof m.args[0] === 'object' ? m.args[0].id : m.args[0])));

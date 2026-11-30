@@ -51,6 +51,8 @@ contextBridge.exposeInMainWorld('bancada', {
   capture: { submit: call('capture:submit'), hide: call('capture:hide'), onOpen: on('capture:open') },
   remote: { status: call('remote:status'), enable: call('remote:enable'), disable: call('remote:disable'), devices: call('remote:devices'),
     revoke: call('remote:revoke'), pairStart: call('remote:pairStart'), onClients: on('remote:clients') },
+  // v0.9 codex
+  codex: { state: call('codex:state'), onChanged: on('codex:changed') },
   // v0.9 sinais
   sinais: { openingContext: call('sinais:openingContext'), setOpeningContext: call('sinais:setOpeningContext') },
   asks: { list: call('asks:list'), answer: call('asks:answer'), dismiss: call('asks:dismiss'), onChanged: on('asks:changed') },
