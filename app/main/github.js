@@ -262,10 +262,11 @@ class GitHub {
     }
     return { ...b, ahead, behind, remote, semUpstream };
   }
-  _fetch(dir, remoteName) {
+  // force: clique da pessoa em "Conferir agora" (ignora o intervalo mínimo, mas nunca roda dois ao mesmo tempo)
+  _fetch(dir, remoteName, force = false) {
     if (this.fetching.has(dir)) return this.fetching.get(dir);
     const last = this.lastFetch.get(dir) || 0;
-    if (Date.now() - last < FETCH_MIN_MS) return Promise.resolve({ skipped: true });
+    if (!force && Date.now() - last < FETCH_MIN_MS) return Promise.resolve({ skipped: true });
     this.lastFetch.set(dir, Date.now());
     const pr = this._git(dir, ['fetch', '--quiet', '--no-tags', '--no-recurse-submodules', remoteName], { read: false, timeout: T_FETCH })
       .then(r => ({ ok: r.ok, offline: !r.ok, err: redact(r.err) }))
@@ -275,7 +276,7 @@ class GitHub {
   }
 
   // O estado da nuvem de uma pasta. { fetch: true } também olha o GitHub (no máximo 1x por minuto, nunca em laço).
-  async estadoDir(dir, { fetch = false } = {}) {
+  async estadoDir(dir, { fetch = false, force = false } = {}) {
     const safe = gitSafe(dir);
     if (!safe.ok) return this._shape({ git: true, paused: true }, { kind: 'pausado', label: 'Git pausado nesta pasta', detail: 'Este repositório pede para rodar programas na configuração dele. Por segurança a Bancada não mexe nele sozinha.' });
     if (!safe.repo) return this._shape({ git: false }, classificar({ git: false }));
@@ -283,7 +284,7 @@ class GitHub {
     if (!s) return this._shape({ git: false }, { kind: 'erro', label: 'Não consegui ler esta pasta', detail: 'O git não respondeu. Tente de novo em instantes.' });
     let offline = false;
     if (fetch && s.remote) {
-      const f = await this._fetch(dir, s.remote.name);
+      const f = await this._fetch(dir, s.remote.name, force);
       if (f && f.ok) s = (await this._readState(dir)) || s;
       else if (f && f.offline) offline = true;
     }
