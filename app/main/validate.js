@@ -139,6 +139,13 @@ function settings(p) {
     o.seen_tips = [...new Set(p.seen_tips)];
   }
   if ('tips_off' in p) o.tips_off = !!p.tips_off;
+  // v0.9 atenção
+  if ('focus_mode' in p) o.focus_mode = !!p.focus_mode;
+  if ('agents_max' in p) o.agents_max = int(p.agents_max, 2, 20);
+  if ('summary_extra' in p) {
+    if (!Array.isArray(p.summary_extra) || p.summary_extra.length > 2 || !p.summary_extra.every(t => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t))) throw bad('horário do resumo inválido');
+    o.summary_extra = p.summary_extra;
+  }
   return o;
 }
 
