@@ -1,7 +1,7 @@
 'use strict';
-// Recorte de tela (E7-T7.1): Mac pelo screencapture do sistema (caminho completo, argumentos sem shell, arquivo gerado
-// pelo app; Esc = nada), Windows pela Ferramenta de Captura + área de transferência (um timer, até 30 s, ignora a imagem
-// que já estava lá). Arquivo 0600 em anexos/, pendente até Enviar/Cancelar.
+// Recorte de tela (v0.9, E1): recorte próprio (overlay) é o padrão; Mac sem permissão cai no screencapture do sistema
+// (caminho completo, argumentos sem shell, arquivo gerado pelo app; Esc = nada); Windows plano B = Ferramenta de Captura +
+// área de transferência (um timer, até 30 s, ignora a imagem que já estava lá). Arquivo 0600 em anexos/, SEM prévia.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'); const os = require('os'); const path = require('path');
@@ -81,7 +81,7 @@ test('Mac: screencapture pelo caminho completo, -i -x, arquivo gerado pelo app e
     assert.ok(file.startsWith(dir + path.sep) && /\d{4}-\d{2}-\d{2}[\\/][0-9a-f]{8}\.png$/.test(file), file);
     assert.ok(calls[0].opts.timeout > 0);
     assert.equal(fs.statSync(file).mode & 0o777, 0o600, '0600 depois de adotar');
-    assert.ok(r.token && r.termId === 't1');
+    assert.ok(r.file === file && r.termId === 't1' && r.via === 'mac', 'sem prévia: devolve o arquivo e o alvo guardado');
     assert.equal(await mk(false).capture('t1'), null, 'Esc: sem arquivo, nada acontece');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -97,44 +97,55 @@ test('Mac: arquivo que não é imagem é apagado e recusado', async () => {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('Windows: abre a Ferramenta de Captura e salva o recorte em anexos/; Enviar entrega, Cancelar apaga', async () => {
+test('Windows plano B: abre a Ferramenta de Captura e salva o recorte em anexos/, sem prévia', async () => {
   const dir = tmp(); const clip = fakeClip('velha'); const opened = [];
   try {
-    const sh = new S.ScreenShot({ win: true, clipboard: clip, save: (buf) => attachments.save(dir, buf),
+    const sh = new S.ScreenShot({ win: true, clipboard: clip, save: (buf) => attachments.save(dir, buf), native: () => true,
+      overlay: { pick: async () => { throw new Error('o overlay não deve abrir no plano B'); }, abort() {} },
       openExternal: async (u) => { opened.push(u); setTimeout(() => { clip.img = 'recorte'; }, 50); } });
     clip.readImage = ((orig) => () => { const i = orig(); i.getSize = () => ({ width: 10, height: 10 }); i.resize = () => ({ toBitmap: () => Buffer.from(String(i.id)) }); return i; })(clip.readImage);
     const r = await sh.capture('t9');
     assert.deepEqual(opened, ['ms-screenclip:']);
-    const p = sh.take(r.token);
-    assert.equal(p.termId, 't9'); assert.ok(fs.existsSync(p.file)); assert.equal(fs.statSync(p.file).mode & 0o777, 0o600);
-    assert.throws(() => sh.take(r.token), /expirou/, 'token de uso único');
-    clip.img = 'outro';
-    const r2 = await sh.capture('t9');
-    const f2 = sh.pending.get(r2.token).file;
-    assert.equal(sh.discard(r2.token), true); assert.ok(!fs.existsSync(f2), 'cancelar apaga');
+    assert.equal(r.termId, 't9'); assert.ok(fs.existsSync(r.file)); assert.equal(fs.statSync(r.file).mode & 0o777, 0o600); assert.equal(r.via, 'win');
+    assert.equal(sh.pending, undefined, 'nada fica pendente: não existe mais prévia');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('um recorte por vez; pendentes com teto e prazo (arquivo apagado)', async () => {
-  const dir = tmp(); let now = 0;
-  try {
-    const sh = new S.ScreenShot({ smokeImage: async () => PNG, save: (b) => attachments.save(dir, b), now: () => now });
-    const toks = []; for (let i = 0; i < 6; i++) toks.push((await sh.capture('t')).token);
-    assert.equal(sh.pending.size, 4);
-    now = 11 * 60 * 1000; await sh.capture('t'); assert.equal(sh.pending.size, 1, 'velhos expiram');
-    const all = fs.readdirSync(dir).flatMap(d => fs.readdirSync(path.join(dir, d)));
-    assert.equal(all.length, 1, 'arquivos dos descartados apagados');
-    sh.busy = true; await assert.rejects(sh.capture('t'), (e) => e.code === 'BUSY');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('ao sair, recortes que ficaram na prévia são apagados', async () => {
+test('recorte próprio é o padrão: PNG recortado vai para anexos/ e o alvo é o guardado no clique', async () => {
   const dir = tmp();
   try {
-    const sh = new S.ScreenShot({ smokeImage: async () => PNG, save: (b) => attachments.save(dir, b) });
-    await sh.capture('t'); await sh.capture('t');
-    const files = [...sh.pending.values()].map(p => p.file);
-    sh.dropAll();
-    assert.equal(sh.pending.size, 0); for (const f of files) assert.equal(fs.existsSync(f), false);
+    const overlay = { pick: async () => ({ png: PNG, width: 320, height: 200 }), abort() {} };
+    const sh = new S.ScreenShot({ win: false, overlay, save: (b) => attachments.save(dir, b) });
+    const r = await sh.capture('termo-do-clique');
+    assert.equal(r.termId, 'termo-do-clique'); assert.equal(r.width, 320); assert.equal(r.via, 'overlay');
+    assert.ok(r.file.startsWith(dir) && fs.existsSync(r.file) && (fs.statSync(r.file).mode & 0o777) === 0o600);
+    // cancelou (Esc / clique sem arrastar): nada é salvo
+    const none = new S.ScreenShot({ win: false, overlay: { pick: async () => null, abort() {} }, save: () => { throw new Error('não podia salvar'); } });
+    assert.equal(await none.capture('t'), null);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Mac sem permissão (getSources rejeita): cai no screencapture, também sem prévia; outro erro não cai', async () => {
+  const dir = tmp(); const calls = [];
+  try {
+    const noPerm = { pick: async () => { const e = new Error('sem permissão'); e.code = 'NO_SOURCES'; throw e; }, abort() {} };
+    const sh = new S.ScreenShot({ win: false, overlay: noPerm, reserve: () => attachments.reserve(dir), adopt: attachments.adopt,
+      exec: (bin, args, _o, cb) => { calls.push(bin); fs.writeFileSync(args[2], PNG); setImmediate(cb); return { kill() {} }; } });
+    const r = await sh.capture('t1');
+    assert.deepEqual(calls, ['/usr/sbin/screencapture']); assert.equal(r.via, 'mac'); assert.ok(fs.existsSync(r.file));
+    const other = new S.ScreenShot({ win: false, overlay: { pick: async () => { throw new Error('quebrou'); }, abort() {} }, exec: () => { throw new Error('não podia chamar'); } });
+    await assert.rejects(other.capture('t1'), /quebrou/);
+    assert.equal(other.busy, false, 'a trava solta mesmo com erro');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('um recorte por vez; cancelar para o overlay, a vigia e o seletor; nada fica retido', async () => {
+  let release; let aborted = 0;
+  const overlay = { pick: () => new Promise((res) => { release = res; }), abort() { aborted++; release(null); } };
+  const sh = new S.ScreenShot({ win: false, overlay, save: () => { throw new Error('nada a salvar'); } });
+  const first = sh.capture('t');
+  await assert.rejects(sh.capture('t'), (e) => e.code === 'BUSY');
+  sh.abort(); assert.equal(aborted, 1); assert.equal(await first, null);
+  assert.equal(sh.busy, false); assert.equal(sh.watch, null); assert.equal(sh.child, null);
+  assert.equal(sh.pending, undefined); assert.equal(sh.take, undefined, 'sem prévia pendente: take/discard/dropAll saíram');
 });

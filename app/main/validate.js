@@ -130,6 +130,7 @@ function settings(p) {
   if ('onboarded' in p) o.onboarded = !!p.onboarded;
   if ('claude_skip_default' in p) o.claude_skip_default = !!p.claude_skip_default;
   if ('mac_perm_notice_ok' in p) o.mac_perm_notice_ok = !!p.mac_perm_notice_ok;
+  if ('shot_native' in p) o.shot_native = !!p.shot_native;   // v0.9 recorte: Windows usa a Ferramenta de Captura (plano B)
   return o;
 }
 

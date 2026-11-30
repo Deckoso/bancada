@@ -33,7 +33,8 @@ const BLOCKED = new Set(['app:pickFolder', 'app:openInCursor', 'app:importPrompt
   'diag:report',
   // v0.8: voz (microfone, modelo, motor) e recorte de tela são do computador; a foto do celular usa o attach:image
   'voice:status', 'voice:download', 'voice:cancel', 'voice:setModel', 'voice:transcribe', 'voice:openHelp',
-  'shot:screen', 'shot:send', 'shot:cancel', 'shot:abort', 'shot:status',
+  // v0.9 recorte: sem prévia (shot:send/cancel saíram); shot:undo também é só do computador
+  'shot:screen', 'shot:undo', 'shot:abort', 'shot:status',
   // v0.8: atualização é do computador
   'update:status', 'update:check', 'update:setAuto']);
 // e qualquer canal novo dessas famílias, mesmo que esquecido na lista acima
