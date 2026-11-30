@@ -1,5 +1,5 @@
 // Memória da Conversa Simples (v0.9 conversa, E5-T5.5): resumos curtos em .md, um por conversa.
-// É um BACKUP DE RASCUNHO (decisão V-1b do Victor, 30/11): cabem no máximo 20; no 21º sai o mais antigo, começando pelos de
+// É um BACKUP DE RASCUNHO (decisão do dono, 30/11): cabem no máximo 20; no 21º sai o mais antigo, começando pelos de
 // pertinência baixa (depois média, depois alta). O que vira projeto sai daqui e vai para o docs/CONTEXTO.md do projeto novo.
 // Duas camadas para não gastar o contexto da IA: INDICE.md (1 linha por resumo, sem as curiosidades avulsas de pertinência
 // baixa) e o resumo inteiro, que o agente só abre quando o assunto aparece. Busca por texto simples (sem embeddings).

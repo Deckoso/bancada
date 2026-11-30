@@ -1,4 +1,4 @@
-// Padrão de projeto da Bancada (v0.9 conversa, E5-T5.4; padrão D-7 do blueprint, o Victor pode trocar).
+// Padrão de projeto da Bancada (v0.9 conversa, E5-T5.4; padrão D-7 do blueprint, pode trocar).
 // Cria <raiz>/<nome-kebab>/ com README.md (3 linhas), CLAUDE.md + AGENTS.md (instruções do projeto + nível + "leia
 // docs/CONTEXTO.md"), docs/CONTEXTO.md (o pacote da conversa), .gitignore básico e `git init` SEM commit e SEM remoto.
 // Só roda depois do clique no cartão. Nunca sobrescreve: a pasta final tem de não existir. Nunca caminho de rede.

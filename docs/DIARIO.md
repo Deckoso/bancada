@@ -17,6 +17,35 @@ Formato:
 
 ---
 
+## 2026-11-30 — Deckoso (Victor · Claude)
+- **Mudou:** versão **0.9.0** no branch `v0.9` (PR para o `main`). Novidades em `CHANGELOG.md`; guia em `docs/BANCADA-USO.md`.
+  - Conversa Simples + agente central (`chat*.js`, `project-scaffold.js`, `templates/*.tpl`, ferramentas novas no
+    `mcp-server.js`: projetos, levar_para_projeto, criar_projeto, resumo, github_*; toda ação só com clique no cartão).
+  - Nível iniciante/intermediário + dicas (`level.js`, `help-texts.js`, `help-ui.js`; `data-help` em todo botão — o
+    teste `ajuda-botoes.test.js` falha se faltar).
+  - Nuvem/GitHub (`github.js`, `github-ui.js`), recorte próprio (`snip-*.js`), áudio com trava (`voice-gesture.js`),
+    permissão por cartão (`perm.js`, `perm-ui.js`), contexto de abertura (`opening-context.js`), Codex (`codex-bridge.js`),
+    fila de atenção e Modo foco (`attention*.js`, `notify-gate.js`), tarefa isolada (`worktrees.js`) e várias pastas.
+  - Banco: 3 migrações novas no fim de `MIGRATIONS` (tasks, seen/archived_at, chats).
+- **Testado:**
+  - 497 testes (eram 280);
+  - app empacotado (Mac universal, "Bancada Local") aberto numa casa limpa sem erro;
+  - permissão por cartão e contexto de abertura provados com o Claude Code real (2.1.332);
+  - agente central: 10/10 frases de leigo com o Claude real;
+  - revisão de segurança das partes novas: 2 HIGH (nome de remote virando opção do git; hooks no fetch automático)
+    e 7 LOW, todos corrigidos com teste de regressão.
+- **Pendente:**
+  - Windows real: recorte (escala 125/150 %, 2 monitores), áudio, login do `gh`/winget, hooks de permissão e contexto;
+  - gesto do áudio com mouse/trackpad/toque de verdade;
+  - rotação da 4ª conversa com Claude real;
+  - com Codex/agy o contexto de "levar para projeto" ainda não chega;
+  - pentest completo E0→E11 antes da Release.
+- **Para a outra pessoa:**
+  - **pedir revisão de segurança**: mexemos em hooks (PermissionRequest, SessionStart), arquivos (scaffold, rotação
+    que apaga `.jsonl` da própria sessão), remoto (`perm:answer`, `chats:list`, `github:estado` sem fetch) e git (`github.js`);
+  - atalho da fila é ⌘⇧P / Ctrl+Shift+P (⌘K continua limpando o terminal);
+  - Release 0.9.0 só depois do teste no Windows.
+
 ## 2026-11-16 — Deckoso (Victor · Claude)
 - **Mudou:** versão **0.8.0** publicada (commit `bc84d29`, Release v0.8.0):
   - primeira abertura para qualquer pessoa;
