@@ -620,3 +620,21 @@ span.chip.task { cursor: default; }
 .gh-acct { padding: 4px 0; }
 .gh-repos { max-height: 38vh; overflow: auto; margin: 8px 0; }
 /* v0.9 github (fim) */
+
+/* v0.9 nível: dica de botão (um elemento só), "?" discreto e balão de primeira vez. Só no nível iniciante. */
+.help-tip, .help-balloon { position: fixed; z-index: 70; max-width: 280px; padding: 9px 12px; border-radius: var(--r-sm); background: var(--surface); color: var(--txt);
+  border: 1px solid var(--stroke-2, var(--stroke)); box-shadow: 0 8px 28px rgba(0,0,0,.28); font-size: 12px; line-height: 1.4; }
+.help-tip { pointer-events: none; }
+.help-tip.hidden, .help-balloon.hidden { display: none; }
+.help-balloon { z-index: 71; max-width: 300px; border-color: var(--neon); }
+.help-balloon strong { display: block; font-size: 12.5px; margin-bottom: 3px; }
+.help-balloon p { margin: 0 0 8px; color: var(--dim); }
+/* "?" é só um selo (pseudo-elemento: nenhum nó novo na tela); botões miúdos de ação ficam sem ele */
+body.lvl-iniciante .aurora-btn[data-help], body.lvl-iniciante .ghost[data-help], body.lvl-iniciante .tab.add[data-help],
+body.lvl-iniciante .pane-cam[data-help], body.lvl-iniciante .pane-mic[data-help]:not(.off), body.lvl-iniciante .seg-btn[data-help] { position: relative; }
+body.lvl-iniciante .aurora-btn[data-help]::after, body.lvl-iniciante .ghost[data-help]::after, body.lvl-iniciante .tab.add[data-help]::after,
+body.lvl-iniciante .pane-cam[data-help]::after, body.lvl-iniciante .pane-mic[data-help]:not(.off)::after, body.lvl-iniciante .seg-btn[data-help]::after {
+  content: '?'; position: absolute; top: -3px; right: -3px; width: 13px; height: 13px; border-radius: 50%; background: var(--seg-bg); color: var(--dim);
+  border: 1px solid var(--stroke); font-size: 8.5px; font-weight: 700; line-height: 11px; text-align: center; opacity: .75; pointer-events: none; }
+body.lvl-iniciante :is(.aurora-btn, .ghost, .tab.add, .pane-cam, .pane-mic, .seg-btn)[data-help]:is(:hover, :focus-visible)::after { opacity: 1; color: var(--neon); border-color: var(--neon); }
+/* v0.9 nível (fim) */

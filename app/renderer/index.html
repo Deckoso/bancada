@@ -17,34 +17,34 @@
     <div id="limits" class="limits hidden" aria-live="polite"></div>
     <div id="update-note" class="update-note hidden" role="status"></div>
     <nav id="nav">
-      <button class="nav-item" data-view="today" id="nav-today"><span class="ic">☀︎</span><span>Hoje</span><span class="count" id="today-count"></span></button>
+      <button class="nav-item" data-help="hoje" data-view="today" id="nav-today"><span class="ic">☀︎</span><span>Hoje</span><span class="count" id="today-count"></span></button>
       <div class="nav-label">Em foco <span class="hint" id="focus-hint"></span></div>
       <div id="focus-list"></div>
-      <div class="nav-label nav-toggle" id="shelf-toggle">Estante <span class="chev">›</span></div>
+      <div class="nav-label nav-toggle" id="shelf-toggle" data-help="estante">Estante <span class="chev">›</span></div>
       <div id="shelf-list" class="collapsed"></div>
-      <button class="nav-item" data-view="inbox" id="nav-inbox"><span class="ic">⬚</span><span>Inbox</span><span class="count" id="inbox-count"></span></button>
+      <button class="nav-item" data-help="inbox" data-view="inbox" id="nav-inbox"><span class="ic">⬚</span><span>Inbox</span><span class="count" id="inbox-count"></span></button>
     </nav>
     <div class="side-bottom">
-      <button class="ghost" id="btn-new-project">+ Projeto</button>
-      <button class="ghost" id="btn-guided" title="Novo projeto guiado: a IA te entrevista, uma pergunta por vez, e no fim monta o pedido para a forja">💬 Guiado</button>
-      <button class="ghost icon" id="btn-settings" title="Ajustes">⚙︎</button>
+      <button class="ghost" id="btn-new-project" data-help="novo-projeto">+ Projeto</button>
+      <button class="ghost" id="btn-guided" data-help="guiado" title="Novo projeto guiado: a IA te entrevista, uma pergunta por vez, e no fim monta o pedido para a forja">💬 Guiado</button>
+      <button class="ghost icon" id="btn-settings" data-help="ajustes" title="Ajustes">⚙︎</button>
     </div>
   </aside>
 
   <main id="center">
     <div class="m-bar m-only-flex">
-      <button class="mini m-only" id="m-side-btn" title="Projetos">☰ Projetos</button>
+      <button class="mini m-only" id="m-side-btn" data-help="abrir-lista-projetos" title="Projetos">☰ Projetos</button>
       <span id="m-limits" class="limits m-limits hidden"></span>
-      <button class="mini m-only" id="m-panel-btn" title="Painel">Painel ▸</button>
+      <button class="mini m-only" id="m-panel-btn" data-help="abrir-painel" title="Painel">Painel ▸</button>
     </div>
     <header id="proj-head" class="drag"></header>
     <section id="view-project" class="view">
       <div id="tabs"></div>
       <div id="terms"></div>
       <div id="keybar" class="m-only">
-        <button data-seq="esc">Esc</button><button data-seq="tab">Tab</button><button data-seq="stab">⇧Tab</button>
-        <button data-seq="up">↑</button><button data-seq="down">↓</button><button data-seq="left">←</button><button data-seq="right">→</button>
-        <button data-seq="enter">⏎</button><button data-seq="ctrlc">^C</button><button data-seq="slash">/</button>
+        <button data-help="teclas" data-seq="esc">Esc</button><button data-help="teclas" data-seq="tab">Tab</button><button data-help="teclas" data-seq="stab">⇧Tab</button>
+        <button data-help="teclas" data-seq="up">↑</button><button data-help="teclas" data-seq="down">↓</button><button data-help="teclas" data-seq="left">←</button><button data-help="teclas" data-seq="right">→</button>
+        <button data-help="teclas" data-seq="enter">⏎</button><button data-help="teclas" data-seq="ctrlc">^C</button><button data-help="teclas" data-seq="slash">/</button>
       </div>
       <div id="terms-empty" class="empty hidden"></div>
     </section>
@@ -64,6 +64,8 @@
 <script src="vendor/addon-web-links.js"></script>
 <script src="vendor/addon-unicode11.js"></script>
 <script src="dom.js"></script>
+<script src="help-texts.js"></script>
+<script src="help-ui.js"></script>
 <script src="dnd.js"></script>
 <script src="layout.js"></script>
 <script src="terminals.js"></script>

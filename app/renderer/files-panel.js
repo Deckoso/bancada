@@ -28,7 +28,7 @@
       sel.addEventListener('change', () => { st.root = Number(sel.value); st.open = {}; st.status = null; render(host, mode, ctx); });
       bar.appendChild(sel);
     } else bar.appendChild(h('span', { class: 'fp-root', title: roots[0], text: roots[0].split(/[\\/]/).filter(Boolean).pop() || roots[0] }));
-    bar.appendChild(h('button', { class: 'mini', title: 'Atualizar', onclick: () => refresh(true) }, '↻'));
+    bar.appendChild(h('button', { 'data-help': 'atualizar', class: 'mini', title: 'Atualizar', onclick: () => refresh(true) }, '↻'));
     host.appendChild(bar);
     const body = h('div', { class: 'fp-body' });
     host.appendChild(body);
@@ -97,10 +97,10 @@
     modal((c, close) => {
       c.classList.add('xwide');
       const actions = h('div', { class: 'row wrap' },
-        B.files.openInCursor ? h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: () => B.files.openInCursor(p.id, st.root, rel).catch(e => toast(e.message)) }, 'Abrir no Cursor') : null,
-        B.files.reveal ? h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: () => B.files.reveal(p.id, st.root, rel).catch(e => toast(e.message)) }, window.UI.T.reveal) : null,
-        h('button', { class: 'aurora-btn aurora-btn--glass sm', title: 'Cola o caminho no terminal em foco', onclick: async () => { if (await st.ctx.pasteToTerminal(quote(abs) + ' ')) close(); } }, 'Colar caminho no terminal'),
-        m().get(rel) ? h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: () => { close(); showDiff(rel); } }, 'Ver mudanças') : null,
+        B.files.openInCursor ? h('button', { 'data-help': 'arquivo-cursor', class: 'aurora-btn aurora-btn--glass sm', onclick: () => B.files.openInCursor(p.id, st.root, rel).catch(e => toast(e.message)) }, 'Abrir no Cursor') : null,
+        B.files.reveal ? h('button', { 'data-help': 'arquivo-revelar', class: 'aurora-btn aurora-btn--glass sm', onclick: () => B.files.reveal(p.id, st.root, rel).catch(e => toast(e.message)) }, window.UI.T.reveal) : null,
+        h('button', { 'data-help': 'arquivo-colar', class: 'aurora-btn aurora-btn--glass sm', title: 'Cola o caminho no terminal em foco', onclick: async () => { if (await st.ctx.pasteToTerminal(quote(abs) + ' ')) close(); } }, 'Colar caminho no terminal'),
+        m().get(rel) ? h('button', { 'data-help': 'arquivo-mudancas', class: 'aurora-btn aurora-btn--glass sm', onclick: () => { close(); showDiff(rel); } }, 'Ver mudanças') : null,
         h('button', { class: 'aurora-btn aurora-btn--text sm', onclick: close }, 'Fechar'));
       let view;
       if (r.kind === 'image') view = h('div', { class: 'fp-img' }, h('img', { src: r.dataUrl, alt: rel }));
@@ -136,7 +136,7 @@
       const name = f.path.split('/').pop(); const dir = f.path.slice(0, -name.length);
       body.appendChild(h('div', { class: 'fp-chg', title: `${CODE_LABEL[f.code] || f.code}: ${f.path}` }, cb,
         h('span', { class: `fp-code c-${f.code === '?' ? 'u' : f.code}`, text: f.code === '?' ? 'U' : f.code }),
-        h('button', { class: 'fp-path', onclick: () => showDiff(f.path) }, h('span', { text: name }), h('span', { class: 'muted', text: dir ? ' ' + dir : '' }))));
+        h('button', { 'data-help': 'arquivo-abrir', class: 'fp-path', onclick: () => showDiff(f.path) }, h('span', { text: name }), h('span', { class: 'muted', text: dir ? ' ' + dir : '' }))));
     }
     const box = h('div', { class: 'fp-commit' });
     body.appendChild(box);
@@ -148,7 +148,7 @@
     const box = st.commitBox; if (!box) return;
     const n = Object.values(st.picked).filter(Boolean).length;
     if (!st.msg) st.msg = h('textarea', { class: 'aurora-input', rows: 2, placeholder: 'Mensagem do commit (o que mudou e por quê)' });
-    clear(box).append(st.msg, h('button', { class: 'aurora-btn aurora-btn--primary sm', disabled: !n, onclick: doCommit }, n ? `Commitar ${n} arquivo(s)` : 'Marque os arquivos'),
+    clear(box).append(st.msg, h('button', { 'data-help': 'guardar-selecionados', class: 'aurora-btn aurora-btn--primary sm', disabled: !n, onclick: doCommit }, n ? `Commitar ${n} arquivo(s)` : 'Marque os arquivos'),
       h('p', { class: 'muted small', text: 'Só commit local. Enviar para o GitHub (push) continua sendo com você.' }));
   }
 
@@ -180,7 +180,7 @@
       if (!r.text) pre.textContent = r.note || 'Sem diferenças de texto.';
       c.append(h('div', { class: 'fp-head' }, h('h2', { class: 'mono', text: rel }), r.truncated ? h('span', { class: 'chip warn', text: 'cortado em 1 MB' }) : null),
         h('div', { class: 'row wrap' },
-          B.files.openInCursor ? h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: () => B.files.openInCursor(p.id, st.root, rel).catch(e => toast(e.message)) }, 'Abrir no Cursor') : null,
+          B.files.openInCursor ? h('button', { 'data-help': 'arquivo-cursor', class: 'aurora-btn aurora-btn--glass sm', onclick: () => B.files.openInCursor(p.id, st.root, rel).catch(e => toast(e.message)) }, 'Abrir no Cursor') : null,
           h('button', { class: 'aurora-btn aurora-btn--text sm', onclick: close }, 'Fechar')),
         pre);
     });
