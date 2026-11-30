@@ -3,6 +3,44 @@
 Versões mais novas no topo. Os arquivos de cada versão ficam na página de
 [versões (Releases)](https://github.com/Deckoso/bancada/releases), com o `SHA256SUMS.txt` para conferir.
 
+## 0.9.0 — 30/11/2026
+
+> Chega sozinha para quem tem a 0.8.0 (atualização automática). Projetos, notas e ajustes continuam.
+
+**Para quem está começando**
+- Primeira abertura pergunta: **Sou iniciante** ou **Sei usar agentes de programação** (troca em Ajustes → Nível).
+  No iniciante, todo botão tem explicação (passe o mouse ou toque) e as dicas de primeira vez aparecem uma de cada vez.
+- **Conversa Simples** (＋ Nova conversa na lateral): um chat com a IA sem criar projeto nem escolher pasta, para
+  dúvida, pesquisa ou ideia sem nome. O guia da Bancada conhece seus projetos: se o assunto é de um deles, oferece levar
+  a conversa para lá; se está virando projeto, oferece criar a pasta certa (README, instruções para a IA, contexto).
+  Nada é criado sem o seu clique. Ficam as 3 últimas conversas e até 20 resumos (o que vira projeto sai do rascunho).
+- **Nuvem (GitHub) sem confusão**: no projeto, "Tudo guardado na nuvem" / "3 mudanças só neste computador", com
+  **Guardar versão**, **Mandar para a nuvem** e **Trazer novidades**. Conectar a conta pelo login oficial (a Bancada não
+  vê senha nem token), repositório novo **privado** por padrão, abrir projeto que já está no GitHub, trocar de conta.
+  Nunca manda sozinha nem força por cima da nuvem.
+
+**Imagem e voz**
+- 📷 **Recorte próprio**: a tela congela, você arrasta e a imagem cai direto no terminal em que estava (sem prévia).
+  Funciona com tela em 125/150 % e vários monitores. No shell dá para Desfazer por 5 s; na IA, apague o [Image].
+  No Windows, a Ferramenta de Captura continua como opção em Ajustes.
+- 🎤 **Áudio com trava**: segure para gravar, **arraste para cima** para travar (pode soltar e falar até 5 min),
+  **arraste para a esquerda** para cancelar. Teclado: segure o atalho, ↑ trava, Esc cancela.
+
+**Atenção**
+- **Permissão por cartão**: quando o Claude pede permissão, aparece um cartão com o comando inteiro: Permitir · Negar ·
+  Sempre nesta sessão (no celular, só Permitir/Negar). O terminal continua funcionando junto.
+- **Quem precisa de mim** (⌘⇧P / Ctrl+Shift+P): uma lista só, na ordem do que mais trava você.
+- **Modo foco**: os avisos esperam a próxima pausa (exceto algo travado há mais de 15 min). Resumo às 09:00, 13:00 e
+  17:30 (editáveis). Faixa discreta com mais de 5 agentes ao mesmo tempo; "esfriando" em projeto parado há 2 dias.
+- **Já vi / Arquivar** terminais (a conversa fica guardada).
+- Estados novos: limite atingido (com a hora que zera), erro de login, erro, encerrada. O Claude abre sabendo onde
+  parou no projeto (desligável por projeto). Limite do plano do Codex no topo.
+
+**Trabalho**
+- **Tarefa isolada**: uma cópia separada do projeto para a IA trabalhar (branch `tarefa/…`), com Concluir (junta, sem
+  forçar) ou Descartar. Nunca manda para a nuvem.
+- **Projeto com várias pastas**: adicionar e remover pela tela; o terminal novo pergunta em qual pasta abre.
+
 ## 0.8.0 — 16/11/2026
 
 > **Quem tem a 0.7.x (Windows ou Mac):** a 0.7 não sabe se atualizar. Instale a 0.8.0 **por cima, uma última vez**
