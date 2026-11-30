@@ -52,8 +52,7 @@ class NotifyGate {
     const list = this.queue.filter(q => this.valid(q)); this.queue = [];
     if (!list.length) return 0;
     if (list.length === 1) { this.show(list[0], { silent: true }); return 1; }
-    const first = list[0];
-    this.show({ key: 'gate:group', title: 'Bancada', body: `${list.length} avisos esperaram a sua pausa — abra "Quem precisa de mim"`, payload: first.payload, group: true }, { silent: true });
+    this.show({ key: 'gate:group', title: 'Bancada', body: `${list.length} avisos esperaram a sua pausa — abra "Quem precisa de mim"`, payload: null, group: true }, { silent: true });
     return list.length;
   }
 

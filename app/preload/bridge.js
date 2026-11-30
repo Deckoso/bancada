@@ -52,7 +52,8 @@ contextBridge.exposeInMainWorld('bancada', {
   remote: { status: call('remote:status'), enable: call('remote:enable'), disable: call('remote:disable'), devices: call('remote:devices'),
     revoke: call('remote:revoke'), pairStart: call('remote:pairStart'), onClients: on('remote:clients') },
   // v0.9 permissão
-  attention: { sources: call('attention:sources') },
+  attention: { sources: call('attention:sources'), queue: call('attention:queue'), summary: call('attention:summary'), dismissSummary: call('attention:dismissSummary'), signal: call('attention:signal'),
+    onChanged: on('attention:changed'), onSummary: on('attention:summary'), onCrowd: on('attention:crowd'), onOpen: on('attention:open') },   // v0.9 atenção
   perm: { list: call('perm:list'), answer: call('perm:answer'), onChanged: on('perm:changed') },
   // v0.9 codex
   codex: { state: call('codex:state'), onChanged: on('codex:changed') },

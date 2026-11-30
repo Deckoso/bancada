@@ -88,7 +88,8 @@
     capture: { submit: call('capture:submit'), hide: call('capture:hide'), onOpen: on('capture:open') },
     remote: null,
     // v0.9 permissão
-    attention: { sources: call('attention:sources') },
+    attention: { sources: call('attention:sources'), queue: call('attention:queue'), summary: call('attention:summary'), dismissSummary: null, signal: fire('attention:signal'),
+      onChanged: on('attention:changed'), onSummary: on('attention:summary'), onCrowd: on('attention:crowd'), onOpen: on('attention:open') },   // v0.9 atenção
     perm: { list: call('perm:list'), answer: call('perm:answer'), onChanged: on('perm:changed') },
     // v0.9 codex
     codex: { state: call('codex:state'), onChanged: on('codex:changed') },

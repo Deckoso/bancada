@@ -10,7 +10,7 @@ const { importPromptPad } = require('./import-promptpad');
 const { discoverProjects } = require('./discover');
 const { SessionReader } = require('./sessions/reader');
 const { Summarizer } = require('./summarizer');
-const { Morning } = require('./morning');
+const { Morning, DEFAULT_EXTRA } = require('./morning');
 const { EngineWatch, launchSpec } = require('./engines');
 const { Remote } = require('./remote');
 const { ClaudeHooks } = require('./hooks');
@@ -22,6 +22,8 @@ const openingContext = require('./opening-context');   // v0.9 sinais
 const { CodexBridge } = require('./codex-bridge');       // v0.9 codex
 const { PermBroker } = require('./perm');               // v0.9 permissão
 const { AttentionSources } = require('./attention-sources');   // v0.9 permissão (fonte da fila "Quem precisa de mim")
+const { AttentionHub } = require('./attention-hub');   // v0.9 atenção: fila, resumo em lote, agentes demais, esfriando
+const { NotifyGate } = require('./notify-gate');       // v0.9 atenção: Modo foco
 const { AiTools, IDS: AI_IDS, firstProjectDir } = require('./ai-tools');
 const files = require('./files');
 const links = require('./links');
@@ -105,6 +107,7 @@ let servers = null;   // v0.6: sala de servidores do Escritório
 let feedback = null;  // v0.8: cartões de retorno
 let limits = null;    // v0.8: medidor de limite (barra de status do Claude)
 let attn = null;      // v0.9 permissão: fontes da fila "Quem precisa de mim"
+let hub = null, gate = null;   // v0.9 atenção
 let perm = null;      // v0.9 permissão: cartões de pedido de permissão do Claude
 let codex = null;     // v0.9 codex: app-server do Codex (limite do plano), só com terminal Codex aberto
 let voice = null;     // v0.8: voz → texto (whisper.cpp local, um processo por frase)
@@ -235,6 +238,7 @@ function seenTerm(id) {
 // ---------- estado do Claude (E1): bolinha na tela + aviso do macOS ----------
 function onClaudeState(e) {
   if (attn) attn.touch();   // v0.9 permissão
+  if (hub) hub.checkCrowd();   // v0.9 atenção: faixa "agentes demais"
   const row = store.getTerminal(e.id);
   const project = row ? store.getProject(row.project_id) : null;
   const payload = { ...e, projectId: project ? project.id : null };
@@ -256,10 +260,16 @@ function onClaudeState(e) {
     const at = payload.resetsAt ? hhmmOf(payload.resetsAt) : e.reset;
     const body = e.state === 'limit' ? `Limite de uso atingido${at ? ` · zera às ${at}` : ''}` : e.state === 'auth' ? 'Precisa entrar de novo no Claude (login)'
       : card ? 'Tem um cartão para você responder' : e.state === 'waiting' ? `Esperando você${e.message ? ': ' + translateNotice(e.message) : ''}` : `Terminou (${Math.round(e.workedMs / 60000) || '<1'} min de trabalho)`;
-    const n = new Notification({ title, body, silent: e.state === 'done' });
-    n.on('click', () => { showMain(); send('ui:goTerminal', { id: e.id, projectId: payload.projectId }); });
-    n.show();
+    // v0.9 atenção: o aviso do sistema passa pelo portão do Modo foco (desligado = sai na hora, como antes)
+    gate.submit({ key: `${e.id}:${e.state}`, title, body, silent: e.state === 'done', state: e.state, blocking: e.state !== 'done', since: Date.now(), payload: { id: e.id, projectId: payload.projectId } });
   }
+}
+// v0.9 atenção: o aviso do sistema que o portão libera (silent = sem som). Grupo (vários avisos) abre a fila; um só leva ao terminal.
+function gateShow(entry, { silent }) {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title: entry.title, body: entry.body, silent: !!silent });
+  n.on('click', () => { showMain(); if (entry.payload) send('ui:goTerminal', entry.payload); else sendLocal('attention:open', true); });
+  n.show();
 }
 // v0.9 sinais
 const hhmmOf = (sec) => { const d = new Date(sec * 1000); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -411,7 +421,7 @@ function registerIpc() {
   handle('projects:swapFocus', (parkId, focusId) => store.swapFocus(v.id(parkId), v.id(focusId)));
   handle('projects:discover', () => discoverProjects(projectsDir(), store.listProjects(), scanRoots()));
   handle('projects:git', (id) => { const p = store.getProject(v.id(id)); return p && p.paths[0] ? git.status(p.paths[0]) : null; });
-  handle('projects:setActive', (id) => { activeProjectId = store.getProject(v.id(id)) ? id : 'inbox'; return true; });
+  handle('projects:setActive', (id) => { activeProjectId = store.getProject(v.id(id)) ? id : 'inbox'; if (hub) hub.recordVisit(activeProjectId); if (gate) gate.signal('switch'); return true; });   // v0.9 atenção: visita + trocar de projeto é pausa
 
   handle('items:list', (pid, opts) => store.listItems(v.id(pid), { includeArchived: !!(opts && opts.includeArchived) }));
   handle('items:create', (it) => { const r = store.createItem(v.itemCreate(it)); send('data:changed', { kind: 'items', project_id: r.project_id }); return r; });
@@ -426,6 +436,11 @@ function registerIpc() {
   handle('terminals:unarchive', (id) => { const r = store.unarchiveTerminal(v.id(id)); if (attn) attn.touch(); return r; });
   handle('terminals:archived', (pid) => store.listArchivedTerminals(v.id(pid)));
   handle('attention:sources', () => attn.snapshot());   // v0.9: o que a fila "Quem precisa de mim" lê (só leitura)
+  // v0.9 atenção: fila ordenada (com motivo e "esfriando"), cartão do resumo em lote e sinal leve do Modo foco
+  handle('attention:queue', () => hub.queue());
+  handle('attention:summary', () => hub.card);
+  handle('attention:dismissSummary', () => hub.dismissSummary());
+  handle('attention:signal', (kind) => { gate.signal(kind === 'switch' ? 'switch' : 'type'); return true; });
   handle('terminals:remove', (id) => { hooks.reset(v.id(id)); ptys.kill(v.id(id)); store.removeTerminal(v.id(id)); return true; });
 
   handle('pty:create', (o) => {
@@ -668,7 +683,7 @@ function registerIpc() {
   handle('servers:refresh', () => { if (servers) servers.run(); return true; });
   handle('servers:edit', () => { if (servers) shell.openPath(servers.file); return true; });
   handle('claude:seen', (id) => { seenTerm(v.id(id)); return true; });
-  handle('ui:focusTerm', (id) => { focusedTerm = id ? v.id(id) : null; if (focusedTerm) seenTerm(focusedTerm); return true; });
+  handle('ui:focusTerm', (id) => { const prev = focusedTerm; focusedTerm = id ? v.id(id) : null; if (gate && focusedTerm && focusedTerm !== prev) gate.signal('switch');   /* v0.9 atenção: trocar de terminal é pausa */ if (focusedTerm) seenTerm(focusedTerm); return true; });
   handle('pty:paste', (id, text) => ptys.paste(v.id(id), v.text(text, 64 * 1024)));
   handle('pty:live', () => ptys.list());
   // escrita e resize em alta frequência: canal sem resposta, mesma checagem de origem
@@ -701,6 +716,9 @@ function registerIpc() {
     hotkey: store.kvGet('hotkey', HOTKEY_DEFAULT),
     focus_limit: store.focusLimit(),
     morning_time: store.kvGet('morning_time', '09:00'),
+    summary_extra: store.kvGet('summary_extra', DEFAULT_EXTRA),   // v0.9 atenção: 2 horários extras do resumo em lote
+    focus_mode: store.kvGet('focus_mode', false) === true,
+    agents_max: store.kvGet('agents_max', 5),
     ai_summary: store.kvGet('ai_summary', false),
     theme: store.kvGet('theme', 'system'),
     onboarded: store.kvGet('onboarded', false),
@@ -716,7 +734,8 @@ function registerIpc() {
     if ('ai_summary' in p) store.kvSet('ai_summary_asked', true);   // escolha explícita: o cartão "manter?" não aparece
     if ('level' in p) store.kvSet('level_chosen', true);   // v0.9 nível: a pessoa respondeu (o cartão de migração não volta)
     if ('hotkey' in p) registerHotkey();
-    if ('morning_time' in p) morning.schedule();
+    if ('morning_time' in p || 'summary_extra' in p) morning.schedule();
+    if ('focus_mode' in p && !p.focus_mode) gate.clear();   // v0.9 atenção: saiu do foco = está olhando; o que esperava não vira aviso
     return true;
   });
   handle('app:importPromptPad', () => importPromptPad(store, PROMPTPAD_FILE));
@@ -934,7 +953,13 @@ app.whenReady().then(() => {
   remote = new Remote({ store, rendererDir: RENDERER, handlers, keepAwake, port: Number(process.env.BANCADA_REMOTE_PORT) || undefined, onClientsChange: (n) => send('remote:clients', { n }) });
   feedback = new Feedback({ store, busy: () => hooks.list().some(x => x.state === 'working'), onChange: (card) => send('feedback:card', card) });
   onLogError = () => feedback.onError();
-  morning = new Morning({ store, notify: (title, body) => { if (Notification.isSupported()) { const n = new Notification({ title, body }); n.on('click', showMain); n.show(); } } });
+  // v0.9 atenção: o resumo em lote (3×/dia) e o tick de 30 s do portão do Modo foco pegam carona neste agendador
+  hub = new AttentionHub({ attn, store, hooks, send });
+  gate = new NotifyGate({ focus: () => store.kvGet('focus_mode', false) === true, show: gateShow,
+    valid: (q) => { const p = q.payload || {}; const s = hooks.get(p.id); return !!s && s.state === q.state && !(q.state === 'done' && s.since <= store.lastSeen(p.id)); } });
+  attn.subscribe(() => send('attention:changed', hub.queue()));
+  morning = new Morning({ store, notify: (title, body) => { if (Notification.isSupported()) { const n = new Notification({ title, body }); n.on('click', showMain); n.show(); } },
+    onSummary: (slot) => hub.summarize(slot), claim: (key) => hub.claimSlot(key), onTick: () => gate.tick() });
 
   if (process.env.BANCADA_SMOKE) store.kvSet('ai_summary', false);   // smoke nunca gasta IA
   // no modo dev o Dock mostra o ícone do Electron; usa o logo da Bancada
@@ -969,6 +994,7 @@ app.on('will-quit', () => {
   if (reader) reader.stop();
   if (summarizer) summarizer.stop();
   if (morning) morning.stop();
+  if (gate) gate.clear();   // v0.9 atenção
   if (feedback) feedback.stop();
   if (voice) voice.shutdown();   // download, transcrição em andamento e o WAV dela
   if (shots) shots.abort();

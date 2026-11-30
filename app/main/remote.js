@@ -44,7 +44,9 @@ const BLOCKED = new Set(['app:pickFolder', 'app:openInCursor', 'app:importPrompt
   'github:guardar', 'github:mandar', 'github:trazer', 'github:criar', 'github:contas', 'github:trocarConta', 'github:finishLogin',
   'github:instalar', 'github:cancelar', 'github:repos', 'github:raiz', 'github:clonar',
   // v0.9 sinais: ligar/desligar o contexto de abertura é ajuste do computador (ler pode)
-  'sinais:setOpeningContext']);
+  'sinais:setOpeningContext',
+  // v0.9 atenção: dispensar o cartão do resumo em lote é do computador (o celular só lê)
+  'attention:dismissSummary']);
 // e qualquer canal novo dessas famílias, mesmo que esquecido na lista acima
 const BLOCKED_PREFIX = /^(voice|shot|update):/;   // v0.9 github: github:* é bloqueado por lista, exceto github:estado
 // Lista de LIBERAÇÃO: só estes canais são atendidos para o celular. Canal novo no index.js fica bloqueado até alguém
@@ -78,6 +80,8 @@ const REMOTE_OK = new Set([
   'perm:list', 'perm:answer',
   // v0.9 permissão (B3): arquivar/desarquivar terminal (menos que remover, que já é liberado) e ler as fontes da fila de atenção
   'terminals:archive', 'terminals:unarchive', 'terminals:archived', 'attention:sources',
+  // v0.9 atenção (E8): o celular só vê a fila e vai até ela; sinal leve de "estou digitando/troquei de terminal" do Modo foco
+  'attention:queue', 'attention:summary', 'attention:signal',
 ]);
 // v0.9 permissão: o celular só responde com (id do pedido, "allow" | "deny") — nada de "always" nem argumento a mais
 const PERM_ID_RE = /^[A-Za-z0-9_-]{1,80}~p\d{9,13}-\d{1,10}$/;
