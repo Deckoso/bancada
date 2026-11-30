@@ -68,6 +68,8 @@
     bindLive();
     window.AskUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });
     if (window.PermUI) window.PermUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v0.9 permissão
+    // v0.9 atenção: painel "Quem precisa de mim", Modo foco, resumo em lote, agentes demais e "esfriando"
+    if (window.AttentionUI) window.AttentionUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid), goProject: (pid) => go('project', pid), onCooling: () => renderSide() });
     // v0.8: 🎤 no cabeçalho do painel (o texto cai no terminal sem Enter)
     if (window.CameraUI) window.CameraUI.init({ currentTerm: () => S.focusTerm, termName: (id) => { const m = meta(id); return m ? `${shortName(m.p.name)} · ${m.t.name}` : null; } });
     if (window.UpdateUI) window.UpdateUI.init();
@@ -237,6 +239,8 @@
         h('span', { class: `dot ${st ? 'st-' + st : live ? 'live' : ''}`, title: st ? `Claude: ${STATE_LABEL[st]}` : live ? `${live} terminal(is) aberto(s)` : '' }),
         h('span', { class: 'np-name', text: p.name }),
         kbd ? h('span', { class: 'kbd', text: kbd }) : h('span', { class: 'np-when', text: ago(p.last_touched_at) })),
+      // v0.9 atenção: "esfriando há 2 dias" (cinza, sem contador, sem cor de alarme)
+      p.status === 'focus' && window.AttentionUI && window.AttentionUI.coolingOf(p.id) ? h('div', { class: 'np-cool', text: window.AttentionUI.coolingOf(p.id).text }) : null,
       p.status === 'focus' && p.next_step ? h('div', { class: 'np-next', text: '→ ' + p.next_step }) : null);
     draggable(el, { kind: 'project', id: p.id, text: p.name });
     dropTarget(el, { accepts: (d) => d.kind === 'item', onDrop: (d) => moveItem(d.id, p.id) });
@@ -1733,6 +1737,9 @@
       c.classList.add('wide');
       const hotkey = h('input', { class: 'aurora-input', value: st.hotkey });
       const morning = h('input', { class: 'aurora-input', type: 'time', value: st.morning_time });
+      // v0.9 atenção: resumo em lote 3×/dia (o da manhã é o campo "Resumo da manhã"; vazio = desligado) e limite da faixa "agentes demais"
+      const sumExtra = (st.summary_extra || ['13:00', '17:30']).concat(['', '']).slice(0, 2).map(t => h('input', { class: 'aurora-input', type: 'time', value: t }));
+      const agentsMax = h('select', { class: 'aurora-input' }, [3, 4, 5, 6, 8, 10, 15].map(n => h('option', { value: n, text: String(n), selected: (st.agents_max || 5) === n })));
       const limit = h('select', { class: 'aurora-input' }, [1, 2, 3, 4, 5].map(n => h('option', { value: n, text: String(n), selected: st.focus_limit === n })));
       const aiOn = h('input', { type: 'checkbox', checked: st.ai_summary });
       const skipDef = h('input', { type: 'checkbox', checked: !!st.claude_skip_default });
@@ -1765,7 +1772,8 @@
           h('button', { class: 'aurora-btn aurora-btn--glass sm', 'data-help': 'dicas-de-novo', onclick: async () => { try { await saveSettings({ seen_tips: [], tips_off: false }); toast('Pronto: as dicas voltam a aparecer'); } catch (e) { toast(e.message); } } }, 'Mostrar as dicas de novo')),
         // v0.9 nível (fim)
         h('h3', { class: 'sec', text: 'Geral' }),
-        h('div', { class: 'grid2' }, field('Atalho de anotar', hotkey), field('Resumo da manhã', morning), field('Projetos em foco (máximo)', limit), field('Tema', theme)),
+        h('div', { class: 'grid2' }, field('Atalho de anotar', hotkey), field('Resumo da manhã', morning), field('Projetos em foco (máximo)', limit), field('Tema', theme),
+          field('Resumo da tarde (vazio = desligado)', sumExtra[0]), field('Resumo do fim do dia (vazio = desligado)', sumExtra[1]), field('Avisar quando houver mais agentes que isto trabalhando juntos', agentsMax)),
         h('label', { class: 'field check' }, skipDef, h('span', { text: 'Terminal "claude" novo abre sem permissões (--dangerously-skip-permissions) por padrão. Os dois botões na barra de abas continuam valendo.' })),
         h('label', { class: 'field check' }, aiOn, h('span', { text: `Resumo por IA do "onde parei" (Haiku pela sua assinatura). Hoje: ${ai.calls_today}/${ai.cap}${ai.claude ? '' : ' (claude não encontrado)'}${ai.last_error ? ` · último erro: ${ai.last_error}` : ''}` })),
         st.promptpad_available ? h('button', { 'data-help': 'importar-notas', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => { const r = await B.app.importPromptPad(); toast(`PromptPad: ${r.items} itens importados, ${r.skipped} já estavam aqui`); } }, 'Importar notas do PromptPad') : null,
@@ -1774,7 +1782,7 @@
           h('span', { class: 'muted small', text: 'Copia um relatório curto (versões, Checagem e registro de erros) para você colar numa mensagem. Sem terminal, conversa ou senha.' })) : null,
         h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar'),
           h('button', { class: 'aurora-btn aurora-btn--primary', onclick: async () => {
-            try { await B.settings.set({ hotkey: hotkey.value.trim(), morning_time: morning.value, focus_limit: Number(limit.value), ai_summary: aiOn.checked, theme: theme.value, claude_skip_default: skipDef.checked }); }
+            try { await B.settings.set({ hotkey: hotkey.value.trim(), morning_time: morning.value, summary_extra: sumExtra.map(i => i.value).filter(Boolean), agents_max: Number(agentsMax.value), focus_limit: Number(limit.value), ai_summary: aiOn.checked, theme: theme.value, claude_skip_default: skipDef.checked }); }
             catch (e) { toast(e.message); return; }
             S.settings = await B.settings.get(); applyTheme(S.settings.theme); close(); renderSide();
           } }, 'Salvar')));
