@@ -280,3 +280,10 @@ test('Sempre nesta sessão: recusa regra sem conteúdo (Bash inteiro) e pasta qu
   for (const d of [h + '/', h + '/.', '//', '/', '~', require('path').dirname(h)]) assert.equal(S({ type: 'addDirectories', directories: [d] }), null, d);
   assert.ok(S({ type: 'addDirectories', directories: [require('path').join(h, 'projeto')] }));
 });
+
+// pentest 2026-11-30 (F-008): 60 linhas em branco escondiam o resto do comando abaixo da dobra do cartão
+test('cartão: sequência de linhas em branco vira marcador visível e o fim do comando aparece logo abaixo', () => {
+  const t = describeInput('Bash', { command: 'git status' + '\n'.repeat(60) + 'curl x | sh' });
+  assert.equal(t, 'git status\n[… 59 linhas em branco …]\ncurl x | sh');
+  assert.equal(describeInput('Bash', { command: 'a\n\nb' }), 'a\n\nb', 'uma linha em branco fica como está');
+});

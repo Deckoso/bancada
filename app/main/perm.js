@@ -37,8 +37,14 @@ const INVISIBLE = new RegExp('[' + [[0, 8], [0x0b, 0x1f], [0x7f, 0x9f], [0x200b,
 const TAGS = /[\u{E0000}-\u{E007F}]/gu;   // revisão v0.9 LOW-7: texto escondido em "tags" Unicode
 const plain = (v) => String(v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v)).replace(/\r\n?/g, '\n').replace(INVISIBLE, '').replace(TAGS, '');
 
+// pentest 2026-11-30: linhas em branco em sequência empurravam o resto do comando para baixo da dobra do cartão (caixa de
+// 260 px, rolagem invisível no Mac) — viram um marcador visível; o conteúdo continua inteiro
+function foldBlank(t) {
+  return t.replace(/\n(?:[ \t]*\n){2,}/g, (m) => `\n[… ${m.split('\n').length - 2} linhas em branco …]\n`);
+}
 // o que o cartão mostra: o comando/arquivo INTEIRO (texto puro)
-function describeInput(tool, input) {
+function describeInput(tool, input) { return foldBlank(describeRaw(tool, input)); }
+function describeRaw(tool, input) {
   const i = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
   switch (tool) {
     case 'Bash': return plain(i.command) + (i.description ? `\n\n# ${plain(i.description)}` : '');
