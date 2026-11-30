@@ -26,7 +26,8 @@
   ];
   const AI_OF = { 'bancada:claude': 'claude', 'bancada:codex': 'codex', 'bancada:agy': 'google' };
   const AI_ICON = { claude: '✳︎', codex: '◎', google: '✦' };
-  const CARD_IDS = ['where', 'next', 'pending', 'prompts', 'notes', 'commands', 'sessions'];
+  // v0.9 github: o quadro 'Nuvem' vem logo depois do próximo passo
+  const CARD_IDS = ['where', 'next', 'cloud', 'pending', 'prompts', 'notes', 'commands', 'sessions'];
 
   const S = {
     projects: [], engines: [], view: 'project', activeId: null, settings: {}, aiInstalled: {},
@@ -767,6 +768,13 @@
     const builders = {
       where: () => cardWhere(p), next: () => cardNext(p), pending: () => cardPending(p, items), prompts: () => cardPrompts(p, items),
       notes: () => cardNotes(p, items), commands: () => cardCommands(p), sessions: () => cardSessions(p, sessions),
+      // v0.9 github: quadro Nuvem (só projeto com pasta; no celular só mostra o estado)
+      cloud: () => {
+        if (!window.GitHubUI || !(p.paths || [])[0] || !B.github) return null;
+        const c = window.GitHubUI.cloudCard(p, { level: () => S.settings && S.settings.level, paste: pasteToTerminal, afterChange: () => {} });
+        return card('cloud', 'Nuvem', c.extras, c.body);
+      },
+      // v0.9 github (fim)
     };
     const order = S.cardOrder.filter(id => builders[id]);
     // cartão novo (ex.: Pendências, v0.4) entra no lugar dele na ordem padrão, não no fim
@@ -1114,10 +1122,21 @@
           close(); await loadProjects(); go('project', p.id);
         } catch (e) { toast(e.message); }
       };
-      c.append(h('h2', { text: 'Novo projeto' }), field('Nome', name), field('Tipo', kind), field('Pasta do projeto', h('div', { class: 'row' }, dir, pick)), field('Motor', eng),
+      // v0.9 github: atalho para quem já tem o projeto no GitHub
+      const fromGh = window.GitHubUI && !window.__REMOTE ? h('button', { class: 'aurora-btn aurora-btn--glass sm', 'data-help': 'Baixa para este computador um projeto que já está na sua conta do GitHub e abre aqui.', onclick: () => { close(); openGitHubProject(false); } }, 'Abrir projeto do GitHub…') : null;
+      // v0.9 github (fim)
+      c.append(h('h2', { text: 'Novo projeto' }), fromGh, field('Nome', name), field('Tipo', kind), field('Pasta do projeto', h('div', { class: 'row' }, dir, pick)), field('Motor', eng),
         h('p', { class: 'muted small', text: 'Entra na estante. Arraste para "Em foco" quando for trabalhar nele.' }),
         h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar'), h('button', { class: 'aurora-btn aurora-btn--primary', onclick: ok }, 'Criar')));
     });
+  }
+
+  // v0.9 github: baixa um projeto do GitHub e abre. fromWelcome: se a pessoa desistir, volta às boas-vindas.
+  function openGitHubProject(fromWelcome) {
+    window.GitHubUI.openFromGitHub({ onOpened: async (project) => {
+      if (!S.settings.onboarded) { await B.settings.set({ onboarded: true }); S.settings = await B.settings.get(); }
+      await loadProjects(); renderSide(); if (project) go('project', project.id);
+    } });
   }
 
   function projectSettingsModal(p) {
@@ -1322,7 +1341,10 @@
           h('button', { class: 'park-opt', onclick: () => { close(); starterAi(); } },
             h('strong', { text: 'Estou começando' }), h('span', { class: 'muted small', text: 'Instalo e conecto a IA para você e crio uma pasta "Meu primeiro projeto". Não precisa saber terminal.' })),
           h('button', { class: 'park-opt', onclick: () => { close(); onboarding(); } },
-            h('strong', { text: 'Já tenho meus projetos' }), h('span', { class: 'muted small', text: 'Escolho as pastas de projeto e, se quiser, uma pasta-motor (opcional).' }))));
+            h('strong', { text: 'Já tenho meus projetos' }), h('span', { class: 'muted small', text: 'Escolho as pastas de projeto e, se quiser, uma pasta-motor (opcional).' })),
+          // v0.9 github: quem já tem projeto no GitHub baixa e abre direto
+          window.GitHubUI ? h('button', { class: 'park-opt', onclick: () => { close(); openGitHubProject(true); } },
+            h('strong', { text: 'Tenho um projeto no GitHub' }), h('span', { class: 'muted small', text: 'Conecto sua conta do GitHub, baixo o projeto para este computador e abro aqui.' })) : null));
     });
   }
 
@@ -1389,6 +1411,10 @@
         h('h3', { class: 'sec', text: 'Assistentes de IA' }),
         h('p', { class: 'muted small', text: WIN ? 'Instale e conecte as IAs com um clique. Os terminais da Bancada acham cada uma sozinhos.' : `Instale e conecte as IAs com um clique. Os terminais da Bancada acham cada uma sozinhos, mesmo que o ${T.terminal} dê "command not found".` }),
         aiSection({ after: settingsModal }),
+        // v0.9 github: Ajustes → Contas (GitHub conectado como X, Conectar, Trocar conta)
+        window.GitHubUI && !window.__REMOTE ? h('h3', { class: 'sec', text: 'Contas' }) : null,
+        window.GitHubUI && !window.__REMOTE ? window.GitHubUI.accountsSection({ after: settingsModal }) : null,
+        // v0.9 github (fim)
         window.VoiceUI ? h('h3', { class: 'sec', text: 'Voz no terminal' }) : null,
         window.VoiceUI ? window.VoiceUI.settingsSection(checkLine) : null,
         window.CameraUI ? h('h3', { class: 'sec', text: 'Recorte de tela' }) : null,

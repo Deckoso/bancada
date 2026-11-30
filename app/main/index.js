@@ -524,7 +524,7 @@ function registerIpc() {
     catch { return store.createProject({ name: 'Meu primeiro projeto', kind: 'software', paths: [dir], status: 'shelf' }); }
   });
   // v0.9 github: a nuvem de cada projeto (E11). Só 'github:estado' é liberado ao celular (ver); o resto é do computador.
-  handle('github:estado', (pid, o) => ghub.estado(v.id(pid), { fetch: !!(o && o.fetch === true) }));
+  handle('github:estado', (pid, o) => ghub.estado(v.id(pid), { fetch: !!(o && o.fetch === true), force: !!(o && o.force === true) }));
   handle('github:guardar', (pid, msg, o) => ghub.guardar(v.id(pid), msg == null ? '' : v.text(msg, 5000), { ignorarSegredos: !!(o && o.ignorarSegredos === true) }));
   handle('github:mandar', (pid) => ghub.mandar(v.id(pid)));
   handle('github:trazer', (pid) => ghub.trazer(v.id(pid)));
