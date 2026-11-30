@@ -18,6 +18,9 @@
     <div id="update-note" class="update-note hidden" role="status"></div>
     <nav id="nav">
       <button class="nav-item" data-view="today" id="nav-today"><span class="ic">☀︎</span><span>Hoje</span><span class="count" id="today-count"></span></button>
+      <!-- v0.9 conversa: Conversa Simples (sempre à vista; no celular só a lista) -->
+      <button class="nav-item" id="btn-new-chat" data-help="conversa-nova" data-tip-anchor="conversa-nova" title="Nova conversa: pergunte, pesquise ou comece uma ideia sem escolher projeto nem pasta"><span class="ic">＋</span><span>Nova conversa</span><span class="kbd" id="chat-kbd"></span></button>
+      <div id="chat-list" data-help="conversas"></div>
       <div class="nav-label">Em foco <span class="hint" id="focus-hint"></span></div>
       <div id="focus-list"></div>
       <div class="nav-label nav-toggle" id="shelf-toggle">Estante <span class="chev">›</span></div>
@@ -77,6 +80,7 @@
 <script src="camera-ui.js"></script>
 <script src="update-ui.js"></script>
 <script src="github-ui.js"></script>
+<script src="chat-ui.js"></script>
 <script src="app.js"></script>
 <script type="module" src="office3d.js"></script>
 </body>
