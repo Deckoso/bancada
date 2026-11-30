@@ -536,3 +536,60 @@ body.win .term-stale { font-family: "Segoe UI", sans-serif; }
 #shot-undo { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 61; display: flex; align-items: center; gap: 8px;
   padding: 6px 8px 6px 14px; border-radius: 999px; background: rgba(20,20,26,.94); color: #e8e8ed; font-size: 12px;
   box-shadow: 0 8px 30px rgba(0,0,0,.35), 0 0 0 1px rgba(255,255,255,.08); }
+
+/* v0.9 voz: áudio com trava. Animação própria (CSS/SVG), só enquanto o gesto existe; pausa com a janela escondida;
+   prefers-reduced-motion tira o movimento (cadeado/lixeira só trocam de estado). */
+#vg-layer { position: fixed; inset: 0; z-index: 70; touch-action: none; cursor: grabbing; user-select: none; -webkit-user-select: none; color: #e8e8ed; }
+#vg-layer.locked, #vg-layer.cancelled { pointer-events: none; }
+/* só aparece depois de 180 ms: um toque rápido (que só liga e trava) não pisca a interface do gesto */
+#vg-layer > * { position: absolute; opacity: 0; animation: vg-show 0s .18s forwards; pointer-events: none; }
+@keyframes vg-show { to { opacity: 1; } }
+.vg-rail { background: linear-gradient(var(--vg-rail-dir, to top), rgba(255,255,255,.28), rgba(255,255,255,.05)); border-radius: 2px; }
+.vg-rail-v { width: 3px; transform: translateX(-50%); --vg-rail-dir: to top; }
+.vg-rail-h { height: 3px; transform: translateY(-50%); --vg-rail-dir: to left; }
+.vg-node { width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(20,20,26,.94); box-shadow: 0 8px 26px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.12); }
+.vg-lock .vg-ico { transform: translateY(1px); }
+/* o cadeado fecha conforme sobe: o arco desce 5 px até encostar no corpo */
+.vg-lock .vg-shackle { transform: translateY(calc((1 - var(--lk, 0)) * -5px)); transition: transform .08s linear; }
+.vg-lock { transform: scale(calc(.9 + var(--lk, 0) * .1)); }
+#vg-layer.locked .vg-lock { background: #7c5cff; color: #fff; animation: vg-show 0s .18s forwards, vg-snap .38s .0s ease-out; }
+@keyframes vg-snap { 0% { transform: scale(1); } 45% { transform: scale(1.22); } 100% { transform: scale(1); } }
+/* a lixeira abre a tampa conforme se aproxima; armada = vermelha com a tampa aberta */
+.vg-trash .vg-lid { transform-origin: 20px 6px; transform: rotate(calc(var(--cn, 0) * -28deg)) translateY(calc(var(--cn, 0) * -1px)); transition: transform .08s linear; }
+.vg-trash { transform: scale(calc(.9 + var(--cn, 0) * .1)); }
+#vg-layer.armed .vg-trash { background: #ff453a; color: #fff; }
+#vg-layer.cancelled .vg-trash { animation: vg-show 0s .18s forwards, vg-drop .38s ease-in; }
+@keyframes vg-drop { 0% { transform: scale(1.1); } 100% { transform: scale(.2) translateY(12px); opacity: 0; } }
+/* setas-guia: um empurrãozinho no sentido do gesto */
+.vg-chev { width: 22px; height: 22px; margin: -11px 0 0 -11px; color: rgba(255,255,255,.7); }
+.vg-chev-up { animation: vg-show 0s .18s forwards, vg-nudge-up 1.2s .2s ease-in-out infinite; }
+.vg-chev-left { animation: vg-show 0s .18s forwards, vg-nudge-left 1.2s .2s ease-in-out infinite; }
+@keyframes vg-nudge-up { 0%, 100% { transform: translateY(0); opacity: .9; } 50% { transform: translateY(-7px); opacity: .35; } }
+@keyframes vg-nudge-left { 0%, 100% { transform: translateX(0); opacity: .9; } 50% { transform: translateX(-7px); opacity: .35; } }
+.vg-dot { width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: rgba(255,69,58,.9); box-shadow: 0 0 0 6px rgba(255,69,58,.22); }
+#vg-layer.locked .vg-chev, #vg-layer.cancelled .vg-chev, #vg-layer.locked .vg-rail, #vg-layer.cancelled .vg-rail { display: none; }
+.vg-paused #vg-layer *, .vg-paused #voice-pill * { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) {
+  .vg-chev-up, .vg-chev-left { animation: vg-show 0s .18s forwards; }
+  #vg-layer.locked .vg-lock { animation: vg-show 0s .18s forwards; }
+  #vg-layer.cancelled .vg-trash { animation: vg-show 0s .18s forwards; }
+  .vg-lock .vg-shackle, .vg-trash .vg-lid { transition: none; }
+}
+
+/* barra travada: cronômetro + onda do nível + Descartar/Enviar (a barra deixa de ser só indicador) */
+#voice-pill .vp-wave, #voice-pill .vp-actions { display: none; }
+#voice-pill.g-locked.recording, #voice-pill.g-locked.starting { pointer-events: auto; }
+#voice-pill.g-locked.recording .vp-bar { display: none; }
+#voice-pill.g-locked.recording .vp-wave { display: inline-flex; align-items: center; gap: 2px; height: 22px; }
+#voice-pill .vp-wave i { display: block; width: 3px; height: 100%; border-radius: 2px; background: #30d158; transform: scaleY(.12); transition: transform .12s linear; }
+#voice-pill.g-locked.recording .vp-actions { display: inline-flex; gap: 6px; margin-left: 4px; }
+#voice-pill .vp-txt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#voice-pill .vp-btn { border: 0; border-radius: 999px; padding: 5px 12px; font: 600 12px var(--sans, -apple-system, system-ui, sans-serif); cursor: pointer; color: #e8e8ed; background: rgba(255,255,255,.1); }
+#voice-pill .vp-btn:hover { background: rgba(255,255,255,.18); }
+#voice-pill .vp-btn:focus-visible { outline: 2px solid #7c5cff; outline-offset: 2px; }
+#voice-pill .vp-send { background: #7c5cff; color: #fff; }
+#voice-pill .vp-send:hover { background: #8d70ff; }
+#voice-pill.warn .vp-txt { color: #ffb340; }
+#voice-pill.warn .vp-dot { background: #ffb340; }
+@media (prefers-reduced-motion: reduce) { #voice-pill .vp-wave i { transition: none; } }

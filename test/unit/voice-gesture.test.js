@@ -66,6 +66,11 @@ test('toque (soltar em < 350 ms) trava e grava até o próximo toque; 350 ms exa
   const h3 = held(); h3.move(400, 400); assert.equal(h3.release(100), 'cancel', 'cancelar armado vale mesmo num toque rápido');
 });
 
+test('soltar com o microfone ainda abrindo (canSend=false) vira travado; cancelar armado continua cancelando', () => {
+  const g = held(); assert.equal(g.release(2000, false), 'lock'); assert.equal(g.state, 'locked');
+  const h2 = held(); h2.move(400, 400); assert.equal(h2.release(2000, false), 'cancel');
+});
+
 test('teclado: sem ponteiro; ↑ trava (soltar a tecla depois não envia); Esc cancela; Enviar/Descartar do travado', () => {
   const g = G.create(); g.press(0, 0, 'key');
   assert.equal(g.move(-500, -500), null, 'o ponteiro não age no gesto de teclado'); assert.equal(g.state, 'holding');

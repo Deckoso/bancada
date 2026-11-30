@@ -35,10 +35,11 @@
     };
 
     // soltar o botão/tecla. heldMs = quanto tempo ficou apertado. → 'send' | 'cancel' | 'lock' | null
-    g.release = (heldMs) => {
+    // canSend=false (o microfone ainda está abrindo): não há o que enviar, então soltar vira "gravar até o próximo toque"
+    g.release = (heldMs, canSend = true) => {
       if (g.state !== 'holding') return null;         // travado/enviando: soltar não muda nada
       if (g.armed) { g.state = 'cancelled'; return 'cancel'; }
-      if (ok(heldMs) && heldMs < TAP_MS) { g.state = 'locked'; return 'lock'; }
+      if (!canSend || (ok(heldMs) && heldMs < TAP_MS)) { g.state = 'locked'; return 'lock'; }
       g.state = 'sending'; return 'send';
     };
 
