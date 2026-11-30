@@ -54,10 +54,24 @@ function describeInput(tool, input) {
 
 // sugestões de permissão do próprio Claude (devolvidas como updatedPermissions no "sempre nesta sessão"): só a forma conhecida e
 // SÓ as de destino "session" — uma sugestão para userSettings/projectSettings/localSettings gravaria no disco do usuário
+function okRule(r) { return !!r && typeof r === 'object' && typeof r.toolName === 'string' && typeof r.ruleContent === 'string' && r.ruleContent.trim().length > 0; }
+function okDir(d) {
+  if (typeof d !== 'string' || d.length < 2 || plat_isNet(d)) return false;
+  const pth = /^[A-Za-z]:[\\/]/.test(d) ? path.win32 : path.posix;
+  const r = pth.resolve(d.replace(/^~(?=[\\/]|$)/, require('os').homedir()));
+  if (r === pth.parse(r).root) return false;                               // raiz
+  const home = pth.resolve(require('os').homedir());
+  const rel = pth.relative(r, home);
+  return !(rel === '' || (!rel.startsWith('..') && !pth.isAbsolute(rel)));  // a home ou um ancestral dela
+}
+const plat_isNet = (d) => /^[\\/]{2}/.test(d);
 function cleanSuggestions(s) {
   if (!Array.isArray(s) || s.length > 10) return null;
   // revisão v0.9 LOW-6: lista fechada — regras e pastas (nunca a raiz/home inteira); mudar o modo só para aceitar edições
-  const okType = (x) => x.type === 'addRules' || (x.type === 'addDirectories' && Array.isArray(x.directories) && x.directories.every(d => typeof d === 'string' && d.length > 1 && !/^([A-Za-z]:)?[\\/]?$/.test(d) && d !== require('os').homedir()))
+  // pentest 2026-11-30: regra sem conteúdo (ferramenta inteira, ex.: Bash todo) e pasta que é a raiz, a home ou um ancestral
+  // dela (com barra final, "." ou "//") também ficam de fora — o cartão não mostra a regra
+  const okType = (x) => (x.type === 'addRules' && x.behavior === 'allow' && Array.isArray(x.rules) && x.rules.length > 0 && x.rules.every(okRule))
+    || (x.type === 'addDirectories' && Array.isArray(x.directories) && x.directories.length > 0 && x.directories.every(okDir))
     || (x.type === 'setMode' && x.mode === 'acceptEdits');
   const keep = s.filter(x => x && typeof x === 'object' && !Array.isArray(x) && typeof x.type === 'string' && x.type.length <= 40 && x.destination === 'session' && okType(x));
   if (!keep.length) return null;

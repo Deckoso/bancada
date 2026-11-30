@@ -269,3 +269,14 @@ test('index.js: canais perm:* classificados para o celular (list/answer liberado
   assert.match(src, /'\/perm-ui\.js': 'perm-ui\.js'/);
   assert.match(fs.readFileSync(path.join(__dirname, '../../app/renderer/index.html'), 'utf8'), /perm-ui\.js/);
 });
+
+// pentest 2026-11-30 (F-007): o cartão não mostra a regra do "Sempre" — regra de ferramenta inteira e pasta larga ficam de fora
+test('Sempre nesta sessão: recusa regra sem conteúdo (Bash inteiro) e pasta que é raiz, home ou ancestral dela', () => {
+  const h = require('os').homedir();
+  const S = (x) => cleanSuggestions([{ destination: 'session', ...x }]);
+  assert.equal(S({ type: 'addRules', behavior: 'allow', rules: [{ toolName: 'Bash' }] }), null);
+  assert.equal(S({ type: 'addRules', behavior: 'deny', rules: [{ toolName: 'Bash', ruleContent: 'npm test:*' }] }), null);
+  assert.ok(S({ type: 'addRules', behavior: 'allow', rules: [{ toolName: 'Bash', ruleContent: 'npm test:*' }] }));
+  for (const d of [h + '/', h + '/.', '//', '/', '~', require('path').dirname(h)]) assert.equal(S({ type: 'addDirectories', directories: [d] }), null, d);
+  assert.ok(S({ type: 'addDirectories', directories: [require('path').join(h, 'projeto')] }));
+});
