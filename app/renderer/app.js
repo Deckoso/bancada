@@ -32,7 +32,7 @@
 
   const S = {
     projects: [], engines: [], view: 'project', activeId: null, settings: {}, aiInstalled: {},
-    layout: {}, activeTab: {}, shelfOpen: false,
+    layout: {}, activeTab: {}, shelfOpen: false, archivedN: {},   // v0.9 permissão: archivedN = quantos terminais arquivados por projeto
     tree: null, focusTerm: null, cst: {}, ctx: {}, urls: {}, panelTab: load('bancada.panelTab', 'project'),
     cardOrder: load('bancada.cardOrder', CARD_IDS), collapsed: load('bancada.collapsed', { sessions: false, commands: true }),
   };
@@ -64,6 +64,7 @@
     bindChrome();
     bindLive();
     window.AskUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });
+    if (window.PermUI) window.PermUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v0.9 permissão
     // v0.8: 🎤 no cabeçalho do painel (o texto cai no terminal sem Enter)
     if (window.CameraUI) window.CameraUI.init({ currentTerm: () => S.focusTerm, termName: (id) => { const m = meta(id); return m ? `${shortName(m.p.name)} · ${m.t.name}` : null; } });
     if (window.UpdateUI) window.UpdateUI.init();
@@ -268,8 +269,10 @@
   // mostra os terminais do projeto do painel em foco. Clicar numa aba troca o terminal do painel em foco; arrastar a
   // aba para a borda de um painel divide a tela. Cada aba/painel/projeto mostra o estado do Claude (E1).
   const L = window.Layout;
-  const STATE_LABEL = { working: 'trabalhando', waiting: 'esperando você', background: 'acompanhando o que roda em segundo plano', done: 'terminou', unknown: 'sem notícia há 10 min (talvez interrompido)', idle: 'parado' };
-  const STATE_RANK = { waiting: 5, working: 4, background: 3, done: 2, unknown: 1 };
+  // v0.9 sinais: + limite, login, erro e encerrada (StopFailure/SessionEnd)
+  const STATE_LABEL = { working: 'trabalhando', waiting: 'esperando você', background: 'acompanhando o que roda em segundo plano', done: 'terminou', unknown: 'sem notícia há 10 min (talvez interrompido)', idle: 'parado',
+    limit: 'limite de uso atingido', auth: 'precisa entrar de novo (login)', error: 'erro na resposta', ended: 'conversa encerrada' };
+  const STATE_RANK = { waiting: 6, auth: 5, limit: 5, error: 5, working: 4, background: 3, done: 2, unknown: 1, ended: 0.5 };
 
   function defaultTerminal(p) {
     const eng = engineFor(p);
@@ -295,12 +298,39 @@
     if (!S.tasks[p.id]) await loadTasks(p.id);   // v0.9 tarefa isolada
     if (!S.layout[p.id]) {
       S.layout[p.id] = await B.terminals.list(p.id);
+      refreshArchived(p.id);   // v0.9 permissão
       if (!S.layout[p.id].length) {
         const t = defaultTerminal(p);
         if (t) { await B.terminals.save(t); S.layout[p.id] = [t]; }
       }
     }
     return S.layout[p.id];
+  }
+
+  // v0.9 permissão (B3): terminais arquivados (somem das abas, a conversa fica guardada)
+  function refreshArchived(pid) {
+    if (!B.terminals.archived) return Promise.resolve();
+    return B.terminals.archived(pid).then((l) => { const n = (l || []).length; if (S.archivedN[pid] !== n) { S.archivedN[pid] = n; if (S.activeId === pid) renderTabs(); } }).catch(() => {});
+  }
+  function archivedModal(p) {
+    modal((c, close) => {
+      const list = h('div', { class: 'park-list' });
+      const fill = async () => {
+        clear(list);
+        const rows = await B.terminals.archived(p.id).catch(() => []);
+        if (!rows.length) list.appendChild(h('div', { class: 'muted small', text: 'Nenhum terminal arquivado.' }));
+        for (const t of rows) {
+          list.appendChild(h('div', { class: 'row between' }, h('span', { text: `${t.name}${t.archived_at ? ' · arquivado ' + ago(t.archived_at) : ''}` }),
+            h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
+              try { await B.terminals.unarchive(t.id); S.layout[p.id] = await B.terminals.list(p.id); await refreshArchived(p.id); renderTabs(); await renderPanes(); await fill(); toast(`"${t.name}" voltou para as abas.`); }
+              catch (e) { toast(e.message); }
+            } }, 'Desarquivar')));
+        }
+      };
+      c.append(h('h2', { text: 'Terminais arquivados' }), h('p', { class: 'muted small', text: 'Arquivar esconde o terminal das abas e fecha o processo; a conversa do Claude fica guardada e continua de onde parou ao desarquivar.' }), list,
+        h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Fechar')));
+      fill();
+    });
   }
 
   function saveTree() { if (!window.__REMOTE) B.ui.layoutSet(S.tree).catch(() => {}); }
@@ -346,10 +376,17 @@
   }
 
   function stateOf(id) { const s = S.cst[id]; return s && s.state !== 'idle' && s.state !== 'off' ? s.state : null; }
+  // v0.9 sinais: o texto do estado deste terminal ("compactando", "limite atingido · zera às 17:40")
+  function stateLabel(id) {
+    const s = S.cst[id]; const st = stateOf(id); if (!st) return '';
+    if (st === 'working' && s.compacting) return 'compactando a conversa';
+    if (st === 'limit') { const at = s.resetsAt ? hhmm(s.resetsAt) : s.reset; return `limite atingido${at ? ` · zera às ${at}` : ''}`; }
+    return STATE_LABEL[st] || st;
+  }
   function dotFor(id) {
     const st = stateOf(id);
     const alive = window.Terminals.isAlive(id);
-    return h('span', { class: `dot ${st ? 'st-' + st : alive ? 'live' : ''}`, title: st ? `Claude: ${STATE_LABEL[st]}` : alive ? 'rodando' : 'parado' });
+    return h('span', { class: `dot ${st ? 'st-' + st : alive ? 'live' : ''}`, title: st ? `Claude: ${stateLabel(id)}` : alive ? 'rodando' : 'parado' });
   }
   function projectState(pid) {
     let best = null;
@@ -378,7 +415,7 @@
     return h('div', { class: 'pane-head' },
       dotFor(id),
       h('span', { class: 'pane-title', text: m ? `${shortName(m.p.name)} · ${m.t.name}` : id }),
-      stateOf(id) ? h('span', { class: `pane-state st-${stateOf(id)}`, text: STATE_LABEL[stateOf(id)] }) : null,
+      stateOf(id) ? h('span', { class: `pane-state st-${stateOf(id)}`, text: stateLabel(id) }) : null,
       m && taskOf(m.t) ? taskChip(taskOf(m.t)) : null,   // v0.9 tarefa isolada
       h('span', { class: 'pane-extras' }, urlChips(id), ctxChip(id), window.CameraUI ? window.CameraUI.button(id) : null, window.VoiceUI ? window.VoiceUI.button(id) : null,
         n > 1 ? h('button', { class: 'pane-x', title: 'Fechar painel (o terminal continua rodando na aba)', onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); closePane(id); } }, '×') : null));
@@ -433,6 +470,7 @@
     window.Terminals.focus(S.focusTerm);
     paintPaneHeads();
     window.AskUI.paint();
+    if (window.PermUI) window.PermUI.paint();   // v0.9 permissão
   }
 
   function bindDivider(div, box, a, b, d, pathStr) {
@@ -536,6 +574,7 @@
       tabs.appendChild(h('button', { class: 'tab add claude skip', title: `Novo Claude ${where} com --dangerously-skip-permissions (não pede confirmação de nada)`, onclick: () => quickClaude(true) }, '+ ⚡ sem permissões'));
     }
     tabs.appendChild(h('button', { class: 'tab add', title: `Novo terminal (${K.t})`, onclick: () => newTerminalModal() }, '+'));
+    if (S.archivedN[p.id] > 0 && !window.__REMOTE) tabs.appendChild(h('button', { class: 'tab add', title: 'Terminais arquivados', onclick: () => archivedModal(p) }, `🗄 ${S.archivedN[p.id]}`));   // v0.9 permissão
     if (!window.__REMOTE) tabs.appendChild(h('button', { class: 'tab add split-btn', title: `Dividir a tela: abrir outro terminal ao lado (${K.split}). Também dá para arrastar uma aba para a borda do painel.`, onclick: () => splitMenu() }, '◫ Dividir'));
   }
   function shortName(n) { return n.length > 14 ? n.slice(0, 13) + '…' : n; }
@@ -580,7 +619,9 @@
         // v0.9 tarefa isolada
         !window.__REMOTE && taskOf(t) ? h('button', { class: 'park-opt', onclick: () => { close(); concludeModal(taskOf(t)); } }, h('strong', { text: 'Concluir a tarefa…' }), h('span', { class: 'muted small', text: `junta ${taskOf(t).branch} na ${taskOf(t).base_branch}` })) : null,
         !window.__REMOTE && taskOf(t) ? h('button', { class: 'park-opt', onclick: () => { close(); discardTask(taskOf(t)); } }, h('strong', { text: 'Descartar a tarefa…' }), h('span', { class: 'muted small', text: 'apaga a cópia e a branch' })) : null,
-        h('button', { class: 'park-opt', onclick: () => { close(); terminalModal(t); } }, h('strong', { text: 'Ajustes do terminal…' }))),
+        h('button', { class: 'park-opt', onclick: () => { close(); terminalModal(t); } }, h('strong', { text: 'Ajustes do terminal…' })),
+        // v0.9 permissão: arquivar = some das abas, a conversa fica guardada
+        h('button', { class: 'park-opt', onclick: () => { close(); closeTerminal(t, { archive: true }); } }, h('strong', { text: 'Arquivar (some das abas; a conversa fica guardada)' }))),
         h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar')));
     });
   }
@@ -664,11 +705,11 @@
     });
   }
 
-  async function closeTerminal(t) {
+  async function closeTerminal(t, { archive = false } = {}) {
     const m = meta(t.id); if (!m) return;
-    if (window.Terminals.isAlive(t.id) && !confirm(`Fechar o terminal "${t.name}"? O processo dentro dele será encerrado.`)) return;
+    if (window.Terminals.isAlive(t.id) && !confirm(archive ? `Arquivar o terminal "${t.name}"? O processo dentro dele será encerrado; a conversa fica guardada e volta ao desarquivar.` : `Fechar o terminal "${t.name}"? O processo dentro dele será encerrado.`)) return;
     await window.Terminals.close(t.id);
-    await B.terminals.remove(t.id);
+    if (archive) { await B.terminals.archive(t.id); S.archivedN[m.p.id] = (S.archivedN[m.p.id] || 0) + 1; } else await B.terminals.remove(t.id);   // v0.9 permissão
     S.layout[m.p.id] = S.layout[m.p.id].filter(x => x.id !== t.id);
     delete S.cst[t.id]; delete S.ctx[t.id]; delete S.urls[t.id];
     if (L.has(S.tree, t.id)) {
@@ -703,6 +744,7 @@
   function bindLive() {
     if (B.ui.onReport) B.ui.onReport(() => reportModal());
     if (B.limits) { B.limits.onChanged(renderLimits); B.limits.get().then(renderLimits).catch(() => {}); }
+    if (B.codex) { B.codex.onChanged(renderCodex); B.codex.state().then(renderCodex).catch(() => {}); }   // v0.9 codex
     if (B.feedback) { B.feedback.onCard((c) => feedbackCard(c)); B.feedback.current().then(feedbackCard).catch(() => {}); }
     B.claude.onState((e) => {
       if (e.state === 'off') delete S.cst[e.id]; else S.cst[e.id] = e;
@@ -738,7 +780,8 @@
         const st = S.cst[t.id] && S.cst[t.id].state;
         if (!st && !/^bancada:/.test(t.startup || '')) continue;
         const tk = taskOf(t);   // v0.9 tarefa isolada: plaquinha da branch na mesa do Escritório
-        out.push({ id: t.id, name: t.name, projectId: p.id, projectName: shortName(p.name), state: st && st !== 'off' ? st : null, branch: tk ? tk.branch : null });
+        const cs = S.cst[t.id] || {};   // v0.9 sinais: hora em que o limite zera, para o boneco do Escritório
+        out.push({ id: t.id, name: t.name, projectId: p.id, projectName: shortName(p.name), state: st && st !== 'off' ? st : null, branch: tk ? tk.branch : null, reset: cs.resetsAt ? hhmm(cs.resetsAt) : cs.reset || null });
       }
     }
     return out.slice(0, 16);
@@ -761,10 +804,11 @@
   }
   // no celular não há notificação do sistema (Safari exige HTTPS): aviso na própria página
   function remoteNotice(e) {
-    if (!(e.state === 'waiting' || (e.state === 'done' && e.workedMs >= 20000))) return;
+    // v0.9 sinais: limite e login também avisam
+    if (!(e.state === 'waiting' || e.state === 'limit' || e.state === 'auth' || (e.state === 'done' && e.workedMs >= 20000))) return;
     if (e.id === S.focusTerm && document.hasFocus()) return;
     const m = meta(e.id); const where = m ? `${m.p.name} · ${m.t.name}` : 'Claude';
-    toast(e.state === 'waiting' ? `⏳ ${where}: esperando você` : `✓ ${where}: terminou`, 8000);
+    toast(e.state === 'waiting' ? `⏳ ${where}: esperando você` : e.state === 'limit' || e.state === 'auth' ? `⏸ ${where}: ${stateLabel(e.id)}` : `✓ ${where}: terminou`, 8000);
     try { if (navigator.vibrate) navigator.vibrate(e.state === 'waiting' ? [80, 60, 80] : 60); } catch {}
   }
 
@@ -1399,13 +1443,18 @@
       const folders = foldersEditor(p);   // v0.9 várias pastas: editor com validação na hora
       const aliases = h('input', { class: 'aurora-input', value: (p.aliases || []).join(', '), placeholder: 'outros nomes: meuapp, meu app' });
       const eng = engineSelect(p.engine_id);
-      c.append(h('h2', { text: p.name }), field('Nome', name), field('Tipo', kind), field('Motor (onde o Claude deste projeto roda)', eng),
+      // v0.9 sinais: o Claude abre sabendo onde parou (padrão ligado); só no computador
+      const openCtx = h('input', { type: 'checkbox', checked: true });
+      const openCtxRow = window.__REMOTE || !B.sinais || !B.sinais.setOpeningContext ? null
+        : h('label', { class: 'row small', title: 'O Claude abre sabendo o "onde parei", o próximo passo e até 5 pendências deste projeto.' }, openCtx, h('span', { text: ' Claude abre sabendo onde parei' }));
+      c.append(h('h2', { text: p.name }), field('Nome', name), field('Tipo', kind), field('Motor (onde o Claude deste projeto roda)', eng), ...(openCtxRow ? [openCtxRow] : []),
         h('div', { class: 'field' }, h('span', { text: 'Pastas do projeto' }), folders), field(`Apelidos (ajudam a achar as sessões e o #tag do ${K.note})`, aliases),
         h('div', { class: 'row between' },
           h('button', { class: 'aurora-btn aurora-btn--text danger', onclick: async () => { if (!confirm(`Apagar ${p.name}? As notas somem da lista.`)) return; await B.projects.update(p.id, { deleted: true }); close(); await loadProjects(); go(focusProjects()[0] ? 'project' : 'today', focusProjects()[0] && focusProjects()[0].id); } }, 'Apagar projeto'),
           h('div', { class: 'row' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar'),
             h('button', { class: 'aurora-btn aurora-btn--primary', onclick: async () => {
               try {
+                if (openCtxRow) await B.sinais.setOpeningContext(p.id, openCtx.checked);
                 await B.projects.update(p.id, { name: name.value, kind: kind.value, engine_id: eng.value || null, aliases: aliases.value.split(',').map(s => s.trim()).filter(Boolean) });
                 close(); await loadProjects(); renderSide(); renderHead(); renderPanel();
               } catch (e) { toast(e.message); }
@@ -1733,7 +1782,7 @@
     if (d.toDateString() === now.toDateString()) return `volta às ${hhmm(s)}`;
     return `volta ${d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')} às ${hhmm(s)}`;
   }
-  function limitsLine(a, many, i) {
+  function limitsLine(a, many, i, who) {
     const parts = []; const tips = []; let warn = false;
     for (const [k, label, tipLabel] of [['five_hour', '5 h', 'Janela de 5 h'], ['seven_day', 'semana', 'Semana']]) {
       const w = a[k]; if (!w) continue;
@@ -1742,14 +1791,20 @@
       if (w.resets_at) tips.push(`${tipLabel}: ${w.pct}% · ${backAt(w.resets_at)}`);
     }
     if (!parts.length) return null;
-    return h('div', { class: `limits-row${warn ? ' warn' : ''}`, title: tips.join('\n') || null }, `${many ? `Conta ${i + 1} · ` : ''}Limite ${parts.join(' · ')}`);
+    return h('div', { class: `limits-row${warn ? ' warn' : ''}`, title: tips.join('\n') || null }, `${who ? who + ' · ' : ''}${many ? `Conta ${i + 1} · ` : ''}Limite ${parts.join(' · ')}`);
   }
+  // v0.9 codex: o limite do plano do Codex fica numa linha própria, separada do Claude (âmbar a partir de 80%, nunca vermelho)
+  let lastLimits = { accounts: [] }; let codexLimits = null;
+  function renderCodex(st) { codexLimits = st && st.limits ? st.limits : null; renderLimits(); }
   function renderLimits(st) {
-    const list = (st && Array.isArray(st.accounts)) ? st.accounts : [];
+    if (st) lastLimits = st;
+    const list = (lastLimits && Array.isArray(lastLimits.accounts)) ? lastLimits.accounts : [];
     for (const sel of ['#limits', '#m-limits']) {
       const el = $(sel); if (!el) continue;
       clear(el);
       const rows = list.map((a, i) => limitsLine(a, list.length > 1, i)).filter(Boolean);
+      const cx = codexLimits ? limitsLine(codexLimits, false, 0, 'Codex') : null;   // v0.9 codex
+      if (cx) rows.push(cx);
       for (const r of (sel === '#m-limits' ? rows.slice(0, 1) : rows)) el.appendChild(r);
       el.classList.toggle('hidden', !rows.length);
     }

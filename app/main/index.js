@@ -18,6 +18,10 @@ const { Activity } = require('./activity');
 const { ProjectPulse } = require('./project-pulse');
 const { Servers } = require('./servers');
 const { AskBroker } = require('./asks');
+const openingContext = require('./opening-context');   // v0.9 sinais
+const { CodexBridge } = require('./codex-bridge');       // v0.9 codex
+const { PermBroker } = require('./perm');               // v0.9 permissão
+const { AttentionSources } = require('./attention-sources');   // v0.9 permissão (fonte da fila "Quem precisa de mim")
 const { AiTools, IDS: AI_IDS, firstProjectDir } = require('./ai-tools');
 const files = require('./files');
 const links = require('./links');
@@ -99,6 +103,9 @@ let pulse = null;
 let servers = null;   // v0.6: sala de servidores do Escritório
 let feedback = null;  // v0.8: cartões de retorno
 let limits = null;    // v0.8: medidor de limite (barra de status do Claude)
+let attn = null;      // v0.9 permissão: fontes da fila "Quem precisa de mim"
+let perm = null;      // v0.9 permissão: cartões de pedido de permissão do Claude
+let codex = null;     // v0.9 codex: app-server do Codex (limite do plano), só com terminal Codex aberto
 let voice = null;     // v0.8: voz → texto (whisper.cpp local, um processo por frase)
 let shots = null;     // v0.8: recorte de tela → anexos/ → terminal
 const snipUndo = new snipCore.UndoLog();   // v0.9 recorte: "Desfazer" do toast (5 s)
@@ -206,11 +213,33 @@ function copyPlugin(from, to) {
   } catch (e) { console.error('plugin da Bancada:', e.message); log.error('main', 'cópia do plugin: ' + errText(e)); }
 }
 
+// v0.9 codex: liga/desliga a ponte conforme o número de terminais Codex abertos
+let codexCount = -1;
+function codexSync() {
+  if (!codex || !pulse) return;
+  let n = 0; for (const p of Object.values(pulse.list())) for (const t of p.terms || []) if (t.kind === 'codex') n++;
+  if (n === codexCount) return;
+  codexCount = n;
+  if (n > 0) codex.setBin(ai.find('codex'));
+  codex.setCount(n);
+}
+
+// v0.9 permissão (B3): "já vi" — o usuário abriu/olhou o terminal: o "terminou" perde o destaque e a hora fica guardada
+function seenTerm(id) {
+  try { store.markSeen(id); } catch (e) { log.warn('main', 'já vi: ' + errText(e)); }
+  hooks.seen(id);
+  if (attn) attn.touch();
+}
+
 // ---------- estado do Claude (E1): bolinha na tela + aviso do macOS ----------
 function onClaudeState(e) {
+  if (attn) attn.touch();   // v0.9 permissão
   const row = store.getTerminal(e.id);
   const project = row ? store.getProject(row.project_id) : null;
   const payload = { ...e, projectId: project ? project.id : null };
+  // v0.9 sinais: hora em que o limite zera, pela barra de status (a janela de 5 h mais perto de zerar que ainda vale)
+  // (a hora dita no próprio erro vale mais que a da barra de status)
+  if (e.state === 'limit') { payload.resetsAt = e.reset ? null : limitResetsAt(); const s = hooks.get(e.id); if (s) s.resetsAt = payload.resetsAt; }
   if ((e.state === 'done' || e.state === 'waiting') && e.transcript) {
     const ctx = contextMeter.measure(e.transcript);
     if (ctx) { payload.ctx = ctx; const s = hooks.get(e.id); if (s) s.ctx = ctx; }
@@ -219,14 +248,24 @@ function onClaudeState(e) {
   if (activity) activity.setTerm(e.id, { transcript: e.transcript, state: e.state });
   const watching = mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && mainWin.isFocused() && focusedTerm === e.id;
   if (watching || !Notification.isSupported() || !row) return;
-  if (e.state === 'waiting' || (e.state === 'done' && e.workedMs >= NOTIFY_DONE_MIN_MS)) {
+  // v0.9 sinais: limite e login também avisam (o resto do erro só aparece na bolinha)
+  if (e.state === 'waiting' || e.state === 'limit' || e.state === 'auth' || (e.state === 'done' && e.workedMs >= NOTIFY_DONE_MIN_MS)) {
     const title = `${project ? project.name : 'Bancada'} · ${row.name}`;
     const card = e.state === 'waiting' && asks && asks.list().some(a => a.term === e.id);
-    const body = card ? 'Tem um cartão para você responder' : e.state === 'waiting' ? `Esperando você${e.message ? ': ' + translateNotice(e.message) : ''}` : `Terminou (${Math.round(e.workedMs / 60000) || '<1'} min de trabalho)`;
+    const at = payload.resetsAt ? hhmmOf(payload.resetsAt) : e.reset;
+    const body = e.state === 'limit' ? `Limite de uso atingido${at ? ` · zera às ${at}` : ''}` : e.state === 'auth' ? 'Precisa entrar de novo no Claude (login)'
+      : card ? 'Tem um cartão para você responder' : e.state === 'waiting' ? `Esperando você${e.message ? ': ' + translateNotice(e.message) : ''}` : `Terminou (${Math.round(e.workedMs / 60000) || '<1'} min de trabalho)`;
     const n = new Notification({ title, body, silent: e.state === 'done' });
     n.on('click', () => { showMain(); send('ui:goTerminal', { id: e.id, projectId: payload.projectId }); });
     n.show();
   }
+}
+// v0.9 sinais
+const hhmmOf = (sec) => { const d = new Date(sec * 1000); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+function limitResetsAt() {
+  const now = Date.now(); let best = null;
+  for (const a of (limits ? limits.list().accounts : [])) { const w = a.five_hour; if (w && w.resets_at && w.resets_at * 1000 > now && (!best || w.resets_at < best)) best = w.resets_at; }
+  return best;
 }
 function translateNotice(m) {
   const perm = /^Claude needs your permission to use (.+)$/.exec(m);
@@ -248,7 +287,7 @@ function createMain() {
   // --hidden: aberto pelo Windows ao ligar o PC (no Mac o openAsHidden faz isso)
   mainWin.once('ready-to-show', () => { if (!process.env.BANCADA_HIDDEN && !process.argv.includes('--hidden')) mainWin.show(); });
   // v0.6: janela escondida/minimizada → a sala de servidores consulta 5× menos
-  for (const [ev, v] of [['hide', false], ['minimize', false], ['show', true], ['restore', true]]) mainWin.on(ev, () => { if (servers) servers.setVisible(v); });
+  for (const [ev, v] of [['hide', false], ['minimize', false], ['show', true], ['restore', true]]) mainWin.on(ev, () => { if (servers) servers.setVisible(v); if (codex) codex.setVisible(v); /* v0.9 codex */ });
   mainWin.on('close', (e) => {
     // fechar a janela não mata os terminais: a Bancada continua na bandeja
     if (!app.isQuitting) { e.preventDefault(); mainWin.hide(); }
@@ -381,6 +420,11 @@ function registerIpc() {
 
   handle('terminals:list', (pid) => store.listTerminals(v.id(pid)));
   handle('terminals:save', (t) => store.saveTerminal(v.terminal(t)));
+  // v0.9 permissão (B3): arquivar tira o terminal das listas (a conversa continua guardada); desarquivar traz de volta
+  handle('terminals:archive', (id) => { const i = v.id(id); hooks.reset(i); ptys.kill(i); const ok = store.archiveTerminal(i); if (attn) attn.touch(); return ok; });
+  handle('terminals:unarchive', (id) => { const r = store.unarchiveTerminal(v.id(id)); if (attn) attn.touch(); return r; });
+  handle('terminals:archived', (pid) => store.listArchivedTerminals(v.id(pid)));
+  handle('attention:sources', () => attn.snapshot());   // v0.9: o que a fila "Quem precisa de mim" lê (só leitura)
   handle('terminals:remove', (id) => { hooks.reset(v.id(id)); ptys.kill(v.id(id)); store.removeTerminal(v.id(id)); return true; });
 
   handle('pty:create', (o) => {
@@ -403,6 +447,9 @@ function registerIpc() {
       // v0.9 tarefa isolada: terminal aberto na cópia da tarefa → Claude lá dentro, sem motor, com a PORT dela
       const task = row.cwd ? store.taskByPath(row.cwd) : null;
       if (task && !fs.existsSync(task.path)) throw Object.assign(new Error('a pasta desta tarefa não existe mais: abra o projeto e descarte a tarefa'), { code: 'ORPHAN' });
+      // v0.9 sinais: contexto de abertura (onde parei + próximo passo + pendências) que o hook SessionStart entrega ao Claude
+      if (row.startup === 'bancada:claude') { try { openingContext.prepareForTerminal(store, project, row.id); } catch (e) { log.warn('main', 'contexto de abertura: ' + errText(e)); } }
+      seenTerm(row.id);   // v0.9 permissão: abrir o terminal = ver
       const spec = launchSpec({ store, terminal: row, project, workDir: task ? task.path : null, isolated: !!task, task, promptDir: path.join(USER_DIR, 'foco'), hooksSettings: hooks.settingsFile, extraDirs: [ANEXOS_DIR],
         bins: { claude: ai.find('claude'), codex: ai.find('codex'), google: ai.find('google') },
         bridge: { mcpConfig: (tid, pid) => asks.configFor(tid, pid), pluginDir: path.join(USER_DIR, PLUGIN_DIR_NAME) }, initialPrompt });
@@ -416,12 +463,18 @@ function registerIpc() {
   // entrevista guiada: a próxima abertura deste terminal manda esta 1ª mensagem ao Claude
   handle('terminals:initialPrompt', (id, text) => { const t = v.text(text, 4000); if (!/^\/[A-Za-z0-9:_-]+( |$)/.test(t)) throw Object.assign(new Error('só comando /…'), { code: 'INVALID' }); if (initialPrompts.size >= 50) initialPrompts.clear(); initialPrompts.set(v.id(id), t); return true; });
   // cartões de pergunta (v0.4): Mac e celular respondem; a resposta volta ao Claude que perguntou
+  // v0.9 permissão: pedidos de permissão do Claude (a tela do Mac responde allow | deny | always; o celular, só allow | deny — remote.js)
+  handle('perm:list', () => perm.list());
+  handle('perm:answer', (id, decision) => perm.answer(v.text(id, 200), v.text(decision, 20)));
   handle('asks:list', () => asks.list());
   handle('asks:answer', (id, payload) => {
     if (JSON.stringify(payload || {}).length > 32 * 1024) throw Object.assign(new Error('resposta grande demais'), { code: 'INVALID' });
     return asks.answer(v.text(id, 200), payload || {});
   });
   handle('asks:dismiss', (id) => asks.dismiss(v.text(id, 200)));
+  // v0.9 sinais: opção por projeto "Claude abre sabendo onde parou" (padrão ligado)
+  handle('sinais:openingContext', (pid) => openingContext.isEnabled(store, v.id(pid)));
+  handle('sinais:setOpeningContext', (pid, on) => openingContext.setEnabled(store, v.id(pid), !!on));
   handle('terminals:newConversation', (id) => { store.setTerminalSession(v.id(id), null); return true; });
   handle('terminals:reorder', (pid, ids) => { store.reorderTerminals(v.id(pid), v.idList(ids, 50)); return true; });
   handle('projects:reorder', (ids) => { store.reorderProjects(v.idList(ids, 200)); return true; });
@@ -438,7 +491,7 @@ function registerIpc() {
   handle('pty:kill', (id) => { hooks.reset(v.id(id)); return ptys.kill(id); });
   handle('claude:states', () => hooks.list().map(x => {
     const row = store.getTerminal(x.id); const s = hooks.get(x.id);
-    return { ...x, projectId: row ? row.project_id : null, ctx: (s && s.ctx) || null };
+    return { ...x, projectId: row ? row.project_id : null, ctx: (s && s.ctx) || null, resetsAt: (s && s.resetsAt) || null };   // v0.9 sinais: resetsAt
   }));
   handle('claude:context', (id) => { const s = hooks.get(v.id(id)); if (!s || !s.transcript) return null; s.ctx = contextMeter.measure(s.transcript) || s.ctx || null; return s.ctx; });
 
@@ -613,8 +666,8 @@ function registerIpc() {
   handle('servers:list', () => (servers ? servers.list() : { servers: [], errors: [] }));
   handle('servers:refresh', () => { if (servers) servers.run(); return true; });
   handle('servers:edit', () => { if (servers) shell.openPath(servers.file); return true; });
-  handle('claude:seen', (id) => { hooks.seen(v.id(id)); return true; });
-  handle('ui:focusTerm', (id) => { focusedTerm = id ? v.id(id) : null; if (focusedTerm) hooks.seen(focusedTerm); return true; });
+  handle('claude:seen', (id) => { seenTerm(v.id(id)); return true; });
+  handle('ui:focusTerm', (id) => { focusedTerm = id ? v.id(id) : null; if (focusedTerm) seenTerm(focusedTerm); return true; });
   handle('pty:paste', (id, text) => ptys.paste(v.id(id), v.text(text, 64 * 1024)));
   handle('pty:live', () => ptys.list());
   // escrita e resize em alta frequência: canal sem resposta, mesma checagem de origem
@@ -678,6 +731,8 @@ function registerIpc() {
   });
   handle('capture:hide', () => { if (captureWin) captureWin.hide(); return true; });
   // relatar problema: monta o diagnóstico redigido, copia e devolve para a prévia (só no computador; bloqueado no remoto)
+  // v0.9 codex: estado da ponte com o Codex (limite do plano, conversas); só leitura
+  handle('codex:state', () => (codex ? codex.state() : { status: 'off', error: null, limits: null, threads: [] }));
   handle('limits:get', () => (limits ? limits.list() : { accounts: [] }));
   handle('feedback:current', () => (feedback ? feedback.current() : null));
   handle('feedback:answer', (kind, answer, note) => feedback.answer(v.text(kind, 10), v.text(answer, 40), note == null ? '' : v.text(String(note), 1000)));
@@ -809,9 +864,12 @@ app.whenReady().then(() => {
   // v0.8: medidor de limite — a barra de status do Claude (encadeada com a do usuário) grava os números em hooks/limits
   const statusLine = statusMeter.install({ dir: path.join(USER_DIR, 'hooks') });
   if (!statusLine) log.warn('main', 'medidor de limite desligado: caminho da pasta de dados não serve para a barra de status');
-  hooks = new ClaudeHooks({ dir: path.join(USER_DIR, 'hooks'), onState: onClaudeState, onEvent: (id, ev) => { if (activity) activity.poke(id, ev); },
+  hooks = new ClaudeHooks({ dir: path.join(USER_DIR, 'hooks'), onState: onClaudeState, onEvent: (id, ev) => { if (activity) activity.poke(id, ev); if (perm) perm.onEvent(id, ev); },
+    onReset: (id) => { if (perm) perm.dropTerm(id); }, permWaitSec: store.kvGet('perm_wait_sec', 600),   // v0.9 permissão
     busy: (id) => !!(activity && activity.busy(id)), extra: () => (statusLine ? { statusLine } : {}) });
   hooks.setup(); hooks.start();
+  // v0.9 permissão: o hook grava o pedido em hooks/perm/<terminal>; aqui vira cartão (Mac e celular)
+  perm = new PermBroker({ dir: path.join(USER_DIR, 'hooks'), store, onChange: (l) => { send('perm:changed', l); if (attn) attn.touch(); } }).setup().start();
   activity = new Activity({ statsFile: path.join(USER_DIR, 'hooks', 'duracoes.json'), onChange: (x) => send('activity:changed', x), hookInfo: (id) => hooks.get(id) }).start();
   limits = new statusMeter.Limits({ dir: path.join(USER_DIR, 'hooks'), onChange: (x) => send('limits:changed', x) }).start();
   servers = new Servers({ file: path.join(USER_DIR, 'servidores.json'), onChange: (x) => send('servers:changed', x) }).start();
@@ -847,20 +905,24 @@ app.whenReady().then(() => {
   ghub = GitHubMod.init({ store, env: () => ai.env(), home: ai.home, onLog: (m) => sendLocal('github:log', m),
     projectsRoot: () => { const k = store.kvGet('projects_root', null); return (typeof k === 'string' && k) || projectsDir() || path.join(docsDir(), 'Bancada'); } });
   // v0.9 github (fim)
+  // v0.9 codex: um app-server só enquanto houver terminal Codex aberto (a contagem vem do pulso dos projetos, a cada 3 s)
+  codex = new CodexBridge({ env: ai.env(), version: app.getVersion(), log, onLimits: () => send('codex:changed', codex.state()), onThreads: () => send('codex:changed', codex.state()),
+    onStatus: () => send('codex:changed', codex.state()) });
   // pulso de cada projeto (terminais comuns, servidor local, git, testes, Codex/Google pela saída). Tipo do terminal pelo
   // comando de abertura salvo; terminal sem tipo com Claude de hooks conta como Claude.
   pulse = new ProjectPulse({ ptys,
     kindOf: (id) => { const r = store.getTerminal(id); const st = (r && r.startup) || ''; return /^bancada:codex/.test(st) ? 'codex' : /^bancada:agy/.test(st) ? 'agy' : (/^bancada:claude/.test(st) || hooks.get(id)) ? 'claude' : 'shell'; },
     projectOf: (id) => { const r = store.getTerminal(id); return r ? r.project_id : null; },
     dirOf: (pid) => { const p = store.getProject(pid); return p && p.paths && p.paths[0] ? p.paths[0] : null; },
-    git: (dir) => git.status(dir), onChange: (x) => send('pulse:changed', x) }).start();
-  asks = new AskBroker({ dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => send('asks:changed', list),
+    git: (dir) => git.status(dir), onChange: (x) => { send('pulse:changed', x); codexSync(); } }).start();
+  asks = new AskBroker({ dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => { send('asks:changed', list); if (attn) attn.touch(); },
     onItems: (pid) => send('data:changed', { kind: 'items', project_id: pid }),
     // a conversa que perguntou morreu: a resposta vai como mensagem (colagem + Enter) — SÓ se o Claude ainda é o programa
     // em primeiro plano. Se o terminal voltou a ser shell, colar + Enter executaria o texto (que traz itens escritos pelo
     // Claude) como comando. Nesse caso não envia nada.
     paste: (id, text) => isClaudeFg(ptys.foreground(id)) && ptys.paste(id, text) && !!setTimeout(() => { if (isClaudeFg(ptys.foreground(id))) ptys.write(id, '\r'); }, 120) }).setup();
   asks.start();
+  attn = new AttentionSources({ perm, asks, hooks, store });   // v0.9 permissão: fontes da fila "Quem precisa de mim" (a fila em si é de outro épico)
   const resumoDir = path.join(USER_DIR, 'resumo');
   reader = new SessionReader({ store, ignoreCwds: [resumoDir], onChange: (pids) => { send('sessions:changed', { projects: pids }); summarizer.onSessionsChanged(pids); } });
   summarizer = new Summarizer({ store, reader, workDir: resumoDir, onChange: (pid) => send('data:changed', { kind: 'project', project_id: pid }) });
@@ -909,6 +971,8 @@ app.on('will-quit', () => {
   if (shots) shots.abort();
   if (stopAnexosCleanup) stopAnexosCleanup();
   if (limits) limits.stop();
+  if (codex) codex.stop();   // v0.9 codex
+  if (perm) perm.stop();     // v0.9 permissão
   if (engines) engines.stop();
   if (hooks) hooks.stop();
   if (activity) activity.stop();

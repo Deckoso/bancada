@@ -17,7 +17,7 @@
     return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`;
   }
 
-  function poseOf({ state, act, pt, now }) {
+  function poseOf({ state, act, pt, now, reset }) {
     const a = act || null;
     const live = a ? a.agents.filter(x => !x.done) : [];
     const count = a ? (a.count != null ? a.count : a.tasks.length + live.length) : 0;
@@ -27,6 +27,11 @@
         : { pose: 'sofa', label: '', count: 0 };
     }
     if (state === 'waiting') return { pose: 'wait', label: 'esperando você', count };
+    // v0.9 sinais: o Claude avisou por hook (StopFailure/SessionEnd), sem depender de ler a transcrição
+    if (state === 'limit') return { pose: 'limit', label: `limite atingido${reset ? ' · zera às ' + reset : (a && a.limit && a.limit.text ? ' · ' + a.limit.text : '')}`, since: a && a.limit ? a.limit.at : null, count };
+    if (state === 'auth') return { pose: 'stalled', label: 'precisa entrar de novo (login)', count };
+    if (state === 'error') return { pose: 'stalled', label: 'erro na resposta', count };
+    if (state === 'ended') return { pose: 'sofa', label: 'conversa encerrada', count };
     if (a && a.limit) return { pose: 'limit', label: `limite atingido${a.limit.text ? ' · ' + a.limit.text : ''}`, since: a.limit.at, count };
     if (a && a.stalled) return { pose: 'stalled', label: `sem sinal há ${dur(now - a.lastSignalAt)}`, since: a.lastSignalAt, count };
     const d0 = a && (a.doing.find(d => d.name !== 'Agent' && d.name !== 'Task') || a.doing[0]);
@@ -47,7 +52,7 @@
       const a = (act && act[t.id]) || null;
       const pt = termOf(pulse, t.projectId, t.id);
       if (pt && pt.kind === 'shell' && !t.state) return;          // terminal comum: vai para a bancada, não vira boneco
-      const p = poseOf({ state: t.state, act: a, pt, now });
+      const p = poseOf({ state: t.state, act: a, pt, now, reset: t.reset });
       const kind = pt && (pt.kind === 'codex' || pt.kind === 'agy') ? pt.kind : 'claude';
       const myTasks = a ? a.tasks.slice(0, MAX_TASKS).map(k => ({ ...k, termId: t.id, projectId: t.projectId })) : [];
       actors.push({ id: t.id, termId: t.id, kind, idx: i, name: `${t.projectName || ''} · ${t.name || ''}`, pose: p.pose, mode: MODE[p.pose], label: p.label,

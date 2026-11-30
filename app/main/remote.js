@@ -42,7 +42,9 @@ const BLOCKED = new Set(['app:pickFolder', 'app:openInCursor', 'app:importPrompt
   // v0.9 github: no celular só VER o estado da nuvem (github:estado, em REMOTE_OK). Guardar, mandar, trazer, criar, contas,
   // login, instalar e baixar projeto são ações de git/rede do computador e ficam bloqueadas.
   'github:guardar', 'github:mandar', 'github:trazer', 'github:criar', 'github:contas', 'github:trocarConta', 'github:finishLogin',
-  'github:instalar', 'github:cancelar', 'github:repos', 'github:raiz', 'github:clonar']);
+  'github:instalar', 'github:cancelar', 'github:repos', 'github:raiz', 'github:clonar',
+  // v0.9 sinais: ligar/desligar o contexto de abertura é ajuste do computador (ler pode)
+  'sinais:setOpeningContext']);
 // e qualquer canal novo dessas famílias, mesmo que esquecido na lista acima
 const BLOCKED_PREFIX = /^(voice|shot|update):/;   // v0.9 github: github:* é bloqueado por lista, exceto github:estado
 // Lista de LIBERAÇÃO: só estes canais são atendidos para o celular. Canal novo no index.js fica bloqueado até alguém
@@ -70,14 +72,28 @@ const REMOTE_OK = new Set([
   'links:resolve', 'links:readMd', 'settings:get', 'settings:set',
   // v0.9 tarefa isolada: o celular só vê a lista (chip com a branch e a porta)
   'tasks:list',
+  // v0.9 sinais: ler se o contexto de abertura está ligado · v0.9 codex: estado da ponte com o Codex (só leitura)
+  'sinais:openingContext', 'codex:state',
+  // v0.9 permissão: ver os pedidos e responder Permitir/Negar (o "sempre" é só do Mac: conferido em permArgsBad)
+  'perm:list', 'perm:answer',
+  // v0.9 permissão (B3): arquivar/desarquivar terminal (menos que remover, que já é liberado) e ler as fontes da fila de atenção
+  'terminals:archive', 'terminals:unarchive', 'terminals:archived', 'attention:sources',
 ]);
+// v0.9 permissão: o celular só responde com (id do pedido, "allow" | "deny") — nada de "always" nem argumento a mais
+const PERM_ID_RE = /^[A-Za-z0-9_-]{1,80}~p\d{9,13}-\d{1,10}$/;
+function permArgsBad(args) {
+  if (!Array.isArray(args) || args.length !== 2) return 'resposta inválida';
+  if (typeof args[0] !== 'string' || !PERM_ID_RE.test(args[0])) return 'pedido inválido';
+  if (args[1] !== 'allow' && args[1] !== 'deny') return 'o celular só pode permitir ou negar';
+  return null;
+}
 // terminal de login das IAs (ai-login-*): nem abrir, nem digitar, nem ver pelo celular
 const isLoginTerm = (m) => /^pty:/.test(m.ch) && m.args && (/^ai-login-/.test(String(m.args[0] && typeof m.args[0] === 'object' ? m.args[0].id : m.args[0])));
 
 // Arquivos que a página remota pode baixar (lista fechada; nada de caminho vindo do cliente)
 const STATIC = {
   '/': 'index.html', '/index.html': 'index.html', '/styles.css': 'styles.css', '/dom.js': 'dom.js', '/dnd.js': 'dnd.js',
-  '/terminals.js': 'terminals.js', '/layout.js': 'layout.js', '/files-panel.js': 'files-panel.js', '/asks-ui.js': 'asks-ui.js', '/office-model.js': 'office-model.js', '/voice-gesture.js': 'voice-gesture.js', /* v0.9 voz */ '/voice-ui.js': 'voice-ui.js', '/camera-ui.js': 'camera-ui.js', '/github-ui.js': 'github-ui.js', '/activity-ui.js': 'activity-ui.js', '/app.js': 'app.js', '/remote-bridge.js': 'remote-bridge.js', '/mobile.css': 'mobile.css',
+  '/terminals.js': 'terminals.js', '/layout.js': 'layout.js', '/files-panel.js': 'files-panel.js', '/asks-ui.js': 'asks-ui.js', '/office-model.js': 'office-model.js', '/voice-gesture.js': 'voice-gesture.js', '/voice-ui.js': 'voice-ui.js', '/camera-ui.js': 'camera-ui.js', '/github-ui.js': 'github-ui.js', '/activity-ui.js': 'activity-ui.js', '/app.js': 'app.js', '/remote-bridge.js': 'remote-bridge.js', '/mobile.css': 'mobile.css', '/perm-ui.js': 'perm-ui.js',
   '/vendor/xterm.js': 'vendor/xterm.js', '/vendor/xterm.css': 'vendor/xterm.css', '/vendor/addon-fit.js': 'vendor/addon-fit.js',
   '/vendor/addon-web-links.js': 'vendor/addon-web-links.js', '/vendor/addon-unicode11.js': 'vendor/addon-unicode11.js', '/vendor/aurora-tokens.css': 'vendor/aurora-tokens.css',
   '/office3d.js': 'office3d.js', '/md-view.js': 'md-view.js', '/vendor/three/three.module.js': 'vendor/three/three.module.js', '/vendor/three/three.core.js': 'vendor/three/three.core.js', '/vendor/three/OrbitControls.js': 'vendor/three/OrbitControls.js',
@@ -253,6 +269,7 @@ class Remote {
     if (m.ch === 'pty:write' || m.ch === 'pty:resize') { const fn = this.handlers.get(m.ch); if (fn) fn(...m.args); return; }
     const reply = (r) => { if (client.ws.readyState === 1) client.ws.send(JSON.stringify({ id: m.id, ...r })); };
     if (BLOCKED.has(m.ch) || BLOCKED_PREFIX.test(String(m.ch)) || !REMOTE_OK.has(m.ch)) return reply({ ok: false, error: 'não disponível no acesso remoto', code: 'REMOTE_BLOCKED' });
+    if (m.ch === 'perm:answer') { const bad = permArgsBad(m.args); if (bad) return reply({ ok: false, error: bad, code: 'INVALID' }); }   // v0.9 permissão
     const fn = this.handlers.get(m.ch);
     if (!fn) return reply({ ok: false, error: 'canal desconhecido', code: 'ERR' });
     try { reply({ ok: true, data: await fn(...m.args) }); }
@@ -266,4 +283,4 @@ class Remote {
   }
 }
 
-module.exports = { Remote, tailscaleIp, BLOCKED, BLOCKED_PREFIX, REMOTE_OK, PORT_DEFAULT, isLoginTerm };
+module.exports = { Remote, tailscaleIp, BLOCKED, BLOCKED_PREFIX, REMOTE_OK, PORT_DEFAULT, isLoginTerm, permArgsBad };

@@ -31,7 +31,7 @@ contextBridge.exposeInMainWorld('bancada', {
     list: call('items:list'), create: call('items:create'), update: call('items:update'),
     remove: call('items:delete'), today: call('items:today'), reorder: call('items:reorder'),
   },
-  terminals: { byIds: call('terminals:byIds'), list: call('terminals:list'), save: call('terminals:save'), remove: call('terminals:remove'), newConversation: call('terminals:newConversation'), initialPrompt: call('terminals:initialPrompt'), reorder: call('terminals:reorder') },
+  terminals: { byIds: call('terminals:byIds'), list: call('terminals:list'), save: call('terminals:save'), remove: call('terminals:remove'), archive: call('terminals:archive'), unarchive: call('terminals:unarchive'), archived: call('terminals:archived'), newConversation: call('terminals:newConversation'), initialPrompt: call('terminals:initialPrompt'), reorder: call('terminals:reorder') },
   engines: { list: call('engines:list'), check: call('engines:check'), details: call('engines:details'), add: call('engines:add'), update: call('engines:update'),
     remove: call('engines:remove'), setDefault: call('engines:setDefault'), suggest: call('engines:suggest'), onChanged: on('engines:changed') },
   pty: {
@@ -51,6 +51,13 @@ contextBridge.exposeInMainWorld('bancada', {
   capture: { submit: call('capture:submit'), hide: call('capture:hide'), onOpen: on('capture:open') },
   remote: { status: call('remote:status'), enable: call('remote:enable'), disable: call('remote:disable'), devices: call('remote:devices'),
     revoke: call('remote:revoke'), pairStart: call('remote:pairStart'), onClients: on('remote:clients') },
+  // v0.9 permissão
+  attention: { sources: call('attention:sources') },
+  perm: { list: call('perm:list'), answer: call('perm:answer'), onChanged: on('perm:changed') },
+  // v0.9 codex
+  codex: { state: call('codex:state'), onChanged: on('codex:changed') },
+  // v0.9 sinais
+  sinais: { openingContext: call('sinais:openingContext'), setOpeningContext: call('sinais:setOpeningContext') },
   asks: { list: call('asks:list'), answer: call('asks:answer'), dismiss: call('asks:dismiss'), onChanged: on('asks:changed') },
   activity: { list: call('activity:list'), onChanged: on('activity:changed') },
   pulse: { list: call('pulse:list'), onChanged: on('pulse:changed') },
