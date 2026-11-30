@@ -15,6 +15,7 @@ function load(bancada) {
   const ctx = { window: win, document, performance: { now: () => 0 }, setTimeout, clearTimeout, setInterval, clearInterval, console, Float32Array, Uint8Array, ArrayBuffer, DataView, Math, String, Promise };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(dir, 'dom.js'), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(dir, 'voice-gesture.js'), 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(path.join(dir, 'voice-ui.js'), 'utf8'), ctx);
   return { V: win.VoiceUI, listeners };
 }
@@ -85,4 +86,86 @@ test('Ajustes: um ouvinte de progresso da voz só — reabrir troca o anterior; 
   assert.equal(live, 1, '5 aberturas → 1 ouvinte vivo');
   V.closeSettings(); assert.equal(live, 0);
   V.closeSettings(); assert.equal(live, 0);
+});
+
+// ---------- v0.9: áudio com trava, integrado (sem microfone nem tela de verdade) ----------
+function rig({ platform = 'darwin' } = {}) {
+  const listeners = []; let now = 0;
+  const mk = () => { const e = { children: [], style: { setProperty() {} }, dataset: {}, classList: { toggle() {}, add() {}, remove() {} }, textContent: '', className: '',
+    appendChild(k) { e.children.push(k); return k; }, addEventListener() {}, removeEventListener() {}, setAttribute() {}, remove() { e.removed = true; }, setPointerCapture() { e.captured = true; },
+    querySelector: () => mk(), get firstChild() { return e.children[0] || null; } }; return e; };
+  const toasts = []; const toastEl = mk(); Object.defineProperty(toastEl, 'textContent', { set(v) { toasts.push(v); }, get() { return ''; } });
+  const stats = { stops: 0, closed: 0, sent: [] };
+  class Ctx { constructor() { this.sampleRate = 16000; this.state = 'running'; this.destination = {}; Ctx.last = this; }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    createScriptProcessor() { const n = { connect() {}, disconnect() {}, onaudioprocess: null }; Ctx.node = n; return n; }
+    resume() {} close() { stats.closed++; } }
+  const voice = { status: async () => ({ binary: true, model: { present: true } }), transcribe: async (t, wav) => { stats.sent.push({ t, bytes: wav.length }); return { text: 'oi', pasted: true, ms: 1, seconds: 1 }; } };
+  const win = { bancada: { platform, voice }, addEventListener: (...a) => listeners.push(a), innerWidth: 1200 };
+  const document = { hidden: false, querySelector: (s) => (s === '#toast' ? toastEl : null), querySelectorAll: () => [], createElement: mk, createElementNS: mk, createTextNode: () => ({}),
+    addEventListener: (...a) => listeners.push(a), removeEventListener(ev, fn) { const i = listeners.findIndex(l => l[0] === ev && l[1] === fn); if (i >= 0) listeners.splice(i, 1); }, body: mk(), documentElement: mk() };
+  const ctx = { window: win, document, performance: { now: () => now }, AudioContext: Ctx, setTimeout, clearTimeout, setInterval, clearInterval, console, Float32Array, Uint8Array, ArrayBuffer, DataView, Math, String, Promise, Array, Object, Number };
+  vm.createContext(ctx);
+  for (const f of ['dom.js', 'voice-gesture.js', 'voice-ui.js']) vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx);
+  const V = win.VoiceUI;
+  V._setSource(async () => ({ getTracks: () => [{ stop() { stats.stops++; } }] }));
+  V.init({ currentTerm: () => 't1', termName: () => 'Projeto · Claude' });
+  const fire = (ev, e) => { for (const [n, fn] of [...listeners]) if (n === ev && typeof fn === 'function') fn({ preventDefault() {}, stopPropagation() {}, ...e }); };
+  const keyM = { metaKey: true, shiftKey: true, key: 'm' };
+  const tick = () => new Promise(r => setImmediate(r));
+  const feed = (sec) => { const n = Math.round(sec * 16000 / 4096); for (let i = 0; i < n; i++) if (Ctx.node && Ctx.node.onaudioprocess) Ctx.node.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(4096).fill(0.1) } }); };
+  return { V, stats, toasts, fire, keyM, tick, feed, setNow: (n) => { now = n; }, mk };
+}
+
+test('teclado: segurar grava, ↑ trava (soltar a tecla não envia), Esc cancela; microfone sempre solto no fim', async () => {
+  const r = rig();
+  r.fire('keydown', r.keyM); await r.tick(); await r.tick();
+  assert.equal(r.V._state().phase, 'recording'); assert.equal(r.V._state().gesture, 'holding');
+  r.feed(2); r.fire('keydown', { key: 'ArrowUp' });
+  assert.equal(r.V._state().gesture, 'locked');
+  r.setNow(5000); r.fire('keyup', { key: 'm' });
+  assert.equal(r.V._state().phase, 'recording', 'travado: soltar a tecla não envia'); assert.equal(r.stats.sent.length, 0);
+  r.fire('keydown', { key: 'Escape' }); await r.tick();
+  assert.equal(r.V._state().phase, 'idle'); assert.equal(r.stats.sent.length, 0, 'Esc cancela sem transcrever');
+  assert.equal(r.stats.stops, 1, 'faixa do microfone parada'); assert.equal(r.stats.closed, 1, 'contexto de áudio fechado');
+});
+
+test('segurar e soltar envia; toque rápido trava e o 2º toque envia', async () => {
+  const a = rig(); a.fire('keydown', a.keyM); await a.tick(); await a.tick(); a.feed(2); a.setNow(1500); a.fire('keyup', { key: 'm' }); await a.tick(); await a.tick();
+  assert.equal(a.stats.sent.length, 1); assert.equal(a.V._state().phase, 'idle'); assert.equal(a.stats.stops, 1);
+  const b = rig(); b.fire('keydown', b.keyM); await b.tick(); await b.tick(); b.feed(1); b.setNow(100); b.fire('keyup', { key: 'm' });
+  assert.equal(b.V._state().gesture, 'locked'); assert.equal(b.stats.sent.length, 0);
+  b.fire('keydown', b.keyM); await b.tick(); await b.tick();
+  assert.equal(b.stats.sent.length, 1, '2º toque envia'); assert.equal(b.stats.stops, 1);
+});
+
+test('tetos: segurando para e envia aos 60 s; travado segue até 5 min, avisa aos 4:30 e envia aos 5:00', async () => {
+  const a = rig(); a.fire('keydown', a.keyM); await a.tick(); await a.tick(); a.setNow(1000); a.feed(59);
+  assert.equal(a.V._state().phase, 'recording'); a.feed(2); await a.tick(); await a.tick();
+  assert.equal(a.stats.sent.length, 1, 'segurando: 60 s'); assert.ok(a.toasts.some(t => /parou em 1:00/.test(t)));
+  const b = rig(); b.fire('keydown', b.keyM); await b.tick(); await b.tick(); b.feed(1); b.fire('keydown', { key: 'ArrowUp' });
+  b.feed(100); assert.equal(b.V._state().phase, 'recording', 'travado passa de 60 s');
+  b.feed(175); // ~276 s: passou dos 4:30 (o relógio da barra avisa no próximo ciclo)
+  await new Promise(r => setTimeout(r, 160));
+  assert.ok(b.toasts.some(t => /Faltam/.test(t)), 'aviso aos 4:30'); assert.equal(b.toasts.filter(t => /Faltam/.test(t)).length, 1, 'avisa uma vez só');
+  assert.equal(b.stats.sent.length, 0); b.feed(30); await b.tick(); await b.tick();
+  assert.equal(b.stats.sent.length, 1, '5 min: envia sozinho'); assert.ok(b.toasts.some(t => /parou em 5:00/.test(t)));
+  assert.equal(b.stats.stops, 1);
+});
+
+test('ponteiro: arrastar 60 px para cima trava; 100 px para a esquerda + soltar cancela; a camada do gesto é removida', async () => {
+  const mkEv = (x, y) => ({ button: 0, clientX: x, clientY: y, pointerId: 1, preventDefault() {}, stopPropagation() {} });
+  const a = rig(); const btn = a.V.button('t1');
+  assert.ok(btn, 'botão existe');
+  // sem DOM de verdade, aciona pelo caminho público: press com o evento (o botão só repassa o evento)
+  a.V.press('t1', 'pointer', mkEv(500, 400)); await a.tick(); await a.tick(); a.feed(1);
+  assert.equal(a.V._state().gesture, 'holding');
+  const layer = a.V._test.hud(); assert.ok(layer && layer.captured, 'camada criada e com o ponteiro capturado (setPointerCapture)');
+  a.V._test.move(500, 341); assert.equal(a.V._state().gesture, 'holding');
+  a.V._test.move(500, 340); assert.equal(a.V._state().gesture, 'locked');
+  a.setNow(3000); a.V.release(); assert.equal(a.V._state().phase, 'recording', 'soltar travado não envia');
+  a.V.cancel(); await a.tick();
+  const c = rig(); c.V.press('t1', 'pointer', mkEv(500, 400)); await c.tick(); await c.tick(); c.feed(1);
+  c.V._test.move(400, 400); c.setNow(2000); c.V.release(); await c.tick(); await c.tick();
+  assert.equal(c.stats.sent.length, 0, 'cancelado: nada transcrito'); assert.equal(c.V._state().phase, 'idle'); assert.equal(c.stats.stops, 1);
 });

@@ -1,6 +1,6 @@
 // Processo principal da Bancada. Fonte: BLUEPRINT D2 (segurança), D3 (terminais), D12 (bandeja/login), D13 (captura).
 'use strict';
-const { app, BrowserWindow, ipcMain, globalShortcut, Tray, Menu, nativeImage, dialog, shell, session, screen, Notification, powerSaveBlocker, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, globalShortcut, Tray, Menu, nativeImage, dialog, shell, session, screen, Notification, powerSaveBlocker, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -38,6 +38,9 @@ const statusMeter = require('./status');
 const { Voice, binPath: whisperBin, buildPrompt } = require('./voice');
 const { voiceCheckup, shotCheckup } = require('./checkup');
 const { ScreenShot } = require('./screen-shot');
+// v0.9 recorte: recorte próprio (overlay por monitor) + regras puras (alvo, desfazer)
+const { SnipOverlay } = require('./snip-overlay');
+const snipCore = require('./snip-core');
 const { Updater, bundleOf } = require('./updater');
 const { Worktrees } = require('./worktrees');   // v0.9 tarefa isolada
 
@@ -94,6 +97,7 @@ let feedback = null;  // v0.8: cartões de retorno
 let limits = null;    // v0.8: medidor de limite (barra de status do Claude)
 let voice = null;     // v0.8: voz → texto (whisper.cpp local, um processo por frase)
 let shots = null;     // v0.8: recorte de tela → anexos/ → terminal
+const snipUndo = new snipCore.UndoLog();   // v0.9 recorte: "Desfazer" do toast (5 s)
 let stopAnexosCleanup = null;
 let updater = null;   // v0.8: atualização automática (Windows: electron-updater; Mac: nossa, com DR conferido)
 let worktrees = null; // v0.9 tarefa isolada: cópias de trabalho (git worktree) por tarefa
@@ -477,14 +481,31 @@ function registerIpc() {
     return pasteFile(v.id(id), attachments.save(ANEXOS_DIR, img.toPNG()));
   });
   handle('attach:image', (id, o) => pasteFile(v.id(id), attachments.fromBase64(ANEXOS_DIR, o && o.b64)));
-  // v0.8 recorte de tela (E7): só no computador. O caminho do PNG é gerado aqui; a página só recebe um token + miniatura.
+  // v0.9 recorte: só no computador. O terminal-alvo é o que a página mandou NO CLIQUE; o recorte cai nele sem prévia e sem
+  // Enter, mesmo que o foco tenha mudado durante o arrasto. O caminho do PNG nunca vai para a página: ela recebe só o
+  // código do "Desfazer" (uso único, 5 s). Se o terminal fechou no meio, o arquivo fica salvo em anexos/ e a página é avisada.
   handle('shot:screen', async (id) => {
-    const r = await shots.capture(v.id(id));
-    if (r && !plat.IS_WIN) { try { r.perm = systemPreferences.getMediaAccessStatus('screen'); } catch {} }
-    return r;
+    const target = v.id(id);
+    const r = await shots.capture(target);
+    if (!r) return null;
+    const out = { termId: target, width: r.width, height: r.height, kb: r.kb, via: r.via, ms: r.ms, pasted: false, undo: null };
+    const dest = snipCore.pickTarget(target, (t) => ptys.terms.has(t));
+    if (dest) {
+      const text = plat.quotePath(r.file) + ' ';
+      out.pasted = !!ptys.paste(dest, text);
+      if (out.pasted) out.undo = snipUndo.record(dest, text, r.file);
+    }
+    if (!plat.IS_WIN) { try { out.perm = systemPreferences.getMediaAccessStatus('screen'); } catch {} }
+    return out;
   });
-  handle('shot:send', (token) => { const p = shots.take(v.text(token, 64)); return pasteFile(p.termId, p.file); });
-  handle('shot:cancel', (token) => shots.discard(v.text(token, 64)));
+  // Desfazer: apaga o caminho digitado (backspaces do tamanho exato) só se nada mais foi digitado no terminal depois
+  handle('shot:undo', (code) => {
+    const r = snipUndo.take(v.text(code, 64));
+    if (!r.ok) return { done: false, reason: r.reason };
+    ptys.write(r.termId, r.data);
+    try { fs.unlinkSync(r.file); } catch {}
+    return { done: true };
+  });
   handle('shot:abort', () => shots.abort());
   // Checagem: só LÊ a permissão de Gravação de Tela (nunca pede; quem pergunta é o sistema no 1º recorte)
   handle('shot:status', () => { let perm = null; if (!plat.IS_WIN) { try { perm = systemPreferences.getMediaAccessStatus('screen'); } catch {} } return { perm, checkup: shotCheckup(perm, { win: plat.IS_WIN }) }; });
@@ -602,6 +623,7 @@ function registerIpc() {
     onboarded: store.kvGet('onboarded', false),
     claude_skip_default: store.kvGet('claude_skip_default', false),
     mac_perm_notice_ok: store.kvGet('mac_perm_notice_ok', false),
+    shot_native: store.kvGet('shot_native', false),   // v0.9 recorte
     promptpad_available: fs.existsSync(PROMPTPAD_FILE),
   }));
   handle('settings:set', (patch) => {
@@ -636,6 +658,18 @@ function registerIpc() {
     if (!process.env.BANCADA_SMOKE) clipboard.writeText(text);   // o smoke não mexe na área de transferência de verdade
     log.info('main', 'diagnóstico copiado'); return { text, copied: true };
   });
+}
+
+// v0.9 recorte: só no smoke — arrasta o retângulo "com o mouse" na 1ª janela do overlay (x,y,w,h em px de tela)
+async function driveSnipForSmoke(spec) {
+  const [x, y, w, h] = String(spec).split(',').map(Number);
+  const win = shots && shots.overlay && shots.overlay.windows()[0]; if (!win) return;
+  const wc = win.webContents; const ev = (type, px, py) => wc.sendInputEvent({ type, x: px, y: py, button: 'left', clickCount: 1 });
+  const shot = async (name) => { try { fs.writeFileSync(path.join(process.env.BANCADA_SMOKE, name), (await wc.capturePage()).toPNG()); } catch {} };
+  await shot('smoke-snip-1-congelada.png');
+  ev('mouseMove', x, y); ev('mouseDown', x, y); ev('mouseMove', x + w / 2, y + h / 2); ev('mouseMove', x + w, y + h);
+  await new Promise(r => setTimeout(r, 300)); await shot('smoke-snip-2-arrastando.png');
+  ev('mouseUp', x + w, y + h);
 }
 
 // ---------- smoke (só com BANCADA_SMOKE=<pasta>): print da janela + webPreferences reais, depois sai ----------
@@ -755,11 +789,19 @@ app.whenReady().then(() => {
   copyPlugin(path.join(__dirname, '..', 'plugin'), path.join(USER_DIR, PLUGIN_DIR_NAME));
   try { attachments.cleanup(ANEXOS_DIR); } catch {}
   stopAnexosCleanup = attachments.scheduleCleanup(ANEXOS_DIR);   // e a cada 6 h com o app aberto (14 dias)
+  const snipSource = process.env.BANCADA_SMOKE_SNIP ? async () => {
+    // smoke do overlay: a "tela" é um print da janela principal (o Electron de dev não tem Gravação de Tela)
+    const image = await mainWin.webContents.capturePage();
+    if (process.env.BANCADA_SMOKE_SNIP_DRAG) setTimeout(() => driveSnipForSmoke(process.env.BANCADA_SMOKE_SNIP_DRAG), 1500);
+    return [{ display: screen.getPrimaryDisplay(), image }];
+  } : null;
+  const overlay = new SnipOverlay({ electron: { BrowserWindow, screen, desktopCapturer, ipcMain }, preload: path.join(__dirname, '..', 'preload', 'snip-bridge.js'),
+    page: path.join(RENDERER, 'snip.html'), source: snipSource });
   shots = new ScreenShot({ win: plat.IS_WIN, exec: execFile, openExternal: (u) => shell.openExternal(u), clipboard,
     save: (buf) => attachments.save(ANEXOS_DIR, buf), reserve: () => attachments.reserve(ANEXOS_DIR), adopt: attachments.adopt,
-    thumb: (file) => { if (!attachments.fitsForDecode(file)) return {}; const img = nativeImage.createFromPath(file); const s = img.getSize(); const t = s.width > 640 ? img.resize({ width: 640 }) : img; return { dataUrl: t.toDataURL(), width: s.width, height: s.height }; },
+    overlay, native: () => plat.IS_WIN && store.kvGet('shot_native', false) === true,
     // smoke: a "captura" é um print da própria janela (nada de seletor do sistema nem área de transferência de verdade)
-    smokeImage: process.env.BANCADA_SMOKE ? async () => (await mainWin.webContents.capturePage()).toPNG() : null });
+    smokeImage: process.env.BANCADA_SMOKE && !process.env.BANCADA_SMOKE_SNIP ? async () => (await mainWin.webContents.capturePage()).toPNG() : null });
   // voz: binário embutido + modelo em <dados>/voz (baixado sob demanda). Aquecimento em 2º plano (shaders do Metal) se
   // o modelo já existe e o binário é novo; nunca no smoke.
   voice = new Voice({ dir: path.join(USER_DIR, 'voz'), bin: whisperBin({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appRoot: path.join(__dirname, '..', '..') }),
@@ -769,6 +811,8 @@ app.whenReady().then(() => {
   // BANCADA_AI_HOME: só para teste (instalar numa pasta isolada sem tocar no ~ de verdade)
   ai = new AiTools({ home: process.env.BANCADA_AI_HOME || os.homedir(), onLog: (m) => send('ai:log', m) });
   ptys = new PtyManager({ send, envPath: (p) => ai.envPath(p) });
+  // v0.9 recorte: toda escrita no terminal (digitação, voz, fila…) invalida o "Desfazer" do recorte daquele terminal
+  { const w = ptys.write.bind(ptys); ptys.write = (id, data) => { const ok = w(id, data); if (ok) snipUndo.noteInput(id, data); return ok; }; }
   // pulso de cada projeto (terminais comuns, servidor local, git, testes, Codex/Google pela saída). Tipo do terminal pelo
   // comando de abertura salvo; terminal sem tipo com Claude de hooks conta como Claude.
   pulse = new ProjectPulse({ ptys,
@@ -828,7 +872,7 @@ app.on('will-quit', () => {
   if (morning) morning.stop();
   if (feedback) feedback.stop();
   if (voice) voice.shutdown();   // download, transcrição em andamento e o WAV dela
-  if (shots) { shots.abort(); shots.dropAll(); }
+  if (shots) shots.abort();
   if (stopAnexosCleanup) stopAnexosCleanup();
   if (limits) limits.stop();
   if (engines) engines.stop();

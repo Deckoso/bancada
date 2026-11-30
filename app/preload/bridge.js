@@ -66,7 +66,8 @@ contextBridge.exposeInMainWorld('bancada', {
     pathFor: (file) => { try { return webUtils.getPathForFile(file) || null; } catch { return null; } } },
   git: { status: call('git:status'), diff: call('git:diff'), commit: call('git:commit') },
   attach: { clipboard: call('attach:clipboard'), image: call('attach:image') },
-  shot: { screen: call('shot:screen'), send: call('shot:send'), cancel: call('shot:cancel'), abort: call('shot:abort'), status: call('shot:status') },
+  // v0.9 recorte: o recorte cai direto no terminal; só resta o Desfazer (send/cancel da prévia saíram)
+  shot: { screen: call('shot:screen'), undo: call('shot:undo'), abort: call('shot:abort'), status: call('shot:status') },
   voice: { status: call('voice:status'), download: call('voice:download'), cancel: call('voice:cancel'), setModel: call('voice:setModel'),
     transcribe: call('voice:transcribe'), openHelp: call('voice:openHelp'), onProgress: on('voice:progress') },
   preview: { open: call('preview:open') },

@@ -1,16 +1,18 @@
-// Voz → texto no terminal (v0.8, E6). Botão 🎤 no cabeçalho de cada painel de terminal:
-//  · segurar = grava; soltar = transcreve · toque rápido = liga (toque de novo = transcreve) · Esc cancela
-//  · atalho T.voiceKey (mesma regra: segurar ou tocar)
+// Voz → texto no terminal (v0.8, E6; v0.9, E2: áudio com trava). Botão 🎤 no cabeçalho de cada painel de terminal:
+//  · segurar = grava; soltar = transcreve · toque rápido = liga e TRAVA (toque de novo = transcreve) · Esc cancela
+//  · v0.9: segurando, arrastar ≥ 60 px para CIMA trava (cadeado fecha; pode soltar) e ≥ 100 px para a ESQUERDA cancela
+//    (lixeira). Travado: barra com cronômetro, onda do nível, Enviar e Descartar. O gesto é a máquina pura de voice-gesture.js.
+//  · atalho T.voiceKey: segurar grava; ↑ trava; Esc cancela. Teto 60 s segurando, 5 min travado (aviso aos 4:30).
 // Gravação aqui na tela: getUserMedia (só áudio) → AudioContext a 16 kHz (ou reamostrado) → PCM 16 bits mono → WAV em
-// memória (sem formato comprimido, sem ffmpeg) → processo principal (whisper local). Teto 60 s. O texto cai no terminal
+// memória (sem formato comprimido, sem ffmpeg) → processo principal (whisper local). O texto cai no terminal
 // SEM Enter. Microfone e contexto de áudio são soltos no fim de toda gravação (nada fica ligado).
 'use strict';
 (function () {
   const { h, toast, modal, T } = window.UI;
   const B = window.bancada;
   const RATE = 16000;
-  const MAX_S = 60;
-  const HOLD_MS = 350;          // menos que isso entre apertar e soltar = toque (alterna)
+  const VG = window.VoiceGesture;   // v0.9 voz: máquina de estados do gesto (voice-gesture.js, carregado antes)
+  const G = VG.create();
   const MIN_S = 0.3;
 
   // fonte do áudio (o smoke troca por um som sintético; nunca pede o microfone de verdade)
@@ -19,7 +21,7 @@
   let opts = { currentTerm: () => null, termName: (id) => id };
 
   // phase: idle · starting (pedindo o microfone) · recording · sending
-  const S = { phase: 'idle', term: null, mode: 'hold', downAt: 0, by: null, startAt: 0, chunks: [], n: 0, inRate: RATE, level: 0,
+  const S = { phase: 'idle', term: null, downAt: 0, by: null, startAt: 0, chunks: [], n: 0, inRate: RATE, level: 0, warned: false,
     ctx: null, stream: null, src: null, node: null, tick: 0 };
 
   // ---------- áudio (puro: testado) ----------
@@ -47,27 +49,44 @@
   }
 
   // ---------- indicador (um só, fixo na tela: o cabeçalho do painel é redesenhado o tempo todo) ----------
-  let pill = null, pillTxt = null, pillBar = null;
+  // gravando segurando: bolinha + texto + medidor · travado (v0.9): bolinha + cronômetro + onda + Descartar + Enviar
+  const WAVE_N = 24;
+  let pill = null, pillTxt = null, pillBar = null, pillWave = null, waveLv = [];
   function ensurePill() {
     if (pill) return;
     pillBar = h('span', { class: 'vp-bar' }, h('i'));
     pillTxt = h('span', { class: 'vp-txt' });
-    pill = h('div', { id: 'voice-pill', class: 'hidden', role: 'status' }, h('span', { class: 'vp-dot' }), pillTxt, pillBar);
+    pillWave = h('span', { class: 'vp-wave', 'aria-hidden': 'true' }, Array.from({ length: WAVE_N }, () => h('i')));
+    const actions = h('span', { class: 'vp-actions' },
+      h('button', { class: 'vp-btn vp-discard', 'aria-label': 'Descartar a gravação', title: 'Descartar (Esc)', onclick: () => finish(false) }, 'Descartar'),
+      h('button', { class: 'vp-btn vp-send', 'aria-label': 'Enviar a gravação', title: 'Transcrever e colar no terminal', onclick: () => finish(true) }, 'Enviar'));
+    pill = h('div', { id: 'voice-pill', class: 'hidden', role: 'status' }, h('span', { class: 'vp-dot' }), pillTxt, pillBar, pillWave, actions);
     document.body.appendChild(pill);
   }
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   function paintPill() {
     ensurePill();
-    pill.className = S.phase === 'idle' ? 'hidden' : S.phase;
-    if (S.phase === 'idle') return;
+    if (S.phase === 'idle') { pill.className = 'hidden'; return; }
+    const sec = S.n / S.inRate;
+    const lim = VG.limits(G.state, sec);
+    // aviso único aos 4:30 (mesmo com a janela escondida: é o que evita perder a fala sem saber)
+    if (lim.warn && !S.warned) { S.warned = true; toast(`Faltam ${mmss(VG.LOCK_MAX_S - sec)} para o limite: a gravação é enviada sozinha aos ${mmss(VG.LOCK_MAX_S)}.`, 5000); }
+    if (document.hidden) return;                       // janela escondida: nada de pintar nem animar
+    pill.className = `${S.phase} g-${G.state}${lim.warn ? ' warn' : ''}`;
     const name = opts.termName(S.term) || 'terminal';
     if (S.phase === 'starting') pillTxt.textContent = 'Abrindo o microfone…';
     else if (S.phase === 'sending') pillTxt.textContent = `Transcrevendo para ${name}…`;
-    else {
-      const sec = S.n / S.inRate;
-      pillTxt.textContent = `Gravando ${mmss(sec)} · ${S.mode === 'hold' ? 'solte para enviar' : 'toque no 🎤 para enviar'} · Esc cancela`;
-    }
-    pillBar.firstChild.style.width = `${Math.round(Math.min(1, S.level * 4) * 100)}%`;
+    else if (G.state === 'locked') pillTxt.textContent = `${mmss(sec)}${lim.warn ? ` · para em ${mmss(VG.LOCK_MAX_S - sec)}` : ''} · ${name}`;
+    else pillTxt.textContent = `Gravando ${mmss(sec)} · solte para enviar · ↑ trava · ← cancela`;
+    const lv = Math.min(1, S.level * 4);
+    pillBar.firstChild.style.width = `${Math.round(lv * 100)}%`;
+    if (G.state === 'locked' && S.phase === 'recording') paintWave(lv);
+  }
+  // onda: os últimos WAVE_N níveis já medidos (o mesmo S.level do medidor), uma barra por amostra
+  function paintWave(lv) {
+    waveLv.push(lv); if (waveLv.length > WAVE_N) waveLv.shift();
+    const bars = pillWave.children; const off = WAVE_N - waveLv.length;
+    for (let i = 0; i < WAVE_N; i++) bars[i].style.transform = `scaleY(${i < off ? 0.12 : Math.max(0.12, waveLv[i - off]).toFixed(2)})`;
   }
   function paintButtons() {
     for (const b of document.querySelectorAll('.pane-mic[data-id]')) {
@@ -77,11 +96,80 @@
   }
   function paint() { paintPill(); paintButtons(); }
 
+  // ---------- gesto na tela (v0.9): camada que segura o ponteiro + seta-guia, cadeado e lixeira ----------
+  // O cabeçalho do painel é redesenhado o tempo todo, então o ponteiro é capturado numa camada própria (fixa, transparente)
+  // criada no pointerdown e removida no fim do gesto. Animação 100% CSS/SVG (styles.css, "v0.9 voz").
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  function svg(tag, attrs, ...kids) {
+    const el = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, String(v));
+    for (const k of kids) el.appendChild(k);
+    return el;
+  }
+  const lockIcon = () => svg('svg', { viewBox: '0 0 24 28', width: 22, height: 26, 'aria-hidden': 'true', class: 'vg-ico' },
+    svg('path', { class: 'vg-shackle', d: 'M7.5 12V8.5a4.5 4.5 0 0 1 9 0V12', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2, 'stroke-linecap': 'round' }),
+    svg('rect', { x: 4, y: 12, width: 16, height: 13, rx: 3.5, fill: 'currentColor' }));
+  const trashIcon = () => svg('svg', { viewBox: '0 0 24 28', width: 22, height: 26, 'aria-hidden': 'true', class: 'vg-ico' },
+    svg('g', { class: 'vg-lid' }, svg('rect', { x: 3, y: 5, width: 18, height: 2.6, rx: 1.3, fill: 'currentColor' }), svg('rect', { x: 9, y: 2.5, width: 6, height: 2.6, rx: 1.3, fill: 'currentColor' })),
+    svg('path', { d: 'M5.5 9.5h13l-1 14.5a2 2 0 0 1-2 1.8H8.5a2 2 0 0 1-2-1.8z', fill: 'currentColor' }));
+  const chevron = (d) => svg('svg', { viewBox: '0 0 24 24', width: 22, height: 22, 'aria-hidden': 'true' }, svg('path', { d, fill: 'none', stroke: 'currentColor', 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+  let hud = null, hudTimer = 0;
+  const clampTo = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+  function openHud(e) {
+    closeHud();
+    const ox = e.clientX, oy = e.clientY;
+    const vw = window.innerWidth || 1000;
+    // os ícones ficam à vista mesmo se o botão estiver perto da borda (o gesto continua valendo 60/100 px a partir do clique)
+    const lockY = Math.max(30, oy - VG.LOCK_PX), trashX = Math.max(30, ox - VG.CANCEL_PX);
+    const layer = h('div', { id: 'vg-layer' },
+      h('span', { class: 'vg-rail vg-rail-v', style: { left: ox + 'px', top: lockY + 'px', height: Math.max(0, oy - lockY) + 'px' } }),
+      h('span', { class: 'vg-rail vg-rail-h', style: { top: oy + 'px', left: trashX + 'px', width: Math.max(0, ox - trashX) + 'px' } }),
+      h('span', { class: 'vg-chev vg-chev-up', style: { left: ox + 'px', top: Math.max(8, oy - 34) + 'px' } }, chevron('M6 15l6-6 6 6')),
+      h('span', { class: 'vg-chev vg-chev-left', style: { left: Math.max(8, ox - 36) + 'px', top: oy + 'px' } }, chevron('M15 6l-6 6 6 6')),
+      h('span', { class: 'vg-node vg-lock', style: { left: ox + 'px', top: lockY + 'px' } }, lockIcon()),
+      h('span', { class: 'vg-node vg-trash', style: { left: Math.min(trashX, vw - 30) + 'px', top: oy + 'px' } }, trashIcon()),
+      h('span', { class: 'vg-dot', style: { left: ox + 'px', top: oy + 'px' } }));
+    layer.style.setProperty('--lk', '0'); layer.style.setProperty('--cn', '0');
+    layer.addEventListener('pointermove', onPtrMove);
+    layer.addEventListener('pointerup', onPtrUp);
+    layer.addEventListener('pointercancel', onPtrUp);
+    document.body.appendChild(layer);
+    try { layer.setPointerCapture(e.pointerId); } catch {}
+    hud = layer;
+  }
+  function paintHud() {
+    if (!hud) return;
+    const p = G.progress();
+    hud.style.setProperty('--lk', p.lock.toFixed(3)); hud.style.setProperty('--cn', p.cancel.toFixed(3));
+    hud.classList.toggle('armed', p.armed);
+    hud.classList.toggle('locked', G.state === 'locked');
+    hud.classList.toggle('cancelled', G.state === 'cancelled');
+    const dot = hud.querySelector('.vg-dot');
+    if (dot) dot.style.transform = `translate(${-clampTo(G.dx, 0, VG.CANCEL_PX + 20)}px, ${-clampTo(G.dy, 0, VG.LOCK_PX + 12)}px)`;
+  }
+  // fecha a camada; com atraso, o tempo do cadeado "fechar" / da lixeira "engolir" aparecer (um timer, sempre com fim)
+  function closeHud(delay = 0) {
+    clearTimeout(hudTimer); hudTimer = 0;
+    const layer = hud;
+    if (!layer) return;
+    if (delay > 0) { hudTimer = setTimeout(() => closeHud(0), delay); return; }
+    hud = null;
+    layer.removeEventListener('pointermove', onPtrMove); layer.removeEventListener('pointerup', onPtrUp); layer.removeEventListener('pointercancel', onPtrUp);
+    layer.remove();
+  }
+  function onPtrMove(e) {
+    if (G.by !== 'pointer') return;
+    const r = G.move(e.clientX, e.clientY);
+    paintHud();
+    if (r === 'lock') { paint(); closeHud(650); }
+  }
+  function onPtrUp() { if (S.by === 'pointer') release(); }
+
   // ---------- gravar ----------
   async function start(term, by) {
     if (S.phase !== 'idle' || !term) return;
     if (!B.voice) { toast(T.voiceRemote); return; }
-    S.phase = 'starting'; S.term = term; S.mode = 'hold'; S.by = by; S.downAt = performance.now(); paint();
+    S.phase = 'starting'; S.term = term; S.by = by; S.downAt = performance.now(); S.warned = false; waveLv = []; paint();
     let st = null;
     try { st = await B.voice.status(); } catch (e) { reset(); toast(e.message); return; }
     if (!st.binary) { reset(); toast('O motor de voz não veio nesta instalação. Reinstale a Bancada.', 6000); return; }
@@ -107,31 +195,45 @@
         let sum = 0; for (let i = 0; i < d.length; i += 8) sum += d[i] * d[i];
         S.level = Math.sqrt(sum / (d.length / 8));
         S.chunks.push(new Float32Array(d)); S.n += d.length;
-        if (S.n >= MAX_S * S.inRate) { toast(`Gravação parou em ${MAX_S} s`); finish(true); }
+        // teto por estado: 60 s segurando · 5 min travado (o aviso dos 4:30 sai no relógio da barra)
+        const lim = VG.limits(G.state, S.n / S.inRate);
+        if (lim.expired) { toast(`Gravação parou em ${mmss(lim.max)}`); finish(true); }
       };
       S.src.connect(S.node); S.node.connect(ctx.destination);   // a saída fica muda (não escrevemos nela)
       if (ctx.state === 'suspended') await ctx.resume();
     } catch (e) { teardown(); reset(); toast('Não deu para gravar: ' + e.message); return; }
     S.phase = 'recording'; S.startAt = performance.now();
-    clearInterval(S.tick); S.tick = setInterval(paintPill, 200);     // um único timer, parado no fim
+    clearInterval(S.tick); S.tick = setInterval(paintPill, 120);     // um único timer, parado no fim
     document.addEventListener('keydown', onEsc, true);
     paint();
   }
 
-  // soltar o botão/tecla: segurou → envia; foi um toque → fica gravando até o próximo toque
+  // soltar o botão/tecla (a máquina decide): segurou → envia · toque rápido → trava · armado para a esquerda → cancela
   function release() {
     if (S.phase !== 'starting' && S.phase !== 'recording') return;
-    if (S.mode !== 'hold') return;
-    if (performance.now() - S.downAt < HOLD_MS || S.phase === 'starting') { S.mode = 'toggle'; paint(); return; }
-    finish(true);
+    const r = G.release(performance.now() - S.downAt, S.phase === 'recording');
+    if (r === 'send') finish(true);
+    else if (r === 'cancel') { paintHud(); closeHud(380); finish(false); }
+    else if (r === 'lock') { paintHud(); closeHud(hud ? 650 : 0); paint(); }
   }
-  // apertar: parado → começa; gravando em modo toque → envia
-  function press(term, by) {
-    if (S.phase === 'idle') return start(term, by);
-    if ((S.phase === 'recording' || S.phase === 'starting') && S.mode === 'toggle') { S.mode = 'done'; return finish(true); }
+  // apertar: parado → começa; travado → envia (toque de novo no 🎤)
+  function press(term, by, ev) {
+    if (S.phase === 'idle') {
+      if (!term) return;
+      if (!B.voice) { toast(T.voiceRemote); return; }
+      G.reset(); G.press(ev ? ev.clientX : 0, ev ? ev.clientY : 0, by);
+      if (by === 'pointer' && ev) openHud(ev);
+      return start(term, by);
+    }
+    if ((S.phase === 'recording' || S.phase === 'starting') && G.state === 'locked') return finish(true);
   }
 
-  function onEsc(e) { if (e.key === 'Escape' && (S.phase === 'recording' || S.phase === 'starting')) { e.preventDefault(); e.stopPropagation(); finish(false); } }
+  // Esc cancela (segurando ou travado); ↑ trava quem está segurando (o gesto de teclado)
+  function onEsc(e) {
+    if (S.phase !== 'recording' && S.phase !== 'starting') return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+    else if (e.key === 'ArrowUp' && G.state === 'holding' && G.lock()) { e.preventDefault(); e.stopPropagation(); paintHud(); closeHud(hud ? 650 : 0); paint(); }
+  }
 
   function teardown() {
     clearInterval(S.tick); S.tick = 0;
@@ -142,13 +244,14 @@
     try { if (S.ctx) S.ctx.close(); } catch {}
     S.node = S.src = S.stream = S.ctx = null; S.level = 0;
   }
-  function reset() { S.phase = 'idle'; S.term = null; S.chunks = []; S.n = 0; paint(); }
+  function reset() { S.phase = 'idle'; S.term = null; S.by = null; S.chunks = []; S.n = 0; waveLv = []; G.reset(); if (!hudTimer) closeHud(0); paint(); }
 
   async function finish(send) {
     if (S.phase !== 'recording' && S.phase !== 'starting') return;
     const term = S.term;
     const wasRecording = S.phase === 'recording';
-    const pcm = wasRecording && send ? resample(join(S.chunks, Math.min(S.n, MAX_S * S.inRate)), S.inRate) : null;
+    if (send) G.send(); else G.cancel();
+    const pcm = wasRecording && send ? resample(join(S.chunks, Math.min(S.n, VG.LOCK_MAX_S * S.inRate)), S.inRate) : null;
     S.chunks = []; S.n = 0;
     teardown();
     if (!send || !pcm) { reset(); if (!send) toast('Gravação cancelada'); return; }
@@ -253,9 +356,9 @@
       onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); toast(`${T.voiceRemote}: o navegador do celular só libera o microfone em conexão segura (HTTPS).`, 4000); } }, '🎤') : null;
     const mine = S.term === id && S.phase !== 'idle';
     const b = h('button', { class: `pane-mic ${mine ? 'on' : ''} ${mine && S.phase === 'sending' ? 'sending' : ''}`, dataset: { id },
-      title: `Falar: segure para gravar e solte para enviar · toque para ligar/desligar · Esc cancela (${T.voiceKey}). O texto cai no terminal sem Enter.`,
+      title: `Falar: segure para gravar e solte para enviar · arraste para cima para travar · para a esquerda para cancelar · toque para ligar/desligar · Esc cancela (${T.voiceKey}). O texto cai no terminal sem Enter.`,
       onmousedown: (e) => e.stopPropagation(), 'aria-label': 'Falar' }, '🎤');
-    b.addEventListener('pointerdown', (e) => { if (e.button) return; e.preventDefault(); e.stopPropagation(); press(id, 'pointer'); });
+    b.addEventListener('pointerdown', (e) => { if (e.button) return; e.preventDefault(); e.stopPropagation(); press(id, 'pointer', e); });
     return b;
   }
 
@@ -266,7 +369,7 @@
     if (e.repeat) return;
     const term = S.phase === 'idle' ? opts.currentTerm() : S.term;
     if (!term) { toast('Abra um terminal para falar com ele'); return; }
-    press(term, 'key');
+    press(term, 'key', null);
   }
   // no Mac o soltar da letra com ⌘ apertado nem sempre chega: soltar o ⌘/Ctrl/Shift também conta
   function onKeyUp(e) { if (S.by === 'key' && ['m', 'M', 'Meta', 'Control', 'Shift'].includes(e.key)) release(); }
@@ -274,15 +377,18 @@
   function init(o = {}) {
     opts = { ...opts, ...o };
     if (!B.voice) return;
+    // reserva: se a camada do gesto não recebeu o soltar, a janela recebe (a máquina ignora o repetido)
     window.addEventListener('pointerup', () => { if (S.by === 'pointer') release(); });
     window.addEventListener('pointercancel', () => { if (S.by === 'pointer') release(); });
+    // janela escondida: as animações do gesto param (a classe pausa os keyframes; o relógio da barra já não pinta)
+    document.addEventListener('visibilitychange', () => document.documentElement.classList.toggle('vg-paused', document.hidden));
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('keyup', onKeyUp, true);
     // janela perdeu o foco no meio de "segurar": vira modo toque (não envia sozinho, não perde a gravação)
-    window.addEventListener('blur', () => { if (S.mode === 'hold' && (S.phase === 'recording' || S.phase === 'starting')) { S.mode = 'toggle'; paint(); } });
+    window.addEventListener('blur', () => { if (G.state === 'holding' && (S.phase === 'recording' || S.phase === 'starting') && G.lock()) { paintHud(); closeHud(0); paint(); } });
   }
 
   window.VoiceUI = { init, button, paint, openDownload, settingsSection, closeSettings, cancel: () => finish(false), press, release,
-    _setSource: (fn) => { source = fn; synthetic = true; }, _state: () => ({ phase: S.phase, term: S.term, mode: S.mode, seconds: S.n / S.inRate }),
-    _test: { resample, encodeWav, join } };
+    _setSource: (fn) => { source = fn; synthetic = true; }, _state: () => ({ phase: S.phase, term: S.term, gesture: G.state, mode: G.state === 'holding' ? 'hold' : G.state === 'locked' ? 'toggle' : 'done', seconds: S.n / S.inRate }),
+    _test: { resample, encodeWav, join, hud: () => hud, move: (x, y) => onPtrMove({ clientX: x, clientY: y }) } };
 })();

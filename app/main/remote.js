@@ -33,7 +33,8 @@ const BLOCKED = new Set(['app:pickFolder', 'app:openInCursor', 'app:importPrompt
   'diag:report',
   // v0.8: voz (microfone, modelo, motor) e recorte de tela são do computador; a foto do celular usa o attach:image
   'voice:status', 'voice:download', 'voice:cancel', 'voice:setModel', 'voice:transcribe', 'voice:openHelp',
-  'shot:screen', 'shot:send', 'shot:cancel', 'shot:abort', 'shot:status',
+  // v0.9 recorte: sem prévia (shot:send/cancel saíram); shot:undo também é só do computador
+  'shot:screen', 'shot:undo', 'shot:abort', 'shot:status',
   // v0.8: atualização é do computador
   'update:status', 'update:check', 'update:setAuto',
   // v0.9 tarefa isolada: criar, ver o resumo, concluir (merge) e descartar (apaga cópia e branch) só no próprio computador
@@ -71,7 +72,7 @@ const isLoginTerm = (m) => /^pty:/.test(m.ch) && m.args && (/^ai-login-/.test(St
 // Arquivos que a página remota pode baixar (lista fechada; nada de caminho vindo do cliente)
 const STATIC = {
   '/': 'index.html', '/index.html': 'index.html', '/styles.css': 'styles.css', '/dom.js': 'dom.js', '/dnd.js': 'dnd.js',
-  '/terminals.js': 'terminals.js', '/layout.js': 'layout.js', '/files-panel.js': 'files-panel.js', '/asks-ui.js': 'asks-ui.js', '/office-model.js': 'office-model.js', '/voice-ui.js': 'voice-ui.js', '/camera-ui.js': 'camera-ui.js', '/activity-ui.js': 'activity-ui.js', '/app.js': 'app.js', '/remote-bridge.js': 'remote-bridge.js', '/mobile.css': 'mobile.css',
+  '/terminals.js': 'terminals.js', '/layout.js': 'layout.js', '/files-panel.js': 'files-panel.js', '/asks-ui.js': 'asks-ui.js', '/office-model.js': 'office-model.js', '/voice-gesture.js': 'voice-gesture.js', /* v0.9 voz */ '/voice-ui.js': 'voice-ui.js', '/camera-ui.js': 'camera-ui.js', '/activity-ui.js': 'activity-ui.js', '/app.js': 'app.js', '/remote-bridge.js': 'remote-bridge.js', '/mobile.css': 'mobile.css',
   '/vendor/xterm.js': 'vendor/xterm.js', '/vendor/xterm.css': 'vendor/xterm.css', '/vendor/addon-fit.js': 'vendor/addon-fit.js',
   '/vendor/addon-web-links.js': 'vendor/addon-web-links.js', '/vendor/addon-unicode11.js': 'vendor/addon-unicode11.js', '/vendor/aurora-tokens.css': 'vendor/aurora-tokens.css',
   '/office3d.js': 'office3d.js', '/md-view.js': 'md-view.js', '/vendor/three/three.module.js': 'vendor/three/three.module.js', '/vendor/three/three.core.js': 'vendor/three/three.core.js', '/vendor/three/OrbitControls.js': 'vendor/three/OrbitControls.js',

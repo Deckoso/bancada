@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Recorte</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+  #frozen { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+  /* película escura sobre tudo; o retângulo "fura" a película com uma sombra enorme ao redor dele */
+  #veil { position: fixed; inset: 0; background: rgba(0, 0, 0, .42); pointer-events: none; }
+  #box { position: fixed; display: none; box-sizing: border-box; border: 1px solid rgba(255, 255, 255, .95); outline: 1px solid rgba(0, 0, 0, .35);
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .42); pointer-events: none; }
+  #measure { position: fixed; display: none; padding: 3px 8px; border-radius: 6px; background: rgba(20, 20, 26, .92); color: #fff;
+    font: 600 12px/1.2 -apple-system, "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; }
+  #hint { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; background: rgba(20, 20, 26, .88);
+    color: #fff; font: 500 13px/1.2 -apple-system, "Segoe UI", system-ui, sans-serif; pointer-events: none; transition: opacity .15s; }
+  #hint.off { opacity: 0; }
+  @media (prefers-reduced-motion: reduce) { #hint { transition: none; } }
+</style>
+</head>
+<body>
+<img id="frozen" alt="">
+<div id="veil"></div>
+<div id="box"></div>
+<div id="measure"></div>
+<div id="hint">Arraste para recortar · Esc cancela</div>
+<script src="snip.js"></script>
+</body>
+</html>
