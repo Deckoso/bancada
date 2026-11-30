@@ -87,6 +87,8 @@
     app: { importPromptPad: call('app:importPromptPad'), pickFolder: call('app:pickFolder'), openInCursor: call('app:openInCursor') },
     capture: { submit: call('capture:submit'), hide: call('capture:hide'), onOpen: on('capture:open') },
     remote: null,
+    // v0.9 permissão
+    perm: { list: call('perm:list'), answer: call('perm:answer'), onChanged: on('perm:changed') },
     // v0.9 codex
     codex: { state: call('codex:state'), onChanged: on('codex:changed') },
     // v0.9 sinais: no celular só se lê a opção

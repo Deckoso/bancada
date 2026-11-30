@@ -20,6 +20,7 @@ const { Servers } = require('./servers');
 const { AskBroker } = require('./asks');
 const openingContext = require('./opening-context');   // v0.9 sinais
 const { CodexBridge } = require('./codex-bridge');       // v0.9 codex
+const { PermBroker } = require('./perm');               // v0.9 permissão
 const { AiTools, IDS: AI_IDS, firstProjectDir } = require('./ai-tools');
 const files = require('./files');
 const links = require('./links');
@@ -93,6 +94,7 @@ let pulse = null;
 let servers = null;   // v0.6: sala de servidores do Escritório
 let feedback = null;  // v0.8: cartões de retorno
 let limits = null;    // v0.8: medidor de limite (barra de status do Claude)
+let perm = null;      // v0.9 permissão: cartões de pedido de permissão do Claude
 let codex = null;     // v0.9 codex: app-server do Codex (limite do plano), só com terminal Codex aberto
 let voice = null;     // v0.8: voz → texto (whisper.cpp local, um processo por frase)
 let shots = null;     // v0.8: recorte de tela → anexos/ → terminal
@@ -427,6 +429,9 @@ function registerIpc() {
   // entrevista guiada: a próxima abertura deste terminal manda esta 1ª mensagem ao Claude
   handle('terminals:initialPrompt', (id, text) => { const t = v.text(text, 4000); if (!/^\/[A-Za-z0-9:_-]+( |$)/.test(t)) throw Object.assign(new Error('só comando /…'), { code: 'INVALID' }); if (initialPrompts.size >= 50) initialPrompts.clear(); initialPrompts.set(v.id(id), t); return true; });
   // cartões de pergunta (v0.4): Mac e celular respondem; a resposta volta ao Claude que perguntou
+  // v0.9 permissão: pedidos de permissão do Claude (a tela do Mac responde allow | deny | always; o celular, só allow | deny — remote.js)
+  handle('perm:list', () => perm.list());
+  handle('perm:answer', (id, decision) => perm.answer(v.text(id, 200), v.text(decision, 20)));
   handle('asks:list', () => asks.list());
   handle('asks:answer', (id, payload) => {
     if (JSON.stringify(payload || {}).length > 32 * 1024) throw Object.assign(new Error('resposta grande demais'), { code: 'INVALID' });
@@ -749,9 +754,12 @@ app.whenReady().then(() => {
   // v0.8: medidor de limite — a barra de status do Claude (encadeada com a do usuário) grava os números em hooks/limits
   const statusLine = statusMeter.install({ dir: path.join(USER_DIR, 'hooks') });
   if (!statusLine) log.warn('main', 'medidor de limite desligado: caminho da pasta de dados não serve para a barra de status');
-  hooks = new ClaudeHooks({ dir: path.join(USER_DIR, 'hooks'), onState: onClaudeState, onEvent: (id, ev) => { if (activity) activity.poke(id, ev); },
+  hooks = new ClaudeHooks({ dir: path.join(USER_DIR, 'hooks'), onState: onClaudeState, onEvent: (id, ev) => { if (activity) activity.poke(id, ev); if (perm) perm.onEvent(id, ev); },
+    onReset: (id) => { if (perm) perm.dropTerm(id); }, permWaitSec: store.kvGet('perm_wait_sec', 600),   // v0.9 permissão
     busy: (id) => !!(activity && activity.busy(id)), extra: () => (statusLine ? { statusLine } : {}) });
   hooks.setup(); hooks.start();
+  // v0.9 permissão: o hook grava o pedido em hooks/perm/<terminal>; aqui vira cartão (Mac e celular)
+  perm = new PermBroker({ dir: path.join(USER_DIR, 'hooks'), store, onChange: (l) => send('perm:changed', l) }).setup().start();
   activity = new Activity({ statsFile: path.join(USER_DIR, 'hooks', 'duracoes.json'), onChange: (x) => send('activity:changed', x), hookInfo: (id) => hooks.get(id) }).start();
   limits = new statusMeter.Limits({ dir: path.join(USER_DIR, 'hooks'), onChange: (x) => send('limits:changed', x) }).start();
   servers = new Servers({ file: path.join(USER_DIR, 'servidores.json'), onChange: (x) => send('servers:changed', x) }).start();
@@ -838,6 +846,7 @@ app.on('will-quit', () => {
   if (stopAnexosCleanup) stopAnexosCleanup();
   if (limits) limits.stop();
   if (codex) codex.stop();   // v0.9 codex
+  if (perm) perm.stop();     // v0.9 permissão
   if (engines) engines.stop();
   if (hooks) hooks.stop();
   if (activity) activity.stop();

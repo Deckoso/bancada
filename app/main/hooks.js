@@ -8,6 +8,7 @@ const path = require('path');
 const plat = require('./platform');
 const { pendingLaunches } = require('./activity');
 const openingContext = require('./opening-context');   // v0.9 sinais: SessionStart
+const { permScript, DEFAULT_WAIT_SEC } = require('./perm');   // v0.9 permissão
 
 const MAX_LOG = 256 * 1024;
 const STALE_MS = 10 * 60 * 1000;      // trabalhando sem evento por 10 min → "?" (ex.: Esc no meio, que não dispara Stop)
@@ -220,8 +221,10 @@ function nextState(cur, ev, waitingSince = 0) {
 }
 
 class ClaudeHooks {
-  constructor({ dir, onState, onEvent, win = plat.IS_WIN, now = Date.now, busy = null, exe = process.execPath, env = process.env, extra = null }) {
+  constructor({ dir, onState, onEvent, onReset = null, permWaitSec = DEFAULT_WAIT_SEC, win = plat.IS_WIN, now = Date.now, busy = null, exe = process.execPath, env = process.env, extra = null }) {
     this.dir = dir; this.win = win; this.eventsDir = path.join(dir, 'events');
+    this.onReset = onReset || (() => {});                          // v0.9 permissão: terminal fechado → cartões dele somem
+    this.permWaitSec = Math.max(1, Math.min(3600, Math.round(Number(permWaitSec) || DEFAULT_WAIT_SEC)));   // quanto o hook de permissão espera o cartão
     this.exe = exe; this.env = env;            // Windows: executável da Bancada (modo Node) e variáveis para o hook.cmd
     this.extra = extra;                         // () → campos a mais no settings.json (ex.: statusLine do medidor de limite)
     this.now = now;                         // relógio (injetado nos testes)
@@ -257,6 +260,9 @@ class ClaudeHooks {
       }
       // v0.9 sinais: o mesmo hook.js imprime o contexto de abertura no SessionStart
       hooks.SessionStart = [{ hooks: [{ type: 'command', command: plat.sys32('cmd.exe'), args: ['/d', '/c', cmd, 'SessionStart'], timeout: 10 }] }];
+      // v0.9 permissão: 2º hook do PermissionRequest espera a decisão do cartão (o 1º só registra o estado "esperando você")
+      fs.writeFileSync(path.join(this.dir, 'perm.json'), JSON.stringify({ waitSec: this.permWaitSec }), { mode: 0o600 });
+      hooks.PermissionRequest[0].hooks.push({ type: 'command', command: plat.sys32('cmd.exe'), args: ['/d', '/c', cmd, 'PermWait'], timeout: this.permWaitSec + 10 });
     } else if (this.win) {
       // Windows (reserva): PowerShell chamado direto (forma "exec", sem shell — funciona com ou sem o Git Bash). Em segundo plano
       // (async) para o Claude não esperar o PowerShell abrir a cada ferramenta; só o Stop espera, para o "terminou"
@@ -281,6 +287,10 @@ class ClaudeHooks {
       const ctx = path.join(this.dir, 'context.sh');
       fs.writeFileSync(ctx, openingContext.contextScript(ctxDir), { mode: 0o700 }); fs.chmodSync(ctx, 0o700);
       hooks.SessionStart = [{ hooks: [{ type: 'command', command: `/bin/sh ${q(ctx)}`, timeout: 5 }] }];
+      // v0.9 permissão: 2º hook do PermissionRequest espera a decisão do cartão (o 1º só registra o estado "esperando você")
+      const perm = path.join(this.dir, 'perm.sh');
+      fs.writeFileSync(perm, permScript(path.join(this.dir, 'perm'), this.permWaitSec), { mode: 0o700 }); fs.chmodSync(perm, 0o700);
+      hooks.PermissionRequest[0].hooks.push({ type: 'command', command: `/bin/sh ${q(perm)}`, timeout: this.permWaitSec + 10 });
     }
     // v0.4: as ferramentas de cartão só perguntam ao usuário (não leem nem gravam nada): liberadas sem pedir permissão
     const permissions = { allow: ['mcp__bancada__lista', 'mcp__bancada__perguntar', 'mcp__bancada__pendencias'] };
@@ -424,6 +434,7 @@ class ClaudeHooks {
   reset(id) {
     if (this.states.has(id)) { this.states.delete(id); this.onState({ id, state: 'off', prev: null, since: Date.now(), workedMs: 0 }); }
     this.offsets.delete(id);
+    try { this.onReset(id); } catch {}
     try { fs.unlinkSync(path.join(this.eventsDir, `${id}.log`)); } catch {}
   }
   get(id) { return this.states.get(id) || null; }

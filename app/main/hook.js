@@ -42,15 +42,53 @@ function contextJson(dir, id) {
   } catch { return null; }
 }
 
+// v0.9 permissão (B1): "PermWait" = o hook PermissionRequest do Windows leve (o mesmo papel do perm.sh do Mac). Grava o pedido em
+// perm/<terminal>/<id>.req.json (pasta ao lado), espera <id>.res.json a cada 100 ms e imprime a decisão. Sem resposta no
+// tempo limite (perm.json ao lado, padrão 600), sai calado: o diálogo do terminal segue valendo. O formato espelha o de perm.js.
+const MAX_REQ = 256 * 1024;
+// tempo limite: <pasta>/perm.json {"waitSec":N} (escrito pela Bancada ao gerar os hooks); 1 s a 1 h, padrão 600
+function permWaitSec(dir) {
+  try { const n = Number(JSON.parse(fs.readFileSync(path.join(dir, 'perm.json'), 'utf8')).waitSec); if (n >= 1 && n <= 3600) return Math.round(n); } catch {}
+  return 600;
+}
+function permWait(dir, id, payload, waitSec = 600, hooks = {}) {
+  if (!valid(id, 'PermWait') || payload.length > MAX_REQ) return Promise.resolve(null);
+  const d = path.join(dir, 'perm', id);
+  const reqId = `p${Date.now()}-${process.pid}`;
+  const req = path.join(d, `${reqId}.req.json`), res = path.join(d, `${reqId}.res.json`), tmp = path.join(d, `.${reqId}.tmp`);
+  const clean = () => { for (const f of [tmp, req, res]) { try { fs.unlinkSync(f); } catch {} } };
+  try { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); fs.writeFileSync(tmp, payload, { mode: 0o600 }); fs.renameSync(tmp, req); } catch { clean(); return Promise.resolve(null); }
+  if (hooks.onClean) hooks.onClean(clean);
+  return new Promise((resolve) => {
+    const t0 = Date.now(); const every = hooks.every || 100;
+    const iv = setInterval(() => {
+      let out = null;
+      try { if (fs.existsSync(res)) out = fs.readFileSync(res, 'utf8'); } catch {}
+      if (out != null) { clearInterval(iv); clean(); return resolve(out); }
+      if (!fs.existsSync(req) || Date.now() - t0 > waitSec * 1000) { clearInterval(iv); clean(); resolve(null); }
+    }, every);
+  });
+}
+
 function main() {
   const ev = process.argv[2];
   const id = process.env.BANCADA_TERM_ID;
   const chunks = []; let size = 0;
   // segurança: se a entrada nunca fechar, sai mesmo assim (não deixa processo pendurado)
-  const guard = setTimeout(() => process.exit(0), 8000); guard.unref();
+  // (o PermWait espera a decisão do usuário: o guarda dele é o tempo limite próprio)
+  const guard = ev === 'PermWait' ? null : setTimeout(() => process.exit(0), 8000); if (guard) guard.unref();
   process.stdin.on('data', (c) => { if (size < MAX_IN) { chunks.push(c); size += c.length; } });
   process.stdin.on('error', () => process.exit(0));
   process.stdin.on('end', () => {
+    if (ev === 'PermWait') {
+      let cleanup = () => {};
+      const stop = () => { cleanup(); process.exit(0); };
+      process.on('SIGTERM', stop); process.on('SIGINT', stop); process.on('SIGHUP', stop);
+      const wait = permWaitSec(__dirname);
+      permWait(__dirname, id, Buffer.concat(chunks).toString('utf8'), wait, { onClean: (f) => { cleanup = f; } })
+        .then((out) => { if (out) process.stdout.write(out + '\n', () => process.exit(0)); else process.exit(0); });
+      return;
+    }
     if (ev === 'SessionStart') {
       const out = contextJson(__dirname, id);
       if (out) { process.stdout.write(out + '\n', () => process.exit(0)); return; }
@@ -62,4 +100,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { clip, line, valid, contextJson };
+module.exports = { clip, line, valid, contextJson, permWait, permWaitSec };

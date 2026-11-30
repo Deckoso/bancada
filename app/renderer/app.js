@@ -60,6 +60,7 @@
     bindChrome();
     bindLive();
     window.AskUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });
+    if (window.PermUI) window.PermUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v0.9 permissão
     // v0.8: 🎤 no cabeçalho do painel (o texto cai no terminal sem Enter)
     if (window.CameraUI) window.CameraUI.init({ currentTerm: () => S.focusTerm, termName: (id) => { const m = meta(id); return m ? `${shortName(m.p.name)} · ${m.t.name}` : null; } });
     if (window.UpdateUI) window.UpdateUI.init();
@@ -427,6 +428,7 @@
     window.Terminals.focus(S.focusTerm);
     paintPaneHeads();
     window.AskUI.paint();
+    if (window.PermUI) window.PermUI.paint();   // v0.9 permissão
   }
 
   function bindDivider(div, box, a, b, d, pathStr) {
