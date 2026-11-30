@@ -17,6 +17,22 @@ Formato:
 
 ---
 
+## 2026-11-30 (pentest) — Deckoso (Victor · Claude)
+- **Mudou:** correções de segurança no `v0.9`, um commit por achado (`1d2a584`, `f038e06`, `c2287e2`, `d64b4e2`, `e22ce48`,
+  `ce9e631`, `7e1fd54`).
+  - `git-safe.js`: a trava do git automático agora pergunta ao próprio git (onde está o repositório e quais chaves locais
+    valem), confere os submódulos e pausa também em `protocol.*` e `gpg.*.defaultKeyCommand`. Todo git da Bancada vai com
+    `-c protocol.ext.allow=never` e `-c safe.bareRepository=explicit`.
+  - `github.js`: o git não roda mais com a pasta do projeto como pasta atual (Windows procura `git.exe` ali primeiro).
+  - `perm.js`: "Sempre nesta sessão" recusa regra de ferramenta inteira e pasta larga; linhas em branco seguidas no
+    cartão viram `[… N linhas em branco …]`.
+- **Testado:** 504 testes (7 novos; cada um falha no código antigo); repositórios de teste com programa que só cria um
+  marcador, antes e depois, inclusive pelo app (oculto) por IPC.
+- **Pendente:** provar no Windows real que um `git.exe` na raiz do projeto não roda; decidir as pendências escritas pelo
+  modelo que entram no contexto de abertura.
+- **Para a outra pessoa:** repositório que define programa na config (inclusive em submódulo) agora fica com o git
+  pausado na Bancada; pasta que é um repositório bare deixa de aparecer como repositório.
+
 ## 2026-11-30 — Deckoso (Victor · Claude)
 - **Mudou:** versão **0.9.0** no branch `v0.9` (PR para o `main`). Novidades em `CHANGELOG.md`; guia em `docs/BANCADA-USO.md`.
   - Conversa Simples + agente central (`chat*.js`, `project-scaffold.js`, `templates/*.tpl`, ferramentas novas no
