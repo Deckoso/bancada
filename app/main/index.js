@@ -4,7 +4,7 @@ const { app, BrowserWindow, ipcMain, desktopCapturer, globalShortcut, Tray, Menu
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { open, uid } = require('./db');
+const { open, uid, CHAT_PROJECT } = require('./db');   // v0.9 conversa: CHAT_PROJECT
 const { PtyManager } = require('./pty-manager');
 const { importPromptPad } = require('./import-promptpad');
 const { discoverProjects } = require('./discover');
@@ -50,9 +50,15 @@ const { SnipOverlay } = require('./snip-overlay');
 const snipCore = require('./snip-core');
 const { Updater, bundleOf } = require('./updater');
 const { Worktrees } = require('./worktrees');   // v0.9 tarefa isolada
+// v0.9 conversa: Conversa Simples + agente central
+const { Chats, defaultRoots } = require('./chat');
+const { ChatMemory } = require('./chat-memory');
+const { ChatBrief } = require('./chat-brief');
+// v0.9 conversa (fim)
 // v0.9 github
 const GitHubMod = require('./github');
 let ghub = null;
+let chats = null;   // v0.9 conversa
 // v0.9 github (fim)
 
 const RENDERER = path.join(__dirname, '..', 'renderer');
@@ -188,6 +194,8 @@ function handle(channel, fn) {
 function sendLocal(channel, payload) { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send(channel, payload); }
 
 function send(channel, payload) {
+  // v0.9 conversa: a lista de projetos do agente central acompanha as mudanças (com debounce)
+  if (channel === 'data:changed' && payload && payload.kind === 'project' && chats) chats.brief.schedule();
   if (channel === 'pty:exit' && hooks) hooks.reset(payload.id);
   if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send(channel, payload);
   // a saída do login das IAs (pode ter código de autorização colado) nunca vai para o celular
@@ -411,10 +419,12 @@ async function diagnostic() {
 // ---------- IPC ----------
 function registerIpc() {
   handle('projects:list', () => store.listProjects());
-  handle('projects:create', (p) => { const r = store.createProject(v.projectCreate(p)); reader.reclassifyAll(); summarizer.refreshProject(r.id).catch(() => {}); return r; });
+  handle('projects:create', (p) => { const r = store.createProject(v.projectCreate(p)); if (chats) chats.brief.schedule();   // v0.9 conversa
+    reader.reclassifyAll(); summarizer.refreshProject(r.id).catch(() => {}); return r; });
   handle('projects:update', (id, patch) => {
     const pp = v.projectPatch(patch);
     const r = store.updateProject(v.id(id), pp);
+    if (chats) chats.brief.schedule();   // v0.9 conversa
     if ('paths' in pp || 'name' in pp || 'aliases' in pp || 'deleted' in pp) { reader.reclassifyAll(); summarizer.refreshProject(r.id).catch(() => {}); }
     return r;
   });
@@ -441,7 +451,7 @@ function registerIpc() {
   handle('attention:summary', () => hub.card);
   handle('attention:dismissSummary', () => hub.dismissSummary());
   handle('attention:signal', (kind) => { gate.signal(kind === 'switch' ? 'switch' : 'type'); return true; });
-  handle('terminals:remove', (id) => { hooks.reset(v.id(id)); ptys.kill(v.id(id)); store.removeTerminal(v.id(id)); return true; });
+  handle('terminals:remove', (id) => { hooks.reset(v.id(id)); ptys.kill(v.id(id)); store.removeTerminal(v.id(id)); if (store.getChat(id)) store.deleteChat(id); /* v0.9 conversa: fechar a aba tira da lista */ return true; });
 
   handle('pty:create', (o) => {
     const opts = v.ptyCreate(o);
@@ -463,13 +473,18 @@ function registerIpc() {
       // v0.9 tarefa isolada: terminal aberto na cópia da tarefa → Claude lá dentro, sem motor, com a PORT dela
       const task = row.cwd ? store.taskByPath(row.cwd) : null;
       if (task && !fs.existsSync(task.path)) throw Object.assign(new Error('a pasta desta tarefa não existe mais: abra o projeto e descarte a tarefa'), { code: 'ORPHAN' });
+      // v0.9 conversa: terminal da Conversa Simples = papel do agente central; contexto de abertura (levar/criar projeto) é usado uma vez
+      const chatRow = chats && row.project_id === CHAT_PROJECT ? store.getChat(row.id) : null;
+      if (chatRow) chats.prepareOpen();
       // v0.9 sinais: contexto de abertura (onde parei + próximo passo + pendências) que o hook SessionStart entrega ao Claude
-      if (row.startup === 'bancada:claude') { try { openingContext.prepareForTerminal(store, project, row.id); } catch (e) { log.warn('main', 'contexto de abertura: ' + errText(e)); } }
+      if (row.startup === 'bancada:claude' && !chatRow) { try { openingContext.prepareForTerminal(store, project, row.id); } catch (e) { log.warn('main', 'contexto de abertura: ' + errText(e)); } }
       seenTerm(row.id);   // v0.9 permissão: abrir o terminal = ver
-      const spec = launchSpec({ store, terminal: row, project, workDir: task ? task.path : null, isolated: !!task, task, promptDir: path.join(USER_DIR, 'foco'), hooksSettings: hooks.settingsFile, extraDirs: [ANEXOS_DIR],
+      const spec = launchSpec({ store, terminal: row, project: chatRow ? store.getProject(CHAT_PROJECT) : project, workDir: task ? task.path : null, isolated: !!task, task, promptDir: path.join(USER_DIR, 'foco'), hooksSettings: hooks.settingsFile,
+        extraDirs: chatRow ? [ANEXOS_DIR, chats.dataDir] : [ANEXOS_DIR], chat: chatRow ? { appendFile: chats.agentFile() } : null, openingContext: chats ? chats.takeContext(row.id) : null,
         bins: { claude: ai.find('claude'), codex: ai.find('codex'), google: ai.find('google') },
         bridge: { mcpConfig: (tid, pid) => asks.configFor(tid, pid), pluginDir: path.join(USER_DIR, PLUGIN_DIR_NAME) }, initialPrompt });
       if (spec.sessionId) { store.setTerminalSession(row.id, spec.sessionId); store.pinSession(spec.sessionId, project.id, row.id); }
+      if (chatRow) chats.noteLaunch(row.id, { cwd: spec.cwd, sessionId: spec.sessionId });   // v0.9 conversa
       const r = ptys.create({ ...opts, projectId: project.id, name: row.name, cwd: spec.cwd, startup: spec.command, exec: spec.exec || null,
         extraEnv: task ? { PORT: String(task.port), BANCADA_TASK: task.name } : null });
       return { ...r, warning: spec.warning || null, engine: spec.engine ? spec.engine.name : null };
@@ -491,6 +506,20 @@ function registerIpc() {
   // v0.9 sinais: opção por projeto "Claude abre sabendo onde parou" (padrão ligado)
   handle('sinais:openingContext', (pid) => openingContext.isEnabled(store, v.id(pid)));
   handle('sinais:setOpeningContext', (pid, on) => openingContext.setEnabled(store, v.id(pid), !!on));
+  // v0.9 conversa: o canal 'asks:answer' vale também para o celular (cartões de git são recusados nele); este é só do computador
+  handle('asks:answerLocal', (id, payload) => {
+    if (JSON.stringify(payload || {}).length > 32 * 1024) throw Object.assign(new Error('resposta grande demais'), { code: 'INVALID' });
+    return asks.answer(v.text(id, 200), payload || {}, { remote: false });
+  });
+  // v0.9 conversa: Conversa Simples (a lista vale no celular; criar é só do computador)
+  handle('chats:list', () => chats.list());
+  handle('chats:create', (o) => {
+    const asked = o && typeof o.engine === 'string' ? o.engine : '';
+    // IA padrão = a do resto do app: Claude, senão Codex, senão Google (o que estiver instalado)
+    const engine = ['claude', 'codex', 'agy'].includes(asked) ? asked : (ai.find('claude') || (!ai.find('codex') && !ai.find('google'))) ? 'claude' : ai.find('codex') ? 'codex' : 'agy';
+    return chats.create({ engine });
+  });
+  // v0.9 conversa (fim)
   handle('terminals:newConversation', (id) => { store.setTerminalSession(v.id(id), null); return true; });
   handle('terminals:reorder', (pid, ids) => { store.reorderTerminals(v.id(pid), v.idList(ids, 50)); return true; });
   handle('projects:reorder', (ids) => { store.reorderProjects(v.idList(ids, 200)); return true; });
@@ -937,7 +966,18 @@ app.whenReady().then(() => {
     projectOf: (id) => { const r = store.getTerminal(id); return r ? r.project_id : null; },
     dirOf: (pid) => { const p = store.getProject(pid); return p && p.paths && p.paths[0] ? p.paths[0] : null; },
     git: (dir) => git.status(dir), onChange: (x) => { send('pulse:changed', x); codexSync(); } }).start();
-  asks = new AskBroker({ dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => { send('asks:changed', list); if (attn) attn.touch(); },
+  // v0.9 conversa: serviço da Conversa Simples. Resumos e lista de projetos moram em <dados>/chat (fora do repositório).
+  const claudeAlive = (id) => isClaudeFg(ptys.foreground(id)) || (plat.IS_WIN && ptys.terms.has(id) && !!hooks.get(id));   // Windows: o primeiro plano não é conhecido
+  chats = new Chats({ store, dataDir: path.join(USER_DIR, 'chat'), docsDir: docsDir(), claudeRoot: path.join(os.homedir(), '.claude', 'projects'),
+    memory: new ChatMemory({ dir: path.join(USER_DIR, 'chat', 'resumos') }),
+    brief: new ChatBrief({ file: path.join(USER_DIR, 'chat', 'PROJETOS.md'), listProjects: () => store.listProjects() }),
+    getLevel: () => store.kvGet('level', 'intermediario'),
+    roots: (level) => defaultRoots({ level, docs: docsDir(), kvRoot: store.kvGet('projects_root', null), projectsDir: projectsDir() }),
+    ghub, log: (o, m) => log.warn(o, m),
+    closeTerminal: (id) => { hooks.reset(id); ptys.kill(id); store.removeTerminal(id); },
+    askTerminal: (id, text) => claudeAlive(id) && ptys.paste(id, text) && !!setTimeout(() => { if (claudeAlive(id)) ptys.write(id, '\r'); }, 120),
+    notify: (ev, payload) => { if (ev === 'chat:open') sendLocal(ev, payload); else send(ev, payload); } }).setup();
+  asks = new AskBroker({ chat: chats, dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => { send('asks:changed', list); if (attn) attn.touch(); },
     onItems: (pid) => send('data:changed', { kind: 'items', project_id: pid }),
     // a conversa que perguntou morreu: a resposta vai como mensagem (colagem + Enter) — SÓ se o Claude ainda é o programa
     // em primeiro plano. Se o terminal voltou a ser shell, colar + Enter executaria o texto (que traz itens escritos pelo
@@ -1008,6 +1048,7 @@ app.on('will-quit', () => {
   if (pulse) pulse.stop();
   if (servers) servers.stop();
   if (asks) asks.stop();
+  if (chats) chats.brief.stop();   // v0.9 conversa
   if (remote) remote.stop();
   if (store) store.close();
 });

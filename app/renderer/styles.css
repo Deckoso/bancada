@@ -687,3 +687,12 @@ body.lvl-iniciante :is(.aurora-btn, .ghost, .tab.add, .pane-cam, .pane-mic, .seg
 .crowd-strip { display: flex; align-items: center; gap: 8px; padding: 5px 14px; font-size: 12px; color: var(--dim); background: var(--glass-2); border-bottom: 1px solid var(--stroke); }
 .crowd-strip .mini { margin-left: auto; }
 /* v0.9 atenção (fim) */
+
+/* v0.9 conversa: Conversa Simples na lateral e cartões de confirmação do agente central */
+#btn-new-chat { margin: 2px 0 4px; }
+#btn-new-chat .kbd { margin-left: auto; font-size: 10px; color: var(--dim); }
+#chat-list { display: flex; flex-direction: column; gap: 1px; margin-bottom: 6px; }
+.chat-item .chat-ic { width: 14px; text-align: center; color: var(--dim); font-size: 12px; }
+.ask-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); margin-top: 8px; }
+.ask-pacote { margin-top: 8px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--glass-2); font-size: 12px; line-height: 1.45; display: flex; flex-direction: column; gap: 4px; }
+body.remote #btn-new-chat { display: none; }

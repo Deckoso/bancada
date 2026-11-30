@@ -59,7 +59,9 @@ contextBridge.exposeInMainWorld('bancada', {
   codex: { state: call('codex:state'), onChanged: on('codex:changed') },
   // v0.9 sinais
   sinais: { openingContext: call('sinais:openingContext'), setOpeningContext: call('sinais:setOpeningContext') },
-  asks: { list: call('asks:list'), answer: call('asks:answer'), dismiss: call('asks:dismiss'), onChanged: on('asks:changed') },
+  asks: { list: call('asks:list'), answer: call('asks:answer'), answerLocal: call('asks:answerLocal'), dismiss: call('asks:dismiss'), onChanged: on('asks:changed') },
+  // v0.9 conversa
+  chats: { list: call('chats:list'), create: call('chats:create'), onChanged: on('chats:changed'), onWarn: on('chats:warn'), onOpen: on('chat:open') },
   activity: { list: call('activity:list'), onChanged: on('activity:changed') },
   pulse: { list: call('pulse:list'), onChanged: on('pulse:changed') },
   links: { resolve: call('links:resolve'), readMd: call('links:readMd'), openDir: call('links:openDir'), reveal: call('links:reveal'), openUrl: call('links:openUrl') },

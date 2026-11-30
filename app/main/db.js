@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const TYPES = ['note', 'idea', 'prompt', 'reminder', 'step', 'pending'];   // pending: pendência (v0.4, 'Adiar')
 const KINDS = ['software', 'live', 'musica', 'outro'];
 const FOCUS_DEFAULT_LIMIT = 3;
+const CHAT_PROJECT = 'conversa';   // v0.9 conversa: projeto de sistema que guarda os terminais da Conversa Simples
 
 let lastTs = 0;
 function clock() {
@@ -124,6 +125,19 @@ const MIGRATIONS = [
   // v0.9 permissão (B3): "já vi" (um "terminou" visto perde o destaque) e arquivar (esconde o terminal das listas, sem apagar a conversa)
   `CREATE TABLE seen (term_id TEXT PRIMARY KEY, last_seen_at INTEGER NOT NULL);
    ALTER TABLE terminals_layout ADD COLUMN archived_at INTEGER;`,
+  // v0.9 conversa: Conversa Simples. id = id do terminal; session_id = sessão do Claude presa (só esta a Bancada apaga)
+  `CREATE TABLE chats (
+     id TEXT PRIMARY KEY,
+     session_id TEXT,
+     engine TEXT NOT NULL DEFAULT 'claude',        -- claude | codex | agy
+     cwd TEXT,                                     -- pasta onde a IA abriu (decide onde mora o .jsonl)
+     title TEXT,
+     created_at INTEGER NOT NULL,
+     last_at INTEGER NOT NULL,
+     summary_id TEXT,                              -- arquivo do resumo (chat-memory)
+     status TEXT NOT NULL DEFAULT 'active',
+     levada_para TEXT                              -- nome do projeto para onde a conversa foi levada
+   );`,
 ];
 
 function open(file) {
@@ -389,6 +403,31 @@ class Store {
     return (project.engine_id && this.getEngine(project.engine_id)) || this.defaultEngine();
   }
 
+  // v0.9 conversa: Conversa Simples (chats) — a conversa é um terminal do projeto de sistema CHAT_PROJECT
+  ensureChatProject() {
+    const r = this.db.prepare("SELECT id FROM projects WHERE id=?").get(CHAT_PROJECT);
+    if (!r) {
+      const t = clock();
+      this.db.prepare(`INSERT INTO projects (id,name,kind,status,system,created_at,updated_at) VALUES (?,?,?,?,1,?,?)`).run(CHAT_PROJECT, 'Conversa Simples', 'outro', 'inbox', t, t);
+    }
+    return this.getProject(CHAT_PROJECT);
+  }
+  setProjectPaths(id, paths) { this.db.prepare('UPDATE projects SET paths=? WHERE id=?').run(JSON.stringify(paths), id); }
+  createChat({ id, session_id = null, engine = 'claude', cwd = null, title = null, created_at = Date.now() }) {
+    this.db.prepare('INSERT INTO chats (id,session_id,engine,cwd,title,created_at,last_at,status) VALUES (?,?,?,?,?,?,?,?)').run(id, session_id, engine, cwd, title, created_at, created_at, 'active');
+    return this.getChat(id);
+  }
+  getChat(id) { return this.db.prepare('SELECT * FROM chats WHERE id=?').get(String(id)) || null; }
+  listChats() { return this.db.prepare("SELECT * FROM chats WHERE status='active' ORDER BY last_at DESC, created_at DESC").all(); }
+  updateChat(id, patch) {
+    const ok = ['session_id', 'engine', 'cwd', 'title', 'last_at', 'summary_id', 'status', 'levada_para'];
+    const keys = Object.keys(patch || {}).filter(k => ok.includes(k)); if (!keys.length) return this.getChat(id);
+    this.db.prepare(`UPDATE chats SET ${keys.map(k => `${k}=@${k}`).join(',')} WHERE id=@id`).run({ ...patch, id: String(id) });
+    return this.getChat(id);
+  }
+  deleteChat(id) { this.db.prepare('DELETE FROM chats WHERE id=?').run(String(id)); }
+  // v0.9 conversa (fim)
+
   // v0.9 tarefa isolada
   createTask({ project_id, name, branch, path: p, base_branch, port }) {
     const id = uid();
@@ -423,4 +462,4 @@ class FocusFullError extends Error {
   constructor(limit) { super(`Já há ${limit} projetos em foco. Estacione um para trazer este.`); this.code = 'FOCUS_FULL'; this.limit = limit; }
 }
 
-module.exports = { open, uid, clock, parseTags, TYPES, KINDS, FocusFullError };
+module.exports = { open, uid, clock, parseTags, TYPES, KINDS, FocusFullError, CHAT_PROJECT };

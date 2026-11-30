@@ -95,7 +95,9 @@
     codex: { state: call('codex:state'), onChanged: on('codex:changed') },
     // v0.9 sinais: no celular só se lê a opção
     sinais: { openingContext: call('sinais:openingContext'), setOpeningContext: null },
-    asks: { list: call('asks:list'), answer: call('asks:answer'), dismiss: call('asks:dismiss'), onChanged: on('asks:changed') },
+    asks: { list: call('asks:list'), answer: call('asks:answer'), answerLocal: null, dismiss: call('asks:dismiss'), onChanged: on('asks:changed') },
+    // v0.9 conversa: no celular só ver e abrir
+    chats: { list: call('chats:list'), create: null, onChanged: on('chats:changed'), onWarn: on('chats:warn'), onOpen: () => () => {} },
   activity: { list: call('activity:list'), onChanged: on('activity:changed') },
   pulse: { list: call('pulse:list'), onChanged: on('pulse:changed') },
     // a consulta aos servidores acontece só no Mac: o celular só lê o resultado

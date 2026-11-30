@@ -49,6 +49,7 @@
     if (!p || p.engine_id === 'none') return null;
     return (p.engine_id && S.engines.find(e => e.id === p.engine_id)) || defaultEngine();
   }
+  const CHAT_ID = 'conversa';   // v0.9 conversa: projeto de sistema que guarda os terminais da Conversa Simples
   const newId = () => 't' + Math.random().toString(36).slice(2, 12);
 
   // ---------------- carga ----------------
@@ -66,6 +67,7 @@
     await Promise.all([loadProjects(), loadEngines(), refreshAiInstalled()]);
     bindChrome();
     bindLive();
+    bindChats();   // v0.9 conversa
     window.AskUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });
     if (window.PermUI) window.PermUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v0.9 permissão
     // v0.9 atenção: painel "Quem precisa de mim", Modo foco, resumo em lote, agentes demais e "esfriando"
@@ -129,6 +131,53 @@
     else delete document.documentElement.dataset.theme;
   }
 
+  // ---------------- v0.9 conversa: Conversa Simples ----------------
+  // Cada conversa é um terminal do projeto de sistema CHAT_ID; a lateral lista as 3 últimas.
+  async function openChat(id) {
+    await loadProjects();
+    const p = proj(CHAT_ID); if (!p) return;
+    S.layout[p.id] = await B.terminals.list(p.id);
+    if (!S.layout[p.id].some(t => t.id === id)) { toast('Essa conversa não está mais aqui.'); if (window.ChatUI) window.ChatUI.refresh(); return; }
+    S.activeTab[p.id] = id;
+    await go('project', p.id, { fromTab: true });
+  }
+  let creatingChat = false;
+  async function newChat() {
+    if (window.__REMOTE || !B.chats || !B.chats.create || creatingChat) return;
+    creatingChat = true;   // um clique por vez: a conversa nova abre antes de aceitar outro pedido
+    try {
+      const r = await B.chats.create({});
+      if (window.ChatUI) await window.ChatUI.refresh();
+      await openChat(r.chat.id);
+    } catch (e) { toast(String(e.message || e).replace(/^\[[A-Z_]+\]\s*/, '')); }
+    finally { creatingChat = false; }
+  }
+  // a rotação tirou conversas da lista: some o terminal delas da tela
+  async function onChatsChanged(ev) {
+    for (const id of (ev && ev.removed) || []) await forgetTerminal(CHAT_ID, { id }).catch(() => {});
+    if (window.ChatUI) await window.ChatUI.refresh();
+    if (ev && ev.removed && ev.removed.length && S.activeId === CHAT_ID) { S.layout[CHAT_ID] = await B.terminals.list(CHAT_ID).catch(() => S.layout[CHAT_ID] || []); await renderPanes(); renderTabs(); }
+    renderSide();
+  }
+  // levar/criar projeto: abre o terminal novo no projeto de destino
+  async function onChatOpen({ projectId, termId }) {
+    await loadProjects(); delete S.layout[projectId];
+    await goTerminal(projectId, termId);
+  }
+  function bindChats() {
+    if (!window.ChatUI) return;
+    window.ChatUI.init({ open: (id) => openChat(id), create: () => newChat(), isOn: (id) => S.view === 'project' && S.activeId === CHAT_ID && S.focusTerm === id, dot: (id) => dotFor(id) });
+    window.ChatUI.bindButton();
+    const kbd = document.getElementById('chat-kbd'); if (kbd && !window.__REMOTE) kbd.textContent = WIN ? 'Ctrl+Shift+N' : '⌘N';
+    if (B.chats) {
+      B.chats.onChanged((ev) => onChatsChanged(ev).catch(() => {}));
+      B.chats.onWarn((ev) => toast((ev && ev.message) || 'Não consegui arrumar a lista de conversas.', 8000));
+      B.chats.onOpen((ev) => onChatOpen(ev).catch(() => {}));
+    }
+    window.ChatUI.refresh();
+  }
+  // v0.9 conversa (fim)
+
   // ---------------- navegação ----------------
   async function go(view, projectId, opts) {
     S.view = view;
@@ -175,6 +224,7 @@
       if (!(WIN && e.shiftKey) && ['1', '2', '3', '4', '5'].includes(k)) { const p = focusProjects()[Number(k) - 1]; if (p) { e.preventDefault(); go('project', p.id); } }
       if (sh && k === 't' && S.view === 'project') { e.preventDefault(); newTerminalModal(); }
       if (sh && k === 'j') { e.preventDefault(); go('today'); }
+      if (sh && k === 'n' && !window.__REMOTE) { e.preventDefault(); newChat(); }   // v0.9 conversa
       if (sh && (k === '\\' || (WIN && k === '|')) && S.view === 'project') { e.preventDefault(); splitMenu(); }
     });
 
@@ -225,6 +275,7 @@
     $('#shelf-toggle').classList.toggle('open', S.shelfOpen);
     for (const p of shelfProjects()) sl.appendChild(projectNav(p));
     if (!shelfProjects().length) sl.appendChild(h('div', { class: 'nav-empty', text: 'Estante vazia.' }));
+    if (window.ChatUI) window.ChatUI.paint();   // v0.9 conversa
     $('#nav-today').classList.toggle('on', S.view === 'today');
     $('#nav-inbox').classList.toggle('on', S.view === 'inbox');
     B.items.list('inbox').then(items => { $('#inbox-count').textContent = items.length || ''; }).catch(() => {});
@@ -251,6 +302,8 @@
   function renderHead() {
     const p = proj(S.activeId); const head = clear($('#proj-head'));
     if (!p) return;
+    // v0.9 conversa: a Conversa Simples não é um projeto: só o título
+    if (p.id === CHAT_ID) { head.appendChild(h('div', { class: 'head-title' }, h('h1', { text: 'Conversa Simples' }), h('span', { class: 'muted small', text: 'sem projeto, sem pasta para escolher' }))); return; }
     const dir = (p.paths || [])[0];
     const eng = engineFor(p);
     const engChip = eng
@@ -286,6 +339,7 @@
   const STATE_RANK = { waiting: 6, auth: 5, limit: 5, error: 5, working: 4, background: 3, done: 2, unknown: 1, ended: 0.5 };
 
   function defaultTerminal(p) {
+    if (p.id === CHAT_ID) return null;   // v0.9 conversa: conversa nasce pelo botão Nova conversa
     const eng = engineFor(p);
     if (eng) return { id: newId(), project_id: p.id, name: 'claude', cwd: null, startup: 'bancada:claude', skip_perms: !!S.settings.claude_skip_default };
     // sem nenhum motor (quem está começando): o primeiro terminal já é a IA, na pasta do projeto
@@ -425,7 +479,7 @@
     const n = L.count(S.tree);
     return h('div', { class: 'pane-head' },
       dotFor(id),
-      h('span', { class: 'pane-title', text: m ? `${shortName(m.p.name)} · ${m.t.name}` : id }),
+      h('span', { class: 'pane-title', text: m ? (m.p.id === CHAT_ID && window.ChatUI && window.ChatUI.titleOf(id) ? shortName(window.ChatUI.titleOf(id)) : `${shortName(m.p.name)} · ${m.t.name}`) : id }),
       stateOf(id) ? h('span', { class: `pane-state st-${stateOf(id)}`, text: stateLabel(id) }) : null,
       m && taskOf(m.t) ? taskChip(taskOf(m.t)) : null,   // v0.9 tarefa isolada
       h('span', { class: 'pane-extras' }, urlChips(id), ctxChip(id), window.CameraUI ? window.CameraUI.button(id) : null, window.VoiceUI ? window.VoiceUI.button(id) : null,
@@ -558,6 +612,7 @@
 
   function tabLabel(p, t) {
     const icon = t.startup === 'bancada:claude' ? (t.skip_perms ? '⚡ ' : '✳︎ ') : t.startup === 'bancada:engine' ? '◆ ' : '';
+    if (p.id === CHAT_ID && window.ChatUI) return `${icon}${shortName(window.ChatUI.titleOf(t.id) || 'Conversa')}`;   // v0.9 conversa
     return `${icon}${shortName(p.name)} · ${t.name}`;
   }
 
@@ -578,6 +633,10 @@
         h('button', { 'data-help': 'fechar-terminal', class: 'tab-x', title: 'Fechar terminal', onclick: (e) => { e.stopPropagation(); closeTerminal(t); } }, '×'));
       draggable(el, { kind: 'tab', id: t.id, text: t.name });
       tabs.appendChild(el);
+    }
+    if (p.id === CHAT_ID) {   // v0.9 conversa: aqui só se abre conversa nova (pelo botão da lateral)
+      if (!window.__REMOTE) tabs.appendChild(h('button', { class: 'tab add', title: 'Nova conversa', 'data-help': 'conversa-nova', onclick: () => newChat() }, '+ Nova conversa'));
+      return;
     }
     if (canClaude(p)) {
       const where = engineFor(p) ? 'no motor' : 'na pasta do projeto';
@@ -827,6 +886,14 @@
   async function renderPanel() {
     const p = proj(S.activeId); const panel = clear($('#panel'));
     if (!p) return;
+    // v0.9 conversa: painel simples (nada de cartões de projeto)
+    if (p.id === CHAT_ID) {
+      if (window.ActivityUI) window.ActivityUI.Office.unmount(); if (window.FilesPanel) window.FilesPanel.stop();
+      panel.appendChild(h('section', { class: 'card aurora-glass' }, h('div', { class: 'card-head' }, h('span', { class: 'card-title', text: 'Como funciona' })),
+        h('div', { class: 'card-body' }, h('p', { text: 'Pergunte, pesquise ou comece uma ideia. Se o assunto for de um projeto seu, o guia oferece levar a conversa para lá. Se virar projeto, ele prepara a pasta e você confirma.' }),
+          h('p', { class: 'muted small', text: 'Ficam as 3 últimas conversas; a mais antiga sai (o resumo dela fica guardado).' }))));
+      return;
+    }
     // abas do painel: Projeto (cartões) · Arquivos · Mudanças (E2)
     const seg = h('div', { class: 'panel-seg' });
     const tabsDef = [['project', 'Projeto'], ['files', 'Arquivos'], ['changes', 'Mudanças'], ['office', 'Escritório']];
