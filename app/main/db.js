@@ -108,6 +108,19 @@ const MIGRATIONS = [
    CREATE TABLE session_pins (session_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, terminal_id TEXT, created_at INTEGER NOT NULL);`,
   // v4: Claude "sem permissões" por terminal (--dangerously-skip-permissions), escolha do usuário
   `ALTER TABLE terminals_layout ADD COLUMN skip_perms INTEGER NOT NULL DEFAULT 0;`,
+  // v0.9 tarefa isolada: uma cópia de trabalho (git worktree) por tarefa; status: active | done | discarded | orphan
+  `CREATE TABLE tasks (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL,
+     name TEXT NOT NULL,
+     branch TEXT NOT NULL,
+     path TEXT NOT NULL,
+     base_branch TEXT NOT NULL,
+     port INTEGER NOT NULL,
+     created_at INTEGER NOT NULL,
+     status TEXT NOT NULL DEFAULT 'active'
+   );
+   CREATE INDEX tasks_project ON tasks(project_id, status);`,
 ];
 
 function open(file) {
@@ -356,6 +369,29 @@ class Store {
     if (!project || project.engine_id === 'none') return null;
     return (project.engine_id && this.getEngine(project.engine_id)) || this.defaultEngine();
   }
+
+  // v0.9 tarefa isolada
+  createTask({ project_id, name, branch, path: p, base_branch, port }) {
+    const id = uid();
+    this.db.prepare('INSERT INTO tasks (id,project_id,name,branch,path,base_branch,port,created_at,status) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(id, project_id, name, branch, p, base_branch, port, Date.now(), 'active');
+    return this.getTask(id);
+  }
+  getTask(id) { return this.db.prepare('SELECT * FROM tasks WHERE id=?').get(id) || null; }
+  // tarefas que ainda ocupam nome/porta (ativas ou órfãs); done/discarded ficam só como histórico
+  listTasks(projectId) {
+    return this.db.prepare("SELECT * FROM tasks WHERE project_id=? AND status IN ('active','orphan') ORDER BY created_at").all(projectId);
+  }
+  listOpenTasks() { return this.db.prepare("SELECT * FROM tasks WHERE status IN ('active','orphan') ORDER BY created_at").all(); }
+  setTaskStatus(id, status) { this.db.prepare('UPDATE tasks SET status=? WHERE id=?').run(status, id); }
+  taskByPath(p) { return this.db.prepare("SELECT * FROM tasks WHERE path=? AND status='active'").get(String(p || '')) || null; }
+  // PORT = 3100 + n: a menor porta livre entre as tarefas abertas
+  nextTaskPort() {
+    const used = new Set(this.listOpenTasks().map(t => t.port));
+    let port = 3100; while (used.has(port)) port++;
+    return port;
+  }
+  terminalsByCwd(cwd) { return this.db.prepare('SELECT * FROM terminals_layout WHERE cwd=?').all(String(cwd)); }
 
   pinSession(sessionId, projectId, terminalId) {
     this.db.prepare('INSERT INTO session_pins (session_id,project_id,terminal_id,created_at) VALUES (?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET project_id=excluded.project_id')
