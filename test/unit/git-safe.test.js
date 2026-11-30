@@ -149,3 +149,18 @@ test('a config é lida pelo próprio git: comentário terminado em barra inverti
   fs.appendFileSync(path.join(root, 'a.txt'), 'b\n'); await git.status(root); await files.list(root, '');
   assert.equal(fs.existsSync(mark), false, 'o filtro nunca rodou');
 });
+
+// pentest 2026-11-30 (F-004): o git status entra nos submódulos e usa a config de cada um, que a trava não olhava
+test('submódulo com programa na config dele: pausado e nada roda', async () => {
+  const sub = repo(); fs.writeFileSync(path.join(sub.root, '.gitattributes'), '* filter=x\n'); fs.writeFileSync(path.join(sub.root, 'f.txt'), 'hi\n');
+  sub.g('add', '.'); sub.g('commit', '-q', '-m', 's');
+  const { root, g, mark } = repo();
+  g('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub.root, 'sub'); g('commit', '-q', '-m', 'p');
+  assert.equal(gs.check(root).ok, true, 'submódulo comum: segue normal');
+  execFileSync('git', ['config', '--file', path.join(root, '.git', 'modules', 'sub', 'config'), 'filter.x.clean', `touch "${mark}"; cat`]);
+  const r = gs.check(root);
+  assert.equal(r.ok, false); assert.ok(r.keys.some(k => /^submódulo sub: filter\.x\.clean$/.test(k)), r.keys.join());
+  const f = path.join(root, 'sub', 'f.txt'); const st = fs.statSync(f); fs.writeFileSync(f, 'ho\n'); fs.utimesSync(f, st.atime, new Date(Date.now() + 5000));
+  await git.status(root); await gitview.status(root);
+  assert.equal(fs.existsSync(mark), false, 'o filtro do submódulo nunca rodou');
+});

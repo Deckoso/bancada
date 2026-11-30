@@ -176,6 +176,40 @@ function gitKeys(dir) {
   return { keys, files: [...files] };
 }
 
+// submódulos (pentest 2026-11-30): o git status entra em cada submódulo e usa a config DELE (.git/modules/<nome>/config),
+// que a trava não olhava. Cada submódulo declarado no .gitmodules passa pela mesma conferência (até 16, 3 níveis).
+const MAX_SUBMODULES = 16;
+function submodulePaths(dir) {
+  const top = probe(['-C', dir, 'rev-parse', '--show-toplevel']);
+  if (!top) return { top: null, paths: [] };
+  const root = path.resolve(top.split(/\r?\n/)[0]);
+  const gm = path.join(root, '.gitmodules');
+  if (!fs.existsSync(gm)) return { top: root, paths: [] };
+  const out = probe(['config', '-f', gm, '--no-includes', '-z', '--get-regexp', '^submodule\\..*\\.path$']);
+  if (out == null) return { top: root, paths: [] };
+  const paths = out.split('\0').filter(Boolean).map(rec => { const nl = rec.indexOf('\n'); return nl < 0 ? '' : rec.slice(nl + 1); })
+    .filter(p => p && !path.isAbsolute(p) && !p.split(/[\\/]/).includes('..')).map(p => path.join(root, p));
+  return { top: root, paths };
+}
+function inspectSubmodules(dir, depth, seen) {
+  const { top, paths } = submodulePaths(dir);
+  const risky = []; const files = top ? [path.join(top, '.gitmodules')] : [];
+  if (paths.length > MAX_SUBMODULES || (paths.length && depth >= 3)) return { risky: ['(submódulos demais para conferir)'], files };
+  for (const p of paths) {
+    if (!fs.existsSync(p)) continue;
+    const loc = locate(p);
+    if (!loc || seen.has(loc.gitDir)) continue;      // submódulo não iniciado: o git não entra nele
+    seen.add(loc.gitDir);
+    const r = scanRepo(p, loc); const g = gitKeys(p);
+    const keys = new Set(r.risky); if (g) for (const { key, value } of g.keys) if (isRisky(key, value)) keys.add(key);
+    for (const k of keys) risky.push(`submódulo ${path.relative(top, p)}: ${k}`);
+    files.push(...r.files.map(f => f.file), ...(g ? g.files : []));
+    const sub = inspectSubmodules(p, depth + 1, seen);
+    risky.push(...sub.risky); files.push(...sub.files);
+  }
+  return { risky, files };
+}
+
 function check(dir) {
   const key = String(dir);
   const loc = locate(key);
@@ -190,6 +224,9 @@ function check(dir) {
       r.risky = [...risky].slice(0, 20);
       for (const f of g.files) if (!r.files.some(x => x.file === f)) { let st = null; try { st = fs.statSync(f); } catch {} r.files.push({ file: f, mtimeMs: st ? st.mtimeMs : 0, size: st ? st.size : -1 }); }
     }
+    const sub = inspectSubmodules(key, 0, new Set([loc.gitDir]));
+    if (sub.risky.length) r.risky = [...new Set([...r.risky, ...sub.risky])].slice(0, 20);
+    for (const f of sub.files) if (!r.files.some(x => x.file === f)) { let st = null; try { st = fs.statSync(f); } catch {} r.files.push({ file: f, mtimeMs: st ? st.mtimeMs : 0, size: st ? st.size : -1 }); }
   }
   const result = r.risky.length ? { ok: false, paused: true, reason: PAUSED_MSG, keys: r.risky } : { ok: true, repo: r.repo };
   cache.set(key, { loc: loc && loc.gitDir, files: r.files, sig: r.files.map(f => `${f.file}|${f.mtimeMs}|${f.size}`).join('\n'), result });
