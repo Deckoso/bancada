@@ -39,6 +39,7 @@ const { Voice, binPath: whisperBin, buildPrompt } = require('./voice');
 const { voiceCheckup, shotCheckup } = require('./checkup');
 const { ScreenShot } = require('./screen-shot');
 const { Updater, bundleOf } = require('./updater');
+const { Worktrees } = require('./worktrees');   // v0.9 tarefa isolada
 
 const RENDERER = path.join(__dirname, '..', 'renderer');
 const USER_DIR = process.env.BANCADA_DATA_DIR || path.join(app.getPath('appData'), 'Bancada');
@@ -95,6 +96,7 @@ let voice = null;     // v0.8: voz → texto (whisper.cpp local, um processo por
 let shots = null;     // v0.8: recorte de tela → anexos/ → terminal
 let stopAnexosCleanup = null;
 let updater = null;   // v0.8: atualização automática (Windows: electron-updater; Mac: nossa, com DR conferido)
+let worktrees = null; // v0.9 tarefa isolada: cópias de trabalho (git worktree) por tarefa
 const initialPrompts = new Map();   // terminal -> 1ª mensagem do Claude (entrevista guiada); usada uma vez
 const PLUGIN_DIR_NAME = 'plugin';
 let focusedTerm = null;          // terminal que o usuário está olhando no Mac (para não avisar dele)
@@ -387,11 +389,15 @@ function registerIpc() {
     if (row && project) {
       // terminal salvo: o processo principal decide pasta e comando (motor + foco no projeto); a página não escolhe
       const initialPrompt = initialPrompts.get(row.id) || null; initialPrompts.delete(row.id);
-      const spec = launchSpec({ store, terminal: row, project, promptDir: path.join(USER_DIR, 'foco'), hooksSettings: hooks.settingsFile, extraDirs: [ANEXOS_DIR],
+      // v0.9 tarefa isolada: terminal aberto na cópia da tarefa → Claude lá dentro, sem motor, com a PORT dela
+      const task = row.cwd ? store.taskByPath(row.cwd) : null;
+      if (task && !fs.existsSync(task.path)) throw Object.assign(new Error('a pasta desta tarefa não existe mais: abra o projeto e descarte a tarefa'), { code: 'ORPHAN' });
+      const spec = launchSpec({ store, terminal: row, project, workDir: task ? task.path : null, isolated: !!task, task, promptDir: path.join(USER_DIR, 'foco'), hooksSettings: hooks.settingsFile, extraDirs: [ANEXOS_DIR],
         bins: { claude: ai.find('claude'), codex: ai.find('codex'), google: ai.find('google') },
         bridge: { mcpConfig: (tid, pid) => asks.configFor(tid, pid), pluginDir: path.join(USER_DIR, PLUGIN_DIR_NAME) }, initialPrompt });
       if (spec.sessionId) { store.setTerminalSession(row.id, spec.sessionId); store.pinSession(spec.sessionId, project.id, row.id); }
-      const r = ptys.create({ ...opts, projectId: project.id, name: row.name, cwd: spec.cwd, startup: spec.command, exec: spec.exec || null });
+      const r = ptys.create({ ...opts, projectId: project.id, name: row.name, cwd: spec.cwd, startup: spec.command, exec: spec.exec || null,
+        extraEnv: task ? { PORT: String(task.port), BANCADA_TASK: task.name } : null });
       return { ...r, warning: spec.warning || null, engine: spec.engine ? spec.engine.name : null };
     }
     return ptys.create({ ...opts, startup: null });
@@ -425,6 +431,27 @@ function registerIpc() {
   }));
   handle('claude:context', (id) => { const s = hooks.get(v.id(id)); if (!s || !s.transcript) return null; s.ctx = contextMeter.measure(s.transcript) || s.ctx || null; return s.ctx; });
 
+  // v0.9 tarefa isolada: criar/concluir/descartar só no computador (BLOCKED no celular em remote.js)
+  const closeTaskTerminals = (task) => {
+    for (const t of store.terminalsByCwd(task.path)) { hooks.reset(t.id); ptys.kill(t.id); store.removeTerminal(t.id); }
+    send('data:changed', { kind: 'tasks', project_id: task.project_id });
+  };
+  handle('tasks:list', (pid) => store.listTasks(v.id(pid)));
+  handle('tasks:create', async (o) => {
+    const a = v.taskCreate(o);
+    const project = store.getProject(a.projectId);
+    if (!project) throw Object.assign(new Error('projeto não existe'), { code: 'NOT_FOUND' });
+    const r = await worktrees.create(project, a);
+    send('data:changed', { kind: 'tasks', project_id: project.id });
+    return r;
+  });
+  handle('tasks:summary', (id) => worktrees.summary(v.id(id)));
+  handle('tasks:conclude', async (id, o) => {
+    const r = await worktrees.conclude(v.id(id), { ...v.taskConclude(o), beforeRemove: closeTaskTerminals });
+    if (r.merged) send('data:changed', { kind: 'tasks', project_id: (store.getTask(id) || {}).project_id });
+    return r;
+  });
+  handle('tasks:discard', async (id) => worktrees.discard(v.id(id), { beforeRemove: closeTaskTerminals }));
   // ---- Arquivos / Mudanças (E2): sempre dentro da pasta do projeto (guarda em files.resolveInside) ----
   const rootOf = (pid, idx) => {
     const p = store.getProject(v.id(pid));
@@ -710,6 +737,9 @@ app.whenReady().then(() => {
   const dbExisted = fs.existsSync(dbFile);
   store = open(dbFile);
   store.initAiSummary(dbExisted);
+  // v0.9 tarefa isolada: ao abrir, limpa o registro do git (worktree prune) e marca as tarefas cuja pasta sumiu
+  worktrees = new Worktrees({ store, dir: path.join(USER_DIR, 'worktrees') });
+  worktrees.prune().then((o) => { if (o.length) log.warn('tarefas', `${o.length} tarefa(s) isolada(s) sem a pasta: ${o.map(t => t.name).join(', ')}`); }).catch((e) => log.warn('tarefas', errText(e)));
   fs.mkdirSync(ANEXOS_DIR, { recursive: true, mode: 0o700 });
   // hooks → atividade: a atividade lê a lista oficial de tarefas e os subagentes que os hooks viram; os hooks não marcam
   // "?" por silêncio enquanto a atividade vê algo em andamento

@@ -104,6 +104,8 @@
     attach: { clipboard: null, image: call('attach:image') },
     preview: null,
     ai: { installed: call('ai:installed'), status: call('ai:status'), onLog: on('ai:log') },   // no celular só o status; instalar/conectar é no Mac
+    // v0.9 tarefa isolada: no celular só a lista (chip da branch); criar/concluir/descartar é no computador
+    tasks: { list: call('tasks:list'), create: null, summary: null, conclude: null, discard: null },
     onDataChanged: on('data:changed'),
     onMorning: on('morning:open'),
   };

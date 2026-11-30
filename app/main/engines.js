@@ -141,13 +141,15 @@ const BRIDGE_LINES = [
   'Para projeto ou setor novo, ofereça a entrevista guiada (/bancada:entrevista).',
 ];
 
-function focusPrompt(project, engine, { bridge = false } = {}) {
+function focusPrompt(project, engine, { bridge = false, task = null } = {}) {
   const lines = [
     'Esta sessão foi aberta pela Bancada (o app de trabalho do usuário).',
     `Projeto em foco: ${project.name} (${project.kind})${(project.paths || [])[0] ? ` — pasta: ${project.paths[0]}` : ' — sem pasta (projeto de live/música/outro)'}.`,
     engine ? `Você está rodando dentro do motor "${engine.name}": use as instruções, skills e protocolos dele como cérebro, e trabalhe no projeto em foco.`
       : 'Você está rodando na pasta do projeto. Quem usa pode não ser programador: explique em linguagem simples o que vai fazer antes de mexer nos arquivos.',
   ];
+  // v0.9 tarefa isolada
+  if (task) lines.push(`Esta é uma TAREFA ISOLADA ("${task.name}"): uma cópia de trabalho do projeto na branch ${task.branch} (porta ${task.port}, variável PORT). Mexa só aqui. Não faça push. Quando acabar, o usuário usa o botão Concluir da Bancada para juntar na branch ${task.base_branch}.`);
   if (project.where_stopped) lines.push(`Onde parou: ${String(project.where_stopped).slice(0, 600)}`);
   if (project.next_step) lines.push(`Próximo passo combinado: ${String(project.next_step).slice(0, 300)}`);
   if (bridge) lines.push(...BRIDGE_LINES);
@@ -168,9 +170,12 @@ const NOT_INSTALLED = (name) => `${name} não está instalado neste ${plat.MACHI
 // bridge (v0.4): { mcpConfig(termId, projectId) → arquivo, pluginDir } — ferramentas de pergunta e o comando /bancada:entrevista
 // initialPrompt: primeira mensagem (ex.: "/bancada:entrevista setor novo"), só na abertura em que foi pedida
 // win: monta o comando para o PowerShell (Windows) em vez do zsh (Mac) — o Mac sai idêntico ao de sempre
-function launchSpec({ store, terminal, project, promptDir, hooksSettings = null, extraDirs = [], bins = null, bridge = null, initialPrompt = null, win = plat.IS_WIN }) {
-  const engineCfg = store.engineFor(project);
-  const projDir = (project.paths || [])[0] || null;
+// workDir/isolated/task (v0.9 tarefa isolada): o Claude roda DENTRO da cópia da tarefa, sem motor
+function launchSpec({ store, terminal, project, promptDir, hooksSettings = null, extraDirs = [], bins = null, bridge = null, initialPrompt = null, win = plat.IS_WIN, workDir = null, isolated = false, task = null }) {
+  const engineCfg = isolated ? null : store.engineFor(project);
+  // v0.9 várias pastas: o terminal guarda a pasta escolhida (só vale se ainda é uma pasta do projeto)
+  const chosen = terminal.cwd && (project.paths || []).includes(terminal.cwd) ? terminal.cwd : null;
+  const projDir = workDir || chosen || (project.paths || [])[0] || null;
   const token = terminal.startup || null;
   const binOf = (k, name) => (bins ? bins[k] : name);
   if (token === 'bancada:codex' || token === 'bancada:agy') {
@@ -207,7 +212,7 @@ function launchSpec({ store, terminal, project, promptDir, hooksSettings = null,
       if (bridge.pluginDir) { flag('--plugin-dir'); val(bridge.pluginDir); }
     }
     // o texto de foco vai por arquivo (várias linhas e aspas não passam bem por linha de comando)
-    const text = focusPrompt(project, engine, { bridge: !!bridge });
+    const text = focusPrompt(projDir && projDir !== (project.paths || [])[0] ? { ...project, paths: [projDir, ...(project.paths || []).filter(x => x !== projDir)] } : project, engine, { bridge: !!bridge, task });
     if (promptDir) {
       fs.mkdirSync(promptDir, { recursive: true, mode: 0o700 });
       const file = path.join(promptDir, `${terminal.id}.txt`);

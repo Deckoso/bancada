@@ -64,6 +64,13 @@ function parsePorcelain(raw) {
   return out;
 }
 
+// comando de instalar dependências, pelo gerenciador que o projeto já usa (sem package.json: nada)
+function depsCommand(dir) {
+  const has = (f) => fs.existsSync(path.join(dir, f));
+  if (!has('package.json')) return null;
+  return has('pnpm-lock.yaml') ? 'pnpm install' : has('yarn.lock') ? 'yarn install' : 'npm install';
+}
+
 class Worktrees {
   // dir: pasta onde ficam as cópias (<pasta de dados da Bancada>/worktrees) · store: banco (tabela tasks)
   constructor({ store, dir }) {
@@ -117,7 +124,7 @@ class Worktrees {
   }
 
   // ---------- criar ----------
-  async create(project, { name, copyEnv = true, repoIdx = 0 } = {}) {
+  async create(project, { name, copyEnv = true, repoIdx = 0, installDeps = false } = {}) {
     const nm = validName(name);
     const dir = (project.paths || [])[repoIdx];
     if (!dir) throw fail('NO_DIR', 'o projeto não tem pasta');
@@ -141,7 +148,8 @@ class Worktrees {
     try {
       const copied = copyEnv ? await this.copyEnvFiles(root, wt) : [];
       const task = this.store.createTask({ project_id: project.id, name: nm, branch, path: wt, base_branch: cur, port: this.store.nextTaskPort() });
-      return { task, copied, dirtyMain: dirty };
+      // instalar dependências: a Bancada só diz QUAL comando; quem roda é um terminal da tarefa, à vista do usuário
+      return { task, copied, dirtyMain: dirty, installCommand: installDeps ? depsCommand(wt) : null };
     } catch (e) {
       await this.git(root, ['worktree', 'remove', '--force', wt], { write: true });
       await this.git(root, ['branch', '-D', branch], { write: true });
@@ -198,7 +206,8 @@ class Worktrees {
 
   // ---------- concluir ----------
   // commitMessage: se a cópia tem mudanças ainda não salvas, a tela pede a mensagem; sem ela, recusa (DIRTY)
-  async conclude(id, { commitMessage = null } = {}) {
+  // beforeRemove: chamado depois que a junção deu certo e antes de apagar a cópia (a Bancada fecha os terminais dela)
+  async conclude(id, { commitMessage = null, beforeRemove = null } = {}) {
     const task = this.mustTask(id);
     this.mustBeInside(task.path);
     if (!BRANCH_RE.test(task.branch)) throw fail('INVALID', 'branch da tarefa inválida');
@@ -229,8 +238,9 @@ class Worktrees {
       return { merged: false, conflict: true, files, message: 'A tarefa mexe nos mesmos trechos que a branch principal. Nada foi alterado: peça ao Claude da tarefa para atualizar com a principal, ou junte à mão.' };
     }
     const hash = (await this.git(root, ['rev-parse', '--short', 'HEAD'])).out.trim();
-    const cleaned = await this.removeCopy(root, task);
     this.store.setTaskStatus(task.id, 'done');
+    if (beforeRemove) { try { await beforeRemove(task); } catch {} }
+    const cleaned = await this.removeCopy(root, task);
     return { merged: true, hash, base: task.base_branch, cleaned };
   }
 
@@ -244,12 +254,13 @@ class Worktrees {
   }
 
   // ---------- descartar ----------
-  async discard(id) {
+  async discard(id, { beforeRemove = null } = {}) {
     const task = this.mustTask(id);
     this.mustBeInside(task.path);
     if (!BRANCH_RE.test(task.branch)) throw fail('INVALID', 'branch da tarefa inválida');
     const project = this.store.getProject(task.project_id);
     const root = await this.repoRoot(task, project);
+    if (beforeRemove) { try { await beforeRemove(task); } catch {} }
     if (root) {
       this.assertSafe(root);
       if (fs.existsSync(task.path)) await this.git(root, ['worktree', 'remove', '--force', task.path], { write: true });
@@ -285,4 +296,4 @@ class Worktrees {
   }
 }
 
-module.exports = { Worktrees, validName, isInside, parseNameStatus, parsePorcelain, NAME_RE, BRANCH_RE };
+module.exports = { Worktrees, depsCommand, validName, isInside, parseNameStatus, parsePorcelain, NAME_RE, BRANCH_RE };

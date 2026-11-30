@@ -23,7 +23,8 @@ function dir(x) {
   try { if (!fs.statSync(x).isDirectory()) throw 0; } catch { throw bad('pasta não existe'); }
   return x;
 }
-function paths(x) { if (!Array.isArray(x) || x.length > 10) throw bad('pastas inválidas'); return x.map(dir); }
+// v0.9 várias pastas: cada pasta passa por dir() (absoluta, local, existe) e repetida entra uma vez só
+function paths(x) { if (!Array.isArray(x) || x.length > 10) throw bad('pastas inválidas'); return [...new Set(x.map(dir))]; }
 function strList(x, max = 30, len = 80) {
   if (!Array.isArray(x) || x.length > max) throw bad('lista inválida');
   return x.map(s => text(s, len));
@@ -133,4 +134,15 @@ function settings(p) {
   return o;
 }
 
-module.exports = { paneTree, int, strList, id, idList, text, date, dir, projectCreate, projectPatch, itemCreate, itemPatch, terminal, ptyCreate, settings };
+// v0.9 tarefa isolada
+function taskCreate(o) {
+  if (!o || typeof o !== 'object') throw bad('tarefa inválida');
+  return { projectId: id(o.projectId), name: require('./worktrees').validName(o.name), copyEnv: o.copyEnv !== false,
+    installDeps: !!o.installDeps, repoIdx: o.repoIdx == null ? 0 : int(o.repoIdx, 0, 9) };
+}
+function taskConclude(o) {
+  if (o != null && typeof o !== 'object') throw bad('pedido inválido');
+  return { commitMessage: o && o.commitMessage != null ? text(o.commitMessage, 2000) : null };
+}
+
+module.exports = { taskCreate, taskConclude, paneTree, int, strList, id, idList, text, date, dir, projectCreate, projectPatch, itemCreate, itemPatch, terminal, ptyCreate, settings };

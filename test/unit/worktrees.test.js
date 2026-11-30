@@ -242,3 +242,21 @@ test('db: tarefas, porta livre e terminais da tarefa', () => {
   s.saveTerminal({ id: 't1', project_id: p.id, name: 'claude', cwd: '/x/b', startup: 'bancada:claude' });
   assert.deepEqual(s.terminalsByCwd('/x/b').map(t => t.id), ['t1']);
 });
+
+test('instalar dependências: só diz qual comando (o terminal da tarefa roda); sem package.json, nada', async () => {
+  const { depsCommand } = require('../../app/main/worktrees');
+  const c = setup();
+  try {
+    const r0 = await c.wt.create(c.project, { name: 'sem-node', installDeps: true });
+    assert.equal(r0.installCommand, null);
+    commitIn(c.repo, 'package.json', '{}'); 
+    const r1 = await c.wt.create(c.project, { name: 'com-node', installDeps: true });
+    assert.equal(r1.installCommand, 'npm install');
+    assert.equal((await c.wt.create(c.project, { name: 'nao-pediu' })).installCommand, null);
+    const d = tmp(); fs.writeFileSync(path.join(d, 'package.json'), '{}');
+    assert.equal(depsCommand(d), 'npm install');
+    fs.writeFileSync(path.join(d, 'yarn.lock'), ''); assert.equal(depsCommand(d), 'yarn install');
+    fs.writeFileSync(path.join(d, 'pnpm-lock.yaml'), ''); assert.equal(depsCommand(d), 'pnpm install');
+    fs.rmSync(d, { recursive: true, force: true });
+  } finally { c.done(); }
+});
