@@ -557,8 +557,9 @@ function animate(a, dt, t) {
     a.armR.rotation.x = -2.0; a.armR.rotation.z = -0.35; a.armL.rotation.x = Math.sin(w * 0.3) > 0.85 ? -1.2 : -0.2;
     a.torso.rotation.z = Math.sin(w * 0.8) * 0.03;
   } else if (a.anim === 'limit') {
+    // v0.9 sinais: no limite o boneco dorme (cabeça caída, respiração lenta) até a janela zerar
     a.armL.rotation.x = a.armR.rotation.x = -1.25; a.armL.rotation.z = 0.7; a.armR.rotation.z = -0.7;   // braços cruzados
-    a.head.rotation.z = Math.sin(w * 0.6) * 0.1; a.torso.rotation.z = Math.sin(w * 0.6) * 0.03;
+    a.head.rotation.x = 0.55; a.head.rotation.z = Math.sin(w * 0.6) * 0.1; a.torso.rotation.z = Math.sin(w * 0.6) * 0.03;
   }
   // respirar e piscar (só quando a sala está viva; parado no sofá fica estático = 0 quadros/s)
   a.torso.scale.y = 1 + Math.sin(w * 2.2) * 0.012;
@@ -689,7 +690,7 @@ function placeLabels() {
   for (const a of S.actors.values()) {
     const p = a.g.position; const q = project(p.x, a.torso.position.y + 1.45 * a.g.scale.y, p.z);
     const txt = a.anim === 'waiting' ? '✋ esperando você' : a.anim === 'stalled' ? '? sem sinal' : a.anim === 'watch' ? `👁 acompanhando · ${a.count || a.nTasks || 1}`
-      : a.anim === 'limit' ? '⏸ limite atingido' : a.mode === 'sofa' || a.mode === 'leave' ? '' : a.anim === 'silent' ? `… ${clip(a.verb || 'em silêncio', 18)}`
+      : a.anim === 'limit' ? `💤 ${clip(a.label || 'limite atingido', 34)}` : a.mode === 'sofa' || a.mode === 'leave' ? '' : a.anim === 'silent' ? `… ${clip(a.verb || 'em silêncio', 18)}`
       : `${ICON[a.anim] || '•'} ${clip(a.verb || (a.kind === 'agent' ? a.name : 'pensando'), 18)}`;
     if (a.chip.textContent !== txt) a.chip.textContent = txt;
     const cls = `o3-chip ${a.anim === 'waiting' ? 'amber' : a.anim === 'stalled' || a.anim === 'limit' || a.anim === 'silent' ? 'gray' : a.anim === 'watch' ? 'watch' : ''} ${txt ? '' : 'hide'} ${S.hover === a.id ? 'hover' : ''}`;

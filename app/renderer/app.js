@@ -255,8 +255,10 @@
   // mostra os terminais do projeto do painel em foco. Clicar numa aba troca o terminal do painel em foco; arrastar a
   // aba para a borda de um painel divide a tela. Cada aba/painel/projeto mostra o estado do Claude (E1).
   const L = window.Layout;
-  const STATE_LABEL = { working: 'trabalhando', waiting: 'esperando você', background: 'acompanhando o que roda em segundo plano', done: 'terminou', unknown: 'sem notícia há 10 min (talvez interrompido)', idle: 'parado' };
-  const STATE_RANK = { waiting: 5, working: 4, background: 3, done: 2, unknown: 1 };
+  // v0.9 sinais: + limite, login, erro e encerrada (StopFailure/SessionEnd)
+  const STATE_LABEL = { working: 'trabalhando', waiting: 'esperando você', background: 'acompanhando o que roda em segundo plano', done: 'terminou', unknown: 'sem notícia há 10 min (talvez interrompido)', idle: 'parado',
+    limit: 'limite de uso atingido', auth: 'precisa entrar de novo (login)', error: 'erro na resposta', ended: 'conversa encerrada' };
+  const STATE_RANK = { waiting: 6, auth: 5, limit: 5, error: 5, working: 4, background: 3, done: 2, unknown: 1, ended: 0.5 };
 
   function defaultTerminal(p) {
     const eng = engineFor(p);
@@ -332,10 +334,17 @@
   }
 
   function stateOf(id) { const s = S.cst[id]; return s && s.state !== 'idle' && s.state !== 'off' ? s.state : null; }
+  // v0.9 sinais: o texto do estado deste terminal ("compactando", "limite atingido · zera às 17:40")
+  function stateLabel(id) {
+    const s = S.cst[id]; const st = stateOf(id); if (!st) return '';
+    if (st === 'working' && s.compacting) return 'compactando a conversa';
+    if (st === 'limit') { const at = s.resetsAt ? hhmm(s.resetsAt) : s.reset; return `limite atingido${at ? ` · zera às ${at}` : ''}`; }
+    return STATE_LABEL[st] || st;
+  }
   function dotFor(id) {
     const st = stateOf(id);
     const alive = window.Terminals.isAlive(id);
-    return h('span', { class: `dot ${st ? 'st-' + st : alive ? 'live' : ''}`, title: st ? `Claude: ${STATE_LABEL[st]}` : alive ? 'rodando' : 'parado' });
+    return h('span', { class: `dot ${st ? 'st-' + st : alive ? 'live' : ''}`, title: st ? `Claude: ${stateLabel(id)}` : alive ? 'rodando' : 'parado' });
   }
   function projectState(pid) {
     let best = null;
@@ -364,7 +373,7 @@
     return h('div', { class: 'pane-head' },
       dotFor(id),
       h('span', { class: 'pane-title', text: m ? `${shortName(m.p.name)} · ${m.t.name}` : id }),
-      stateOf(id) ? h('span', { class: `pane-state st-${stateOf(id)}`, text: STATE_LABEL[stateOf(id)] }) : null,
+      stateOf(id) ? h('span', { class: `pane-state st-${stateOf(id)}`, text: stateLabel(id) }) : null,
       h('span', { class: 'pane-extras' }, urlChips(id), ctxChip(id), window.CameraUI ? window.CameraUI.button(id) : null, window.VoiceUI ? window.VoiceUI.button(id) : null,
         n > 1 ? h('button', { class: 'pane-x', title: 'Fechar painel (o terminal continua rodando na aba)', onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); closePane(id); } }, '×') : null));
   }
@@ -708,7 +717,8 @@
       for (const t of S.layout[pid] || []) {
         const st = S.cst[t.id] && S.cst[t.id].state;
         if (!st && !/^bancada:/.test(t.startup || '')) continue;
-        out.push({ id: t.id, name: t.name, projectId: p.id, projectName: shortName(p.name), state: st && st !== 'off' ? st : null });
+        const cs = S.cst[t.id] || {};   // v0.9 sinais: hora em que o limite zera, para o boneco do Escritório
+        out.push({ id: t.id, name: t.name, projectId: p.id, projectName: shortName(p.name), state: st && st !== 'off' ? st : null, reset: cs.resetsAt ? hhmm(cs.resetsAt) : cs.reset || null });
       }
     }
     return out.slice(0, 16);
@@ -731,10 +741,11 @@
   }
   // no celular não há notificação do sistema (Safari exige HTTPS): aviso na própria página
   function remoteNotice(e) {
-    if (!(e.state === 'waiting' || (e.state === 'done' && e.workedMs >= 20000))) return;
+    // v0.9 sinais: limite e login também avisam
+    if (!(e.state === 'waiting' || e.state === 'limit' || e.state === 'auth' || (e.state === 'done' && e.workedMs >= 20000))) return;
     if (e.id === S.focusTerm && document.hasFocus()) return;
     const m = meta(e.id); const where = m ? `${m.p.name} · ${m.t.name}` : 'Claude';
-    toast(e.state === 'waiting' ? `⏳ ${where}: esperando você` : `✓ ${where}: terminou`, 8000);
+    toast(e.state === 'waiting' ? `⏳ ${where}: esperando você` : e.state === 'limit' || e.state === 'auth' ? `⏸ ${where}: ${stateLabel(e.id)}` : `✓ ${where}: terminou`, 8000);
     try { if (navigator.vibrate) navigator.vibrate(e.state === 'waiting' ? [80, 60, 80] : 60); } catch {}
   }
 

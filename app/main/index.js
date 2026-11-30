@@ -201,6 +201,8 @@ function onClaudeState(e) {
   const row = store.getTerminal(e.id);
   const project = row ? store.getProject(row.project_id) : null;
   const payload = { ...e, projectId: project ? project.id : null };
+  // v0.9 sinais: hora em que o limite zera, pela barra de status (a janela de 5 h mais perto de zerar que ainda vale)
+  if (e.state === 'limit') { payload.resetsAt = e.reset ? null : limitResetsAt();   // a hora dita no próprio erro vale mais que a da barra de status const s = hooks.get(e.id); if (s) s.resetsAt = payload.resetsAt; }
   if ((e.state === 'done' || e.state === 'waiting') && e.transcript) {
     const ctx = contextMeter.measure(e.transcript);
     if (ctx) { payload.ctx = ctx; const s = hooks.get(e.id); if (s) s.ctx = ctx; }
@@ -209,14 +211,24 @@ function onClaudeState(e) {
   if (activity) activity.setTerm(e.id, { transcript: e.transcript, state: e.state });
   const watching = mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && mainWin.isFocused() && focusedTerm === e.id;
   if (watching || !Notification.isSupported() || !row) return;
-  if (e.state === 'waiting' || (e.state === 'done' && e.workedMs >= NOTIFY_DONE_MIN_MS)) {
+  // v0.9 sinais: limite e login também avisam (o resto do erro só aparece na bolinha)
+  if (e.state === 'waiting' || e.state === 'limit' || e.state === 'auth' || (e.state === 'done' && e.workedMs >= NOTIFY_DONE_MIN_MS)) {
     const title = `${project ? project.name : 'Bancada'} · ${row.name}`;
     const card = e.state === 'waiting' && asks && asks.list().some(a => a.term === e.id);
-    const body = card ? 'Tem um cartão para você responder' : e.state === 'waiting' ? `Esperando você${e.message ? ': ' + translateNotice(e.message) : ''}` : `Terminou (${Math.round(e.workedMs / 60000) || '<1'} min de trabalho)`;
+    const at = payload.resetsAt ? hhmmOf(payload.resetsAt) : e.reset;
+    const body = e.state === 'limit' ? `Limite de uso atingido${at ? ` · zera às ${at}` : ''}` : e.state === 'auth' ? 'Precisa entrar de novo no Claude (login)'
+      : card ? 'Tem um cartão para você responder' : e.state === 'waiting' ? `Esperando você${e.message ? ': ' + translateNotice(e.message) : ''}` : `Terminou (${Math.round(e.workedMs / 60000) || '<1'} min de trabalho)`;
     const n = new Notification({ title, body, silent: e.state === 'done' });
     n.on('click', () => { showMain(); send('ui:goTerminal', { id: e.id, projectId: payload.projectId }); });
     n.show();
   }
+}
+// v0.9 sinais
+const hhmmOf = (sec) => { const d = new Date(sec * 1000); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+function limitResetsAt() {
+  const now = Date.now(); let best = null;
+  for (const a of (limits ? limits.list().accounts : [])) { const w = a.five_hour; if (w && w.resets_at && w.resets_at * 1000 > now && (!best || w.resets_at < best)) best = w.resets_at; }
+  return best;
 }
 function translateNotice(m) {
   const perm = /^Claude needs your permission to use (.+)$/.exec(m);
@@ -421,7 +433,7 @@ function registerIpc() {
   handle('pty:kill', (id) => { hooks.reset(v.id(id)); return ptys.kill(id); });
   handle('claude:states', () => hooks.list().map(x => {
     const row = store.getTerminal(x.id); const s = hooks.get(x.id);
-    return { ...x, projectId: row ? row.project_id : null, ctx: (s && s.ctx) || null };
+    return { ...x, projectId: row ? row.project_id : null, ctx: (s && s.ctx) || null, resetsAt: (s && s.resetsAt) || null };   // v0.9 sinais: resetsAt
   }));
   handle('claude:context', (id) => { const s = hooks.get(v.id(id)); if (!s || !s.transcript) return null; s.ctx = contextMeter.measure(s.transcript) || s.ctx || null; return s.ctx; });
 

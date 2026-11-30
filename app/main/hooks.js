@@ -16,7 +16,19 @@ const SCAN_MS = 2000;
 // v0.6: + subagentes, pedido de permissão e falha de ferramenta (conferidos no Claude Code 2.1.323 em 13/11: SubagentStart/Stop
 // trazem agent_id e agent_type). Cada evento também "cutuca" o Escritório, que reage na hora em vez de esperar a varredura.
 // v0.8: + PreCompact (compactação da conversa: o boneco "Compactando", não "Pensando" parado)
-const EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'Notification', 'Stop', 'SubagentStart', 'SubagentStop', 'PreCompact'];
+// v0.9 sinais: + StopFailure (limite/login/erro), SessionEnd, PostCompact, PermissionDenied, TaskCreated, TaskCompleted
+// (todos presentes no Claude Code 2.1.332, conferidos no binário em 30/11: o `error` do StopFailure é um de authentication_failed,
+// oauth_org_not_allowed, account_on_hold, verification_required, billing_error, rate_limit, overloaded, invalid_request,
+// model_not_found, server_error, unknown, max_output_tokens, cloud_credential_error).
+const EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'Notification', 'Stop', 'SubagentStart', 'SubagentStop', 'PreCompact',
+  'StopFailure', 'SessionEnd', 'PostCompact', 'PermissionDenied', 'TaskCreated', 'TaskCompleted'];
+// v0.9 sinais: erro do StopFailure → estado. Limite de uso (cota ou cobrança), login, ou erro comum.
+const LIMIT_ERRORS = new Set(['rate_limit', 'billing_error']);
+const AUTH_ERRORS = new Set(['authentication_failed', 'oauth_org_not_allowed', 'account_on_hold', 'verification_required', 'cloud_credential_error']);
+// v0.9 sinais: o fim da conversa/turno não pode ficar para trás (Windows roda os outros em segundo plano)
+const SYNC_EVENTS = new Set(['Stop', 'StopFailure', 'SessionEnd']);
+const FAIL_STATES = new Set(['limit', 'auth', 'error']);
+const FAIL_STOP_GRACE_MS = 5000;    // um Stop logo depois do StopFailure não apaga o erro
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 // eventos que um SUBAGENTE também dispara (vêm com agent_id): vão para o boneco dele, nunca mudam o estado do principal
 const SUB_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop']);
@@ -151,12 +163,32 @@ function parseLine(line) {
   const pick = (k) => { const r = new RegExp(`"${k}":"((?:[^"\\\\]|\\\\.){0,600})"`).exec(rest); return r ? r[1].replace(/\\"/g, '"').replace(/\\\\/g, '\\') : null; };
   // Mac grava segundos (10 dígitos); Windows grava milissegundos (13)
   return { event: m[1], at: m[2].length > 11 ? Number(m[2]) : Number(m[2]) * 1000, session_id: pick('session_id'), transcript_path: pick('transcript_path'), notification_type: pick('notification_type'), message: pick('message'), tool: pick('tool_name'), agent_id: pick('agent_id'), agent_type: pick('agent_type'),
-    agent_transcript_path: pick('agent_transcript_path'), trigger: pick('trigger'), bg_tasks: bg.list };
+    agent_transcript_path: pick('agent_transcript_path'), trigger: pick('trigger'), bg_tasks: bg.list,
+    // v0.9 sinais: só valem no StopFailure (error, error_details, last_assistant_message) e no SessionEnd (reason)
+    error: m[1] === 'StopFailure' ? pick('error') : null, error_details: m[1] === 'StopFailure' ? pick('error_details') : null,
+    last_message: m[1] === 'StopFailure' ? pick('last_assistant_message') : null, reason: m[1] === 'SessionEnd' ? pick('reason') : null };
 }
 
 // Tarefas em segundo plano ainda rodando nesta conversa, pela transcrição (reserva para quando o Stop não traz o
 // background_tasks). Usa o MESMO detector de lançamentos da faixa e do Escritório (activity.js: launchId).
 function pendingBackground(transcript) { return pendingLaunches(transcript).length; }
+
+// v0.9 sinais: StopFailure → 'limit' | 'auth' | 'error'
+function failState(ev) {
+  const e = String(ev.error || '').replace(/^api_error:/, '');
+  if (LIMIT_ERRORS.has(e)) return 'limit';
+  if (AUTH_ERRORS.has(e)) return 'auth';
+  return 'error';
+}
+// "resets 3pm" / "resets at 17:40" / "volta às 17:40" na mensagem do erro → "HH:MM" (24 h), ou null. Só leitura de texto.
+function resetHint(text) {
+  const m = /\b(?:resets?|volta|zera)(?:\s+(?:at|[àa]s|em))?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i.exec(String(text || ''));
+  if (!m) return null;
+  let hh = Number(m[1]); const mm = m[2] ? Number(m[2]) : 0;
+  if (m[3]) { const pm = m[3].toLowerCase() === 'pm'; if (hh < 1 || hh > 12) return null; hh = (hh % 12) + (pm ? 12 : 0); }
+  if (hh > 23 || mm > 59) return null;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
 
 // Máquina de estados (D2). Retorna o novo estado ou null se não muda.
 // waitingSince: ferramentas em paralelo podem soltar PreToolUse logo depois do pedido de permissão; até 1,5 s isso não
@@ -164,6 +196,11 @@ function pendingBackground(transcript) { return pendingLaunches(transcript).leng
 function nextState(cur, ev, waitingSince = 0) {
   switch (ev.event) {
     case 'UserPromptSubmit': case 'PreCompact': return 'working';
+    // v0.9 sinais
+    case 'StopFailure': return failState(ev);
+    case 'SessionEnd': return ev.reason === 'clear' ? 'idle' : 'ended';     // /clear abre outra sessão logo em seguida
+    case 'PostCompact': return (ev.trigger || ev.compactTrigger) === 'manual' ? 'idle' : 'working';   // /compact manual não deixa o Claude "trabalhando"
+    case 'PermissionDenied': return 'working';              // o Claude segue (a negação volta para ele)
     // pergunta ao usuário (AskUserQuestion) ou plano para aprovar (ExitPlanMode): o Claude parou esperando você.
     // No "auto mode" quase não há pedido de permissão; este é o "esperando você" mais comum.
     case 'PreToolUse':
@@ -173,7 +210,8 @@ function nextState(cur, ev, waitingSince = 0) {
     case 'PermissionRequest': return 'waiting';
     case 'Notification':
       // idle_prompt = "esperando seu próximo pedido" depois de terminar: não é pedido de permissão
-      if (ev.notification_type === 'idle_prompt' || ev.notification_type === 'auth_success') return null;
+      if (ev.notification_type === 'auth_success') return cur === 'auth' ? 'idle' : null;
+      if (ev.notification_type === 'idle_prompt') return null;
       return 'waiting';
     case 'Stop': return ev.background > 0 ? 'background' : 'done';
     default: return null;
@@ -209,7 +247,7 @@ class ClaudeHooks {
       fs.writeFileSync(cmd, hookCmd(this.exe, this.env), { mode: 0o600 });
       for (const ev of EVENTS) {
         const h = { type: 'command', command: plat.sys32('cmd.exe'), args: ['/d', '/c', cmd, ev], timeout: 10 };
-        if (ev !== 'Stop') h.async = true;
+        if (!SYNC_EVENTS.has(ev)) h.async = true;
         hooks[ev] = [{ hooks: [h] }];
       }
     } else if (this.win) {
@@ -220,7 +258,7 @@ class ClaudeHooks {
       fs.writeFileSync(emit, '\ufeff' + emitScriptPs(this.eventsDir), { mode: 0o600 });
       for (const ev of EVENTS) {
         const h = { type: 'command', command: plat.powershellExe(), args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', emit, ev], timeout: 10 };
-        if (ev !== 'Stop') h.async = true;
+        if (!SYNC_EVENTS.has(ev)) h.async = true;
         hooks[ev] = [{ hooks: [h] }];
       }
     } else {
@@ -295,8 +333,15 @@ class ClaudeHooks {
     }
     // hook em segundo plano (Windows) que chega depois do Stop, mas aconteceu antes dele: não reabre o "trabalhando"
     if (LATE_AFTER_STOP.has(ev.event) && cur.stopAt && ev.at < cur.stopAt) return;
+    // v0.9 sinais: um Stop colado no StopFailure (mesmo turno) não apaga "limite"/"login"/"erro"
+    if (ev.event === 'Stop' && cur.failAt && Math.abs(ev.at - cur.failAt) < FAIL_STOP_GRACE_MS && FAIL_STATES.has(cur.state)) { cur.lastEventAt = this.now(); this.states.set(id, cur); try { this.onEvent(id, ev); } catch {} return; }
+    if (ev.event === 'StopFailure') cur.failAt = ev.at; else if (ev.event === 'UserPromptSubmit') cur.failAt = 0;
+    if (ev.event === 'PreCompact') cur.compactTrigger = ev.trigger || null;
+    else if (ev.event === 'PostCompact') ev.compactTrigger = cur.compactTrigger || null;
+    const wasCompacting = !!cur.compacting;
     if (ev.event === 'Stop') cur.stopAt = ev.at;
     else if (ev.event === 'UserPromptSubmit') cur.stopAt = 0;
+    // "compactando" começa no PreCompact e termina no PostCompact (ou em qualquer outro evento, que já prova que acabou)
     cur.compacting = ev.event === 'PreCompact' ? ev.at : (ev.event === 'Notification' ? cur.compacting : 0);
     if (ev.transcript_path) cur.transcript = ev.transcript_path;
     cur.lastEventAt = ev.now = this.now();
@@ -307,7 +352,16 @@ class ClaudeHooks {
     this.states.set(id, cur);
     try { this.onEvent(id, ev); } catch {}
     const next = nextState(cur.state, ev, cur.state === 'waiting' ? cur.since : 0);
+    // v0.9 sinais: começou/terminou a compactação sem mudar o estado → avisa a tela (bolinha "compactando")
+    if ((!next || next === cur.state) && wasCompacting !== !!cur.compacting && cur.state) return this.set(id, cur.state, { message: cur.message || null, reset: cur.reset || null });
     if (!next || next === cur.state) return;
+    // v0.9 sinais: texto e hora de volta do limite
+    if (ev.event === 'StopFailure') {
+      const txt = [ev.error_details, ev.last_message].filter(Boolean).join(' ');
+      const msg = next === 'limit' ? 'limite de uso atingido' : next === 'auth' ? 'login expirado ou inválido: entre de novo no Claude (/login)' : `erro na resposta (${String(ev.error || 'desconhecido').replace(/^api_error:/, '').slice(0, 40)})`;
+      return this.set(id, next, { message: msg, reset: next === 'limit' ? resetHint(txt) : null });
+    }
+    if (ev.event === 'SessionEnd') return this.set(id, next, { message: 'conversa encerrada' });
     const message = ev.event === 'Notification' ? ev.message : ev.event === 'PermissionRequest' ? `quer permissão para usar ${ev.tool || 'uma ferramenta'}` : ASKS.has(ev.tool) ? (ev.tool === 'ExitPlanMode' ? 'plano para aprovar' : ev.tool === 'mcp__bancada__lista' ? 'tem uma lista para você marcar' : 'tem uma pergunta para você') : null;
     this.set(id, next, { message });
   }
@@ -336,7 +390,7 @@ class ClaudeHooks {
     else { a.running = false; }
   }
 
-  set(id, state, { message = null } = {}) {
+  set(id, state, { message = null, reset = null } = {}) {
     const cur = this.states.get(id) || {};
     const prev = cur.state || 'idle';
     const now = this.now();
@@ -344,13 +398,13 @@ class ClaudeHooks {
     const workedMs = (prev === 'working' || prev === 'background') && cur.workingSince ? now - cur.workingSince : 0;
     if (state === 'working' && prev !== 'working') cur.workingSince = ((prev === 'waiting' || prev === 'background') && cur.workingSince) ? cur.workingSince : now;
     if (state !== 'working' && state !== 'waiting' && state !== 'background') cur.workingSince = null;
-    Object.assign(cur, { state, since: now, message, lastEventAt: cur.lastEventAt || now });
+    Object.assign(cur, { state, since: now, message, reset, lastEventAt: cur.lastEventAt || now });
     this.states.set(id, cur);
-    this.onState({ id, state, prev, since: now, workedMs, message, transcript: cur.transcript || null });
+    this.onState({ id, state, prev, since: now, workedMs, message, reset, compacting: !!cur.compacting, transcript: cur.transcript || null });
   }
 
   // o usuário olhou o terminal: "terminou" vira normal
-  seen(id) { const s = this.states.get(id); if (s && (s.state === 'done' || s.state === 'unknown')) this.set(id, 'idle'); }
+  seen(id) { const s = this.states.get(id); if (s && (s.state === 'done' || s.state === 'unknown' || s.state === 'ended')) this.set(id, 'idle'); }
   // pty encerrou/foi fechado
   reset(id) {
     if (this.states.has(id)) { this.states.delete(id); this.onState({ id, state: 'off', prev: null, since: Date.now(), workedMs: 0 }); }
@@ -358,9 +412,9 @@ class ClaudeHooks {
     try { fs.unlinkSync(path.join(this.eventsDir, `${id}.log`)); } catch {}
   }
   get(id) { return this.states.get(id) || null; }
-  list() { return [...this.states.entries()].map(([id, s]) => ({ id, state: s.state, since: s.since, message: s.message || null })); }
+  list() { return [...this.states.entries()].map(([id, s]) => ({ id, state: s.state, since: s.since, message: s.message || null, reset: s.reset || null, compacting: !!s.compacting })); }
   // lista oficial de tarefas em segundo plano ainda rodando (do último Stop/SubagentStop), ou null se não veio
   background(id) { const s = this.states.get(id); return s && s.bg ? { at: s.bg.at, list: runningOf(s.bg.list) } : null; }
 }
 
-module.exports = { ClaudeHooks, parseLine, nextState, emitScript, emitScriptPs, pendingBackground, clipPayload, bgTasks, cmdExePath, cmdLauncher, hookCmd, CMD_UNSAFE };
+module.exports = { ClaudeHooks, parseLine, nextState, failState, resetHint, emitScript, emitScriptPs, pendingBackground, clipPayload, bgTasks, cmdExePath, cmdLauncher, hookCmd, CMD_UNSAFE };

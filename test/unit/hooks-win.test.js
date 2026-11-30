@@ -52,7 +52,7 @@ test('settings.json do Windows: cmd.exe /d /c hook.cmd <Evento>, async menos o S
   for (const [ev, [{ hooks: [x] }]] of Object.entries(s.hooks)) {
     assert.match(x.command, /[\\/]System32[\\/]cmd\.exe$/i);
     assert.deepEqual(x.args, ['/d', '/c', cmd, ev]);
-    assert.equal(x.async, ev === 'Stop' ? undefined : true, ev);
+    assert.equal(x.async, ['Stop', 'StopFailure', 'SessionEnd'].includes(ev) ? undefined : true, ev);
     assert.equal(x.timeout, 10);
   }
   assert.equal(fs.readFileSync(path.join(dir, 'hook.js'), 'utf8'), fs.readFileSync(path.join(__dirname, '../../app/main/hook.js'), 'utf8'));
