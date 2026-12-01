@@ -177,3 +177,10 @@ test('v0.8: voz e recorte de tela bloqueados no celular; a foto do celular conti
   assert.ok(BLOCKED_PREFIX.test('voice:x') && BLOCKED_PREFIX.test('shot:y') && !BLOCKED_PREFIX.test('attach:image'));
   assert.ok(!BLOCKED.has('attach:image'));
 });
+
+// pentest 2026-12-01 (variante do F-011 de 30/11): o celular também não cola imagem no terminal de login das IAs
+test('isLoginTerm: attach:image no terminal de login é barrado; nos outros, não', () => {
+  const { isLoginTerm } = require('../../app/main/remote');
+  assert.ok(isLoginTerm({ ch: 'attach:image', args: ['ai-login-claude', { b64: 'x' }] }));
+  assert.ok(!isLoginTerm({ ch: 'attach:image', args: ['t123', { b64: 'x' }] }));
+});

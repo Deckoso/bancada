@@ -136,7 +136,7 @@ function settingsArgsBad(args) {
   return bad.length ? `pelo celular só dá para mudar tema, Modo foco e dicas (não: ${bad.slice(0, 3).join(', ')})` : null;
 }
 // terminal de login das IAs (ai-login-*): nem abrir, nem digitar, nem ver pelo celular. v1.0 perm (F-011): também arquivar/fechar/reabrir/salvar
-const isLoginTerm = (m) => /^(pty:|terminals:(archive|unarchive|remove|save|newConversation|initialPrompt)$)/.test(m.ch) && m.args && (/^ai-login-/.test(String(m.args[0] && typeof m.args[0] === 'object' ? m.args[0].id : m.args[0])));
+const isLoginTerm = (m) => /^(pty:|terminals:(archive|unarchive|remove|save|newConversation|initialPrompt)$|attach:image$)/.test(m.ch) && m.args && (/^ai-login-/.test(String(m.args[0] && typeof m.args[0] === 'object' ? m.args[0].id : m.args[0])));
 
 // Arquivos que a página remota pode baixar (lista fechada; nada de caminho vindo do cliente)
 const STATIC = {
