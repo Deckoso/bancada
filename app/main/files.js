@@ -79,6 +79,21 @@ async function list(root, rel = '') {
 }
 
 // prévia de um arquivo: texto (até 512 KB), imagem (miniatura até 5 MB) ou "binário"
+// lê no máximo `max` bytes do começo de um ARQUIVO COMUM (pentest 2026-12-01: FIFO na pasta do projeto travava o processo
+// principal no open; arquivo novo enorme ia inteiro para a memória). O_NONBLOCK no open + fstat do MESMO fd (sem trocar o
+// arquivo entre conferir e ler). Devolve { buf, size }.
+function readHead(abs, max) {
+  const fd = fs.openSync(abs, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile()) { const e = new Error(st.isDirectory() ? 'é uma pasta' : 'não é um arquivo comum'); e.code = 'INVALID'; throw e; }
+    const len = Math.min(st.size, max);
+    const buf = Buffer.alloc(len);
+    let off = 0; while (off < len) { const n = fs.readSync(fd, buf, off, len - off, off); if (!n) break; off += n; }
+    return { buf: buf.subarray(0, off), size: st.size };
+  } finally { fs.closeSync(fd); }
+}
+
 function read(root, rel) {
   const abs = resolveInside(root, rel);
   const st = fs.statSync(abs);
@@ -86,13 +101,13 @@ function read(root, rel) {
   const ext = path.extname(abs).toLowerCase();
   if (IMAGE_EXT[ext]) {
     if (st.size > MAX_IMAGE) return { kind: 'binary', size: st.size, note: 'imagem grande demais para a prévia' };
-    return { kind: 'image', size: st.size, dataUrl: `data:${IMAGE_EXT[ext]};base64,${fs.readFileSync(abs).toString('base64')}` };
+    const { buf, size } = readHead(abs, MAX_IMAGE);
+    if (size > MAX_IMAGE) return { kind: 'binary', size, note: 'imagem grande demais para a prévia' };
+    return { kind: 'image', size, dataUrl: `data:${IMAGE_EXT[ext]};base64,${buf.toString('base64')}` };
   }
-  const len = Math.min(st.size, MAX_TEXT);
-  const buf = Buffer.alloc(len);
-  const fd = fs.openSync(abs, 'r'); fs.readSync(fd, buf, 0, len, 0); fs.closeSync(fd);
-  if (buf.subarray(0, 8192).includes(0)) return { kind: 'binary', size: st.size };
-  return { kind: 'text', size: st.size, text: buf.toString('utf8'), truncated: st.size > MAX_TEXT };
+  const { buf, size } = readHead(abs, MAX_TEXT);
+  if (buf.subarray(0, 8192).includes(0)) return { kind: 'binary', size };
+  return { kind: 'text', size, text: buf.toString('utf8'), truncated: size > MAX_TEXT };
 }
 
-module.exports = { resolveInside, list, read, git, IGNORE };
+module.exports = { resolveInside, list, read, readHead, git, IGNORE };
