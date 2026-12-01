@@ -73,6 +73,7 @@
     if (window.ChangesUI) window.ChangesUI.init({ openChanges: (pid) => { if (pid && S.activeId !== pid) { S.activeId = pid; B.projects.setActive(pid).catch(() => {}); renderHead(); } S.panelTab = 'changes'; save('bancada.panelTab', 'changes'); renderPanel(); } });
     if (window.PermUI) window.PermUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v0.9 permissão
     if (window.RetomarUI) window.RetomarUI.init();   // v1.0 retomar
+    if (window.ProductionUI) window.ProductionUI.init({ goProject: (pid) => go('project', pid) });   // v1.0 dash
     // v0.9 atenção: painel "Quem precisa de mim", Modo foco, resumo em lote, agentes demais e "esfriando"
     if (window.AttentionUI) window.AttentionUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid), goProject: (pid) => go('project', pid), onCooling: () => renderSide() });
     // v0.8: 🎤 no cabeçalho do painel (o texto cai no terminal sem Enter)
@@ -187,11 +188,14 @@
     document.body.classList.remove('m-side-open');
     if (projectId) { S.activeId = projectId; B.projects.setActive(projectId).catch(() => {}); }
     for (const v of ['project', 'today', 'inbox']) $(`#view-${v}`).classList.toggle('hidden', v !== view);
+    $('#view-prod').classList.toggle('hidden', view !== 'prod');   // v1.0 dash
+    if (view !== 'prod' && window.ProductionUI) window.ProductionUI.unmount();   // v1.0 dash
     $('#panel').classList.toggle('hidden', view !== 'project');
     renderSide();
     if (window.RetomarUI) { if (view === 'project' && projectId !== CHAT_ID) window.RetomarUI.mountOnde(S.activeId); else window.RetomarUI.unmountOnde(); }   // v1.0 retomar: "onde parei em 3 linhas"
     if (view === 'project') { renderHead(); renderPanel(); await showTerminals(opts); }
-    else { clear($('#proj-head')).appendChild(h('div', { class: 'head-title' }, h('h1', { text: view === 'today' ? 'Hoje' : 'Inbox' }))); }
+    else { clear($('#proj-head')).appendChild(h('div', { class: 'head-title' }, h('h1', { text: view === 'today' ? 'Hoje' : view === 'prod' ? 'Produção' : 'Inbox' }))); }
+    if (view === 'prod' && window.ProductionUI) window.ProductionUI.mount($('#view-prod'));   // v1.0 dash
     if (view === 'today') renderToday();
     if (view === 'inbox') renderInbox();
     if (window.HelpUI) window.HelpUI.tick();   // v0.9 nível: talvez seja hora de um balão de primeira vez
@@ -217,6 +221,8 @@
     bindMobile();
     $('#nav-today').addEventListener('click', () => go('today'));
     $('#nav-inbox').addEventListener('click', () => go('inbox'));
+    $('#nav-prod').addEventListener('click', () => go('prod'));   // v1.0 dash
+    { const pk = document.getElementById('prod-kbd'); if (pk && !window.__REMOTE) pk.textContent = T.prodKey; }   // v1.0 dash
     $('#shelf-toggle').addEventListener('click', () => { S.shelfOpen = !S.shelfOpen; renderSide(); });
     $('#btn-new-project').addEventListener('click', () => newProjectModal());
     $('#btn-guided').addEventListener('click', () => guidedModal());
@@ -228,6 +234,7 @@
       if (!(WIN && e.shiftKey) && ['1', '2', '3', '4', '5'].includes(k)) { const p = focusProjects()[Number(k) - 1]; if (p) { e.preventDefault(); go('project', p.id); } }
       if (sh && k === 't' && S.view === 'project') { e.preventDefault(); newTerminalModal(); }
       if (sh && k === 'j') { e.preventDefault(); go('today'); }
+      if (sh && k === 'd' && e.shiftKey) { e.preventDefault(); go('prod'); }   // v1.0 dash: Produção (⌘⇧D)
       if (sh && k === 'l' && window.RetomarUI) { e.preventDefault(); window.RetomarUI.openLembretes(S.view === 'project' ? proj(S.activeId) : null); }   // v1.0 retomar
       if (sh && k === 'n' && !window.__REMOTE) { e.preventDefault(); newChat(); }   // v0.9 conversa
       if (sh && (k === '\\' || (WIN && k === '|')) && S.view === 'project') { e.preventDefault(); splitMenu(); }
@@ -282,6 +289,7 @@
     if (!shelfProjects().length) sl.appendChild(h('div', { class: 'nav-empty', text: 'Estante vazia.' }));
     if (window.ChatUI) window.ChatUI.paint();   // v0.9 conversa
     $('#nav-today').classList.toggle('on', S.view === 'today');
+    $('#nav-prod').classList.toggle('on', S.view === 'prod');   // v1.0 dash
     $('#nav-inbox').classList.toggle('on', S.view === 'inbox');
     B.items.list('inbox').then(items => { $('#inbox-count').textContent = items.length || ''; }).catch(() => {});
     B.items.today(today()).then(items => { const open = items.filter(i => i.state !== 'done').length; $('#today-count').textContent = items.length ? `${items.length - open}/${items.length}` : ''; }).catch(() => {});
