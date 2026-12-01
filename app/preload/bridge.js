@@ -63,6 +63,8 @@ contextBridge.exposeInMainWorld('bancada', {
   retomar: { onde: call('retomar:onde'), ondeFechar: call('retomar:ondeFechar'), ondeAprovar: call('retomar:ondeAprovar'), onChanged: on('retomar:changed'), onDisparou: on('lembretes:disparou') },
   decisoes: { list: call('decisoes:list'), criar: call('decisoes:criar'), apagar: call('decisoes:apagar') },
   lembretes: { list: call('lembretes:list'), parse: call('lembretes:parse'), criar: call('lembretes:criar'), feito: call('lembretes:feito'), adiar: call('lembretes:adiar'), apagar: call('lembretes:apagar') },
+  // v1.0 orq
+  orq: { list: call('orq:list'), start: call('orq:start'), pasteInstruction: call('orq:pasteInstruction'), askResolve: call('orq:askResolve'), clearConflict: call('orq:clearConflict'), forget: call('orq:forget'), onChanged: on('orq:changed'), onOpen: on('orq:open') },
   asks: { list: call('asks:list'), answer: call('asks:answer'), answerLocal: call('asks:answerLocal'), dismiss: call('asks:dismiss'), onChanged: on('asks:changed') },
   // v0.9 conversa
   chats: { list: call('chats:list'), create: call('chats:create'), onChanged: on('chats:changed'), onWarn: on('chats:warn'), onOpen: on('chat:open') },

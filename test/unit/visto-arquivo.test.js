@@ -19,7 +19,7 @@ test('migração: aditiva — banco da versão anterior ganha seen e archived_at
   const p = first.createProject({ name: 'Antigo' });
   first.saveTerminal({ id: 'tOld', project_id: p.id, name: 'claude', cwd: null, startup: 'bancada:claude' });
   first.db.pragma('user_version = 4');                      // como estava antes da v0.9 (4 migrações)
-  first.db.exec('DROP TABLE seen; DROP TABLE tasks; DROP TABLE chats; DROP TABLE decisions; DROP TABLE reminders; ALTER TABLE terminals_layout DROP COLUMN archived_at;');
+  first.db.exec('DROP TABLE seen; DROP TABLE tasks; DROP TABLE chats; DROP TABLE decisions; DROP TABLE reminders; DROP TABLE split_parts; DROP TABLE splits; ALTER TABLE terminals_layout DROP COLUMN archived_at;');
   first.close();
   const again = open(file);
   assert.equal(again.db.pragma('user_version', { simple: true }) >= 5, true);
