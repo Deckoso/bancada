@@ -3,7 +3,7 @@
 'use strict';
 // Segurança: um .git/config de repositório baixado pode mandar o git rodar programa (fsmonitor, filtro, gpg…) num simples
 // status/log; a Bancada roda git sozinha em toda pasta de projeto → git-safe confere a config antes e pausa se for o caso.
-const { SAFE_GIT, check: gitSafe } = require('./git-safe');
+const { SAFE_GIT, BIN_CWD, check: gitSafe } = require('./git-safe');
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
@@ -21,7 +21,6 @@ function noHooksEnv(env) {
   return env;
 }
 // pasta do executável: nunca conteúdo de projeto (no Windows um git.exe na pasta atual seria achado primeiro — LC-WIN-01)
-const BIN_CWD = path.dirname(process.execPath);
 
 function run(root, args, { timeout = 8000, maxBuffer = 4 * 1024 * 1024, input, hooks = false } = {}) {
   const safe = gitSafe(root);

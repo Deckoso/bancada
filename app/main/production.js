@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
-const { SAFE_GIT, check: gitSafe } = require('./git-safe');
+const { SAFE_GIT, BIN_CWD, check: gitSafe } = require('./git-safe');
 const { aggregate } = require('./status');
 const { CHAT_PROJECT } = require('./db');
 
@@ -90,7 +90,7 @@ function commitTimes(dir, sinceMs) {
     if (!gitSafe(dir).ok) return resolve(null);
     const since = new Date(sinceMs).toISOString();
     execFile('git', [...SAFE_GIT, '-C', dir, 'log', '--branches', `--since=${since}`, '--format=%ct', '--no-merges', '--no-textconv', '--no-ext-diff', '-n', '5000', '--end-of-options', '--', '.'],
-      { timeout: GIT_TIMEOUT, maxBuffer: GIT_MAX_OUT, env: gitEnv(), windowsHide: true },
+      { cwd: BIN_CWD, timeout: GIT_TIMEOUT, maxBuffer: GIT_MAX_OUT, env: gitEnv(), windowsHide: true },
       (err, out) => resolve(err ? null : String(out).split('\n').map(s => Number(s) * 1000).filter(n => Number.isFinite(n) && n > 0)));
   });
 }
