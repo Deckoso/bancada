@@ -130,6 +130,8 @@ Baixe na página de [versões (Releases)](https://github.com/Deckoso/bancada/rel
 | Windows 10/11 (x64) | `Bancada-Setup-<versão>-windows-x64.exe` | "O Windows protegeu o computador" → **Mais informações → Executar assim mesmo**. Instala só para o seu usuário, sem senha de administrador. Detalhes: [docs/WINDOWS.md](docs/WINDOWS.md) |
 | Mac (Apple ou Intel, macOS 13+) | `Bancada-<versão>-universal-mac.dmg` | Arraste para **Aplicativos**; no 1º aviso, **Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim**. Passo a passo: [docs/PASSAR-A-BANCADA.md](docs/PASSAR-A-BANCADA.md) |
 
+Passo a passo para leigos (Mac Sequoia/Tahoe e Windows, com o que fazer quando o Windows não oferece "Executar assim mesmo"): **[docs/INSTALAR.md](docs/INSTALAR.md)**.
+
 Os dois instaladores não têm a assinatura paga da Microsoft/Apple; por isso o aviso na primeira vez. Para conferir o
 download, compare com o `SHA256SUMS.txt` da mesma Release (`shasum -a 256 <arquivo>` no Mac, `certutil -hashfile <arquivo> SHA256` no Windows).
 
