@@ -59,6 +59,8 @@ contextBridge.exposeInMainWorld('bancada', {
   codex: { state: call('codex:state'), onChanged: on('codex:changed') },
   // v0.9 sinais
   sinais: { openingContext: call('sinais:openingContext'), setOpeningContext: call('sinais:setOpeningContext') },
+  // v1.0 dash: painel de Produção
+  production: { snapshot: call('production:snapshot'), setStuckDays: call('production:setStuckDays') },
   // v1.0 retomar
   retomar: { onde: call('retomar:onde'), ondeFechar: call('retomar:ondeFechar'), ondeAprovar: call('retomar:ondeAprovar'), onChanged: on('retomar:changed'), onDisparou: on('lembretes:disparou') },
   decisoes: { list: call('decisoes:list'), criar: call('decisoes:criar'), apagar: call('decisoes:apagar') },

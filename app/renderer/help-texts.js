@@ -55,6 +55,12 @@
       'aba-files': 'Os arquivos do projeto. Clique num para ler.',
       'aba-changes': 'O que a IA mudou nos arquivos desde a última vez que você guardou.',
       'aba-office': 'Mostra o que cada IA está fazendo agora, como num escritório.',
+      // v1.0 dash
+      'producao': `O painel para olhar de manhã: como anda cada projeto, o que está parado, quanto você produziu e quanto sobra do limite das IAs. Atalho: ${T.win ? 'Ctrl+Shift+D' : '⌘⇧D'}.`,
+      'producao-atualizar': 'Refaz as contas agora. Sem clicar, a Bancada guarda o resultado por 5 minutos para não pesar.',
+      'producao-dias': 'Depois de quantos dias sem mexer um projeto em foco aparece como parado.',
+      'producao-projeto': 'Abre este projeto.',
+      'producao-escala': 'Troca os gráficos entre os últimos 14 dias e as últimas 8 semanas.',
       // v1.0 retomar
       'aba-decisions': 'As decisões que você já aprovou neste projeto, com busca. A IA lê elas ao abrir o projeto, para não perguntar tudo de novo.',
       'onde-fechar': 'Esconde este resumo até amanhã.',

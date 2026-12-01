@@ -23,6 +23,8 @@
     <div id="update-note" class="update-note hidden" role="status"></div>
     <nav id="nav">
       <button class="nav-item" data-help="hoje" data-view="today" id="nav-today"><span class="ic">☀︎</span><span>Hoje</span><span class="count" id="today-count"></span></button>
+      <!-- v1.0 dash: painel de produção -->
+      <button class="nav-item" data-help="producao" data-view="prod" id="nav-prod"><span class="ic">▦</span><span>Produção</span><span class="kbd" id="prod-kbd"></span></button>
       <!-- v0.9 conversa: Conversa Simples (sempre à vista; no celular só a lista) -->
       <button class="nav-item" id="btn-new-chat" data-help="conversa-nova" data-tip-anchor="conversa-nova" title="Nova conversa: pergunte, pesquise ou comece uma ideia sem escolher projeto nem pasta"><span class="ic">＋</span><span>Nova conversa</span><span class="kbd" id="chat-kbd"></span></button>
       <div id="chat-list" data-help="conversas"></div>
@@ -59,6 +61,7 @@
     </section>
     <section id="view-today" class="view hidden"></section>
     <section id="view-inbox" class="view hidden"></section>
+    <section id="view-prod" class="view hidden"></section><!-- v1.0 dash -->
   </main>
 
   <aside id="panel"></aside>
@@ -84,6 +87,7 @@
 <script src="changes-ui.js"></script>
 <script src="asks-ui.js"></script>
 <script src="retomar-ui.js"></script>
+<script src="production-ui.js"></script>
 <script src="perm-ui.js"></script>
 <script src="approvals-ui.js"></script>
 <script src="denials-ui.js"></script>

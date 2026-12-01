@@ -105,6 +105,7 @@
     voiceKey: PC ? 'Ctrl+Shift+M' : '⌘⇧M',
     shotKey: PC ? 'Ctrl+Shift+R' : '⌘⇧R',
     attnKey: PC ? 'Ctrl+Shift+P' : '⌘⇧P',                   // v0.9 atenção: painel "Quem precisa de mim" (⌘K já limpa o terminal)
+    prodKey: PC ? 'Ctrl+Shift+D' : '⌘⇧D',                   // v1.0 dash: tela Produção
     screenHelp: PC ? '' : 'Ajustes do Sistema → Privacidade e Segurança → Gravação de Tela e Áudio do Sistema → ligue a Bancada. Depois feche e abra a Bancada.',
     shotTool: PC ? 'Ferramenta de Captura' : 'seletor de recorte do Mac',
     // celular: o navegador só libera o microfone em HTTPS, e o acesso remoto é HTTP dentro do Tailscale

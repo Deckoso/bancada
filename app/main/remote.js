@@ -55,7 +55,9 @@ const BLOCKED = new Set(['app:pickFolder', 'app:openInCursor', 'app:importPrompt
   // marcado: só no computador (o celular aprova a decisão que a IA propôs pelo cartão (approvals:approve), e marca o lembrete como feito ou adia)
   'decisoes:criar', 'decisoes:apagar', 'lembretes:apagar',
   // v1.0 perm: colar a autorização de uma ação barrada no terminal é decisão tomada no computador
-  'denials:allowOnce']);
+  'denials:allowOnce',
+  // v1.0 dash: mudar o "parado há X dias" é ajuste do computador (ver a Produção pode: production:snapshot, em REMOTE_OK)
+  'production:setStuckDays']);
 // e qualquer canal novo dessas famílias, mesmo que esquecido na lista acima
 const BLOCKED_PREFIX = /^(voice|shot|update):/;   // v0.9 github: github:* é bloqueado por lista, exceto github:estado
 BLOCKED.add('win:health');   // v1.0 win: estado do Windows (Controle Inteligente de Aplicativos) é do computador
@@ -105,6 +107,8 @@ const REMOTE_OK = new Set([
   'approvals:list', 'approvals:approve', 'approvals:discard',
   // v1.0 perm: o celular vê e dispensa o aviso "a IA foi barrada"; "deixar desta vez" (denials:allowOnce) é só do computador
   'denials:list', 'denials:dismiss',
+  // v1.0 dash: painel de Produção, só leitura (números do banco, do git e da barra de status; nada é escrito nem aberto)
+  'production:snapshot',
 ]);
 // v0.9 permissão: o celular só responde com (id do pedido, "allow" | "deny") — nada de "always" nem argumento a mais
 const PERM_ID_RE = /^[A-Za-z0-9_-]{1,80}~p\d{9,13}-\d{1,10}$/;
@@ -127,7 +131,7 @@ const isLoginTerm = (m) => /^(pty:|terminals:(archive|unarchive|remove|save|newC
 // Arquivos que a página remota pode baixar (lista fechada; nada de caminho vindo do cliente)
 const STATIC = {
   '/': 'index.html', '/index.html': 'index.html', '/styles.css': 'styles.css', '/dom.js': 'dom.js', '/dnd.js': 'dnd.js',
-  '/terminals.js': 'terminals.js', '/layout.js': 'layout.js', '/files-panel.js': 'files-panel.js', '/asks-ui.js': 'asks-ui.js', '/office-model.js': 'office-model.js', '/voice-gesture.js': 'voice-gesture.js', '/voice-ui.js': 'voice-ui.js', '/camera-ui.js': 'camera-ui.js', '/github-ui.js': 'github-ui.js', '/activity-ui.js': 'activity-ui.js', '/app.js': 'app.js', '/remote-bridge.js': 'remote-bridge.js', '/mobile.css': 'mobile.css', '/perm-ui.js': 'perm-ui.js', '/attention-ui.js': 'attention-ui.js', '/chat-ui.js': 'chat-ui.js', '/glossario.js': 'glossario.js', '/diff-comments.js': 'diff-comments.js', '/changes-ui.js': 'changes-ui.js', '/retomar-ui.js': 'retomar-ui.js',
+  '/terminals.js': 'terminals.js', '/layout.js': 'layout.js', '/files-panel.js': 'files-panel.js', '/asks-ui.js': 'asks-ui.js', '/office-model.js': 'office-model.js', '/voice-gesture.js': 'voice-gesture.js', '/voice-ui.js': 'voice-ui.js', '/camera-ui.js': 'camera-ui.js', '/github-ui.js': 'github-ui.js', '/activity-ui.js': 'activity-ui.js', '/app.js': 'app.js', '/remote-bridge.js': 'remote-bridge.js', '/mobile.css': 'mobile.css', '/perm-ui.js': 'perm-ui.js', '/attention-ui.js': 'attention-ui.js', '/chat-ui.js': 'chat-ui.js', '/glossario.js': 'glossario.js', '/diff-comments.js': 'diff-comments.js', '/changes-ui.js': 'changes-ui.js', '/retomar-ui.js': 'retomar-ui.js', '/production-ui.js': 'production-ui.js',
   '/vendor/xterm.js': 'vendor/xterm.js', '/vendor/xterm.css': 'vendor/xterm.css', '/vendor/addon-fit.js': 'vendor/addon-fit.js',
   '/vendor/addon-web-links.js': 'vendor/addon-web-links.js', '/vendor/addon-unicode11.js': 'vendor/addon-unicode11.js', '/vendor/aurora-tokens.css': 'vendor/aurora-tokens.css',
   '/office3d.js': 'office3d.js', '/md-view.js': 'md-view.js', '/vendor/three/three.module.js': 'vendor/three/three.module.js', '/vendor/three/three.core.js': 'vendor/three/three.core.js', '/vendor/three/OrbitControls.js': 'vendor/three/OrbitControls.js',

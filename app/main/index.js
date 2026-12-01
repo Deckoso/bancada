@@ -31,6 +31,7 @@ const { AttentionSources } = require('./attention-sources');   // v0.9 permissã
 const { AttentionHub } = require('./attention-hub');   // v0.9 atenção: fila, resumo em lote, agentes demais, esfriando
 const { NotifyGate } = require('./notify-gate');       // v0.9 atenção: Modo foco
 const { Retomar } = require('./retomar');                // v1.0 retomar: onde parei, decisões, lembretes
+const { Production } = require('./production');          // v1.0 dash: painel de produção
 const { AiTools, IDS: AI_IDS, firstProjectDir } = require('./ai-tools');
 const files = require('./files');
 const links = require('./links');
@@ -122,6 +123,7 @@ attachMain(log, { app, crashReporter: require('electron').crashReporter });
 let changes;   // v1.0 diff
 let ai, store, ptys, reader, summarizer, morning, engines, remote, hooks, asks, mainWin, captureWin, tray;
 let retomar = null;   // v1.0 retomar
+let production = null;   // v1.0 dash
 let activity = null;
 let pulse = null;
 let servers = null;   // v0.6: sala de servidores do Escritório
@@ -584,6 +586,10 @@ function registerIpc() {
   handle('lembretes:adiar', (id, quando) => retomar.lembreteAdiar(v.id(id), v.text(quando, 10)));
   handle('lembretes:apagar', (id) => retomar.lembreteApagar(v.id(id)));
   // ---- v1.0 retomar (fim) ----
+  // ---- v1.0 dash (E8): tela Produção. production:snapshot é só leitura (REMOTE_OK); mudar o "parado há X dias" é do computador ----
+  handle('production:snapshot', (o) => production.snapshot({ force: !!(o && o.force === true) }));
+  handle('production:setStuckDays', (n) => { const d = production.setStuckDays(v.int(n, 1, 60)); return d; });
+  // ---- v1.0 dash (fim) ----
   // v0.9 conversa: Conversa Simples (a lista vale no celular; criar é só do computador)
   handle('chats:list', () => chats.list());
   handle('chats:create', (o) => {
@@ -1124,6 +1130,9 @@ app.whenReady().then(() => {
   // v1.0 retomar: lembretes avisam pelo sistema (portão do Modo foco NÃO se aplica: foi a pessoa que pediu a hora) e entram na fila de atenção
   retomar = new Retomar({ store, approvals, send: (ch, d) => send(ch, d), onChange: () => { if (attn) attn.touch(); },
     notify: (title, body, payload) => { if (!Notification.isSupported()) return; const n = new Notification({ title, body }); n.on('click', () => { showMain(); sendLocal('attention:open', true); /* a fila mostra o lembrete */ }); n.show(); } });
+  // v1.0 dash: produção — amostra a cada 30 s quem trabalha (horas de agente) e calcula o painel sob demanda, com cache
+  production = new Production({ store, limitsDir: path.join(USER_DIR, 'hooks'), codex: () => (codex ? codex.state() : null), attention: () => (attn ? attn.snapshot() : null),
+    busyTerms: () => { const ids = new Set((hooks ? hooks.list() : []).filter(x => x.state === 'working').map(x => x.id)); for (const t of (ptys ? ptys.list() : [])) if (activity && activity.busy(t.id)) ids.add(t.id); return [...ids]; } }).start();   // trabalhando = o Claude diz "working" ou há ferramenta/tarefa/agente rodando
   asks = new AskBroker({ approvals, chat: chats, retomar, dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => { send('asks:changed', list); if (attn) attn.touch(); },
     onItems: (pid) => send('data:changed', { kind: 'items', project_id: pid }),
     // a conversa que perguntou morreu: a resposta vai como mensagem (colagem + Enter) — SÓ se o Claude ainda é o programa
@@ -1211,6 +1220,7 @@ app.on('will-quit', () => {
   if (changes) changes.stop();   // v1.0 diff
   if (morning) morning.stop();
   if (retomar) retomar.stop();   // v1.0 retomar
+  if (production) production.stop();   // v1.0 dash
   if (gate) gate.clear();   // v0.9 atenção
   if (feedback) feedback.stop();
   if (voice) voice.shutdown();   // download, transcrição em andamento e o WAV dela
