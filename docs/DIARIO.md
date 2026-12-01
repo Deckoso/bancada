@@ -17,6 +17,15 @@ Formato:
 
 ---
 
+## 2026-12-01 (publicação 1.0.1) — Deckoso (Claude)
+- **Mudou:** a 1.0.1 entrou no `main` como commit único `4e3b19c` (árvore idêntica ao fim do branch `v1.0`, que já continha
+  a 0.9) e saiu na Release **v1.0.1** (latest) com exe/blockmap, dmg/zip universal, `latest*.yml` + `.sig` e `SHA256SUMS.txt`.
+  PRs #1 e #2 fechados apontando para esse commit.
+- **Testado:** CI Mac + Windows verde no `6e06a0a` (a 1ª tentativa do Windows caiu no download do whisper.cpp, "HTTP 618",
+  e passou ao reexecutar); gitleaks sem achados nos 109 commits; download sem login confere com o `SHA256SUMS.txt`.
+- **Pendente:** Windows real do pai (CP-1) recebendo pelo atualizador; iPhone (CP-5).
+- **Para a outra pessoa:** a revisão de segurança que estava no PR #1 pode ser feita direto sobre o `main`.
+
 ## 2026-12-01 (1.0.1) — Deckoso (Claude)
 - **Mudou:** (1) `--add-dir` das pastas extras trocado por `permissions.additionalDirectories` num arquivo de ajustes por
   terminal (`hooks/launch/<id>.json` = cópia do `hooks/settings.json` + as pastas): `app/main/launch-dirs.js` (novo),
