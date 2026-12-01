@@ -72,6 +72,7 @@
     // v1.0 diff: cartão "o que mudou" ao fim do turno; "Ver mudanças" abre a aba Mudanças do projeto
     if (window.ChangesUI) window.ChangesUI.init({ openChanges: (pid) => { if (pid && S.activeId !== pid) { S.activeId = pid; B.projects.setActive(pid).catch(() => {}); renderHead(); } S.panelTab = 'changes'; save('bancada.panelTab', 'changes'); renderPanel(); } });
     if (window.PermUI) window.PermUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v0.9 permissão
+    if (window.RetomarUI) window.RetomarUI.init();   // v1.0 retomar
     // v0.9 atenção: painel "Quem precisa de mim", Modo foco, resumo em lote, agentes demais e "esfriando"
     if (window.AttentionUI) window.AttentionUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid), goProject: (pid) => go('project', pid), onCooling: () => renderSide() });
     // v0.8: 🎤 no cabeçalho do painel (o texto cai no terminal sem Enter)
@@ -188,6 +189,7 @@
     for (const v of ['project', 'today', 'inbox']) $(`#view-${v}`).classList.toggle('hidden', v !== view);
     $('#panel').classList.toggle('hidden', view !== 'project');
     renderSide();
+    if (window.RetomarUI) { if (view === 'project' && projectId !== CHAT_ID) window.RetomarUI.mountOnde(S.activeId); else window.RetomarUI.unmountOnde(); }   // v1.0 retomar: "onde parei em 3 linhas"
     if (view === 'project') { renderHead(); renderPanel(); await showTerminals(opts); }
     else { clear($('#proj-head')).appendChild(h('div', { class: 'head-title' }, h('h1', { text: view === 'today' ? 'Hoje' : 'Inbox' }))); }
     if (view === 'today') renderToday();
@@ -226,6 +228,7 @@
       if (!(WIN && e.shiftKey) && ['1', '2', '3', '4', '5'].includes(k)) { const p = focusProjects()[Number(k) - 1]; if (p) { e.preventDefault(); go('project', p.id); } }
       if (sh && k === 't' && S.view === 'project') { e.preventDefault(); newTerminalModal(); }
       if (sh && k === 'j') { e.preventDefault(); go('today'); }
+      if (sh && k === 'l' && window.RetomarUI) { e.preventDefault(); window.RetomarUI.openLembretes(S.view === 'project' ? proj(S.activeId) : null); }   // v1.0 retomar
       if (sh && k === 'n' && !window.__REMOTE) { e.preventDefault(); newChat(); }   // v0.9 conversa
       if (sh && (k === '\\' || (WIN && k === '|')) && S.view === 'project') { e.preventDefault(); splitMenu(); }
     });
@@ -326,6 +329,7 @@
       actions.appendChild(h('button', { 'data-help': 'tarefas-abertas', class: `aurora-btn aurora-btn--glass sm ${orph ? 'task-warn' : ''}`, title: 'Tarefas isoladas deste projeto', onclick: () => tasksModal(p) }, `Tarefas · ${myTasks.length}${orph ? ` (${orph} sem pasta)` : ''}`));
     }
     if (dir && !window.__REMOTE) actions.appendChild(h('button', { 'data-help': 'abrir-cursor', class: 'aurora-btn aurora-btn--glass sm', onclick: () => B.app.openInCursor(dir).catch(e => toast(e.message)) }, 'Abrir no Cursor'));
+    if (window.RetomarUI) actions.appendChild(window.RetomarUI.lembrarButton(p));   // v1.0 retomar
     actions.appendChild(h('button', { 'data-help': 'ajustes-projeto', class: 'aurora-btn aurora-btn--glass sm icon', title: 'Ajustes do projeto', onclick: () => projectSettingsModal(p) }, '⋯'));
     head.appendChild(actions);
   }
@@ -899,9 +903,16 @@
     }
     // abas do painel: Projeto (cartões) · Arquivos · Mudanças (E2)
     const seg = h('div', { class: 'panel-seg' });
-    const tabsDef = [['project', 'Projeto'], ['files', 'Arquivos'], ['changes', 'Mudanças'], ['office', 'Escritório']];
+    const tabsDef = [['project', 'Projeto'], ['files', 'Arquivos'], ['changes', 'Mudanças'], ['office', 'Escritório'], ['decisions', 'Decisões']];   // v1.0 retomar: + Decisões
     for (const [k, l] of tabsDef) seg.appendChild(h('button', { 'data-help': 'aba-' + k, class: `seg-btn ${S.panelTab === k ? 'on' : ''}`, dataset: { k }, onclick: () => { S.panelTab = k; save('bancada.panelTab', k); renderPanel(); } }, l));
     panel.appendChild(seg);
+    if (S.panelTab === 'decisions' && window.RetomarUI) {   // v1.0 retomar
+      if (window.ActivityUI) window.ActivityUI.Office.unmount(); if (window.FilesPanel) window.FilesPanel.stop();
+      const host = h('div', { class: 'dec-host' });
+      panel.appendChild(host);
+      window.RetomarUI.renderDecisoes(host, p);
+      return;
+    }
     if (S.panelTab === 'office' && window.ActivityUI) {
       if (window.FilesPanel) window.FilesPanel.stop();
       const host = h('div', { class: 'office-host' });

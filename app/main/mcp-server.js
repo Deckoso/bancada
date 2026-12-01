@@ -139,6 +139,36 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { projeto: { type: 'string' } }, required: ['projeto'] },
   },
   // v0.9 conversa (fim)
+  // v1.0 retomar (D-1): o que a IA propõe só vale depois que a pessoa aprova o cartão
+  {
+    name: 'decisao',
+    description: 'Propõe GUARDAR uma DECISÃO do projeto deste terminal (algo que ficou decidido e não deve ser rediscutido: tecnologia escolhida, ' +
+      'regra de negócio, o que NÃO fazer). Abre um cartão; só se a pessoa aprovar a decisão vai para o DECISOES.md do projeto e passa a entrar no ' +
+      'contexto das próximas sessões. Use só para decisões de verdade (no máximo 1 por vez, frase curta), nunca para tarefas. Espera a resposta.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        decisao: { type: 'string', description: 'A decisão, numa frase curta. Ex.: "Usar SQLite em vez de Postgres"' },
+        porque: { type: 'string', description: 'O motivo, em 1 ou 2 frases' },
+      },
+      required: ['decisao', 'porque'],
+    },
+  },
+  {
+    name: 'lembrete',
+    description: 'Propõe um LEMBRETE com hora. Abre um cartão mostrando a data entendida; só se a pessoa aprovar ele é agendado (a Bancada avisa na hora, ' +
+      'inclusive se estiver fechada na hora e abrir depois). "quando" em português: "amanhã às 10h", "daqui 2 horas", "sexta 15h", "15/12 às 9h". ' +
+      'Use quando a pessoa pedir "me lembra de…". Espera a resposta.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        texto: { type: 'string', description: 'Do que lembrar, curto. Ex.: "testar o login"' },
+        quando: { type: 'string', description: 'Quando, em português. Ex.: "amanhã às 10h"' },
+      },
+      required: ['texto', 'quando'],
+    },
+  },
+  // v1.0 retomar (fim)
 ];
 
 let seq = 0;

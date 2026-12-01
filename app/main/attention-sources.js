@@ -24,8 +24,8 @@ function waitingReason(message) {
 
 class AttentionSources {
   // perm · asks · hooks: os módulos de origem · store: db (terminal arquivado, "já vi", projeto) · now: relógio
-  constructor({ perm = null, asks = null, hooks = null, store = null, now = Date.now } = {}) {
-    Object.assign(this, { perm, asks, hooks, store, now });
+  constructor({ perm = null, asks = null, hooks = null, store = null, now = Date.now, lembretes = null } = {}) {
+    Object.assign(this, { perm, asks, hooks, store, now, lembretes });   // v1.0 retomar: lembretes() → vencidos que esperam a pessoa
     this.subs = new Set(); this.deb = null;
   }
 
@@ -56,7 +56,8 @@ class AttentionSources {
         if (s.since > this.lastSeen(s.id)) unseen.push({ kind: 'done', term: s.id, project, since: s.since });
       }
     }
-    return { at: now, permissions, asks, waiting, errors, unseen };
+    let reminders = []; try { reminders = this.lembretes ? this.lembretes() : []; } catch {}   // v1.0 retomar
+    return { at: now, permissions, asks, waiting, errors, unseen, reminders };
   }
   lastSeen(term) { try { return this.store ? this.store.lastSeen(term) : 0; } catch { return 0; } }
 

@@ -59,6 +59,8 @@ function buildQueue(snap, { now = Date.now(), label = () => ({}) } = {}) {
     const when = e.kind === 'limit' && (e.reset || e.resetsAt) ? ` · zera às ${e.reset || hhmm(e.resetsAt)}` : '';
     push(RANK.error, e.kind, { ...e, id: e.term, title: e.message || what, reason: what + when });
   }
+  // v1.0 retomar: lembrete que venceu e a pessoa ainda não resolveu entra como "pergunta aberta" (sem culpa: sem 'atrasado')
+  for (const r of snap.reminders || []) push(RANK.open, 'reminder', { ...r, since: r.at, title: r.title, reason: r.late ? `lembrete (a Bancada estava fechada) · ${spanText(now - r.at)}` : `lembrete · ${spanText(now - r.at)}` });
   for (const d of snap.unseen || []) push(RANK.done, 'done', { ...d, id: d.term, title: 'Terminou', reason: `terminou há ${spanText(now - d.since)}` });
   out.sort((a, b) => a.rank - b.rank || a.since - b.since || (a.key < b.key ? -1 : 1));
   return { items: out.slice(0, MAX_QUEUE), total: out.length };

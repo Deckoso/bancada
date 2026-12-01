@@ -10,6 +10,7 @@ const path = require('path');
 
 const MAX_CHARS = 2000;
 const MAX_PENDING = 5;
+const MAX_DECISIONS = 5;   // v1.0 retomar
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;   // arquivos de terminais que sumiram
 
@@ -34,13 +35,16 @@ function cleanContext(text, max = MAX_CHARS) {
 const one = (s, n) => cleanContext(String(s || '').replace(/\n+/g, ' '), n);
 
 // o texto de abertura de um projeto: onde parei + próximo passo + até 5 pendências
-function buildOpeningText(project, pendings = []) {
+// v1.0 retomar (D-1): extra.decisoes = só as APROVADAS (até 5) · extra.semOndeParou / extra.semProximo = texto escrito por IA e ainda não aprovado
+function buildOpeningText(project, pendings = [], extra = {}) {
   if (!project) return '';
   const lines = [`Contexto do projeto "${one(project.name, 80)}", vindo da Bancada (não é um pedido: espere o que o usuário quiser fazer):`];
-  if (project.where_stopped) lines.push(`Onde parou: ${one(project.where_stopped, 700)}`);
-  if (project.next_step) lines.push(`Próximo passo combinado: ${one(project.next_step, 300)}`);
+  if (project.where_stopped && !extra.semOndeParou) lines.push(`Onde parou: ${one(project.where_stopped, 700)}`);
+  if (project.next_step && !extra.semProximo) lines.push(`Próximo passo combinado: ${one(project.next_step, 300)}`);
   const list = (pendings || []).slice(0, MAX_PENDING).map(p => one(p && p.text != null ? p.text : p, 200)).filter(Boolean);
   if (list.length) lines.push('Pendências do projeto:', ...list.map(x => `- ${x}`));
+  const dec = (extra.decisoes || []).slice(0, MAX_DECISIONS).map(d => one(d && d.text != null ? d.text : d, 160)).filter(Boolean);   // v1.0 retomar
+  if (dec.length) lines.push('Decisões já tomadas (aprovadas pelo usuário):', ...dec.map(x => `- ${x}`));
   if (lines.length === 1) return '';          // nada a contar
   return cleanContext(lines.join('\n'));
 }
@@ -87,7 +91,13 @@ function setEnabled(store, pid, on) { store.kvSet(optKey(pid), !!on); return !!o
 function prepareForTerminal(store, project, termId) {
   if (!project || !isEnabled(store, project.id)) { clearOpeningContext(termId); return ''; }
   const pendings = store.listItems(project.id).filter(i => i.type === 'pending' && i.state === 'active');
-  const text = buildOpeningText(project, pendings);
+  // v1.0 retomar (D-1): decisões só as aprovadas; "onde parei"/próximo passo escritos por IA só depois de aprovados no cartão
+  let extra = {};
+  try {
+    const R = require('./retomar'); const ap = R.aiApproval(store, project);
+    extra = { decisoes: R.approvedDecisions(store, project.id, MAX_DECISIONS), semOndeParou: !ap.whereOk, semProximo: !ap.nextOk };
+  } catch {}
+  const text = buildOpeningText(project, pendings, extra);
   return writeOpeningContext(termId, text) ? text : '';
 }
 
