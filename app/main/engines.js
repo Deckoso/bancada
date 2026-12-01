@@ -8,6 +8,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { isTrusted } = require('./opening-context');   // v1.0 perm
 const compat = require('./claude-compat');             // v1.0 perm
+const launchDirs = require('./launch-dirs');           // v1.0.1
 
 const MAX_READ = 8 * 1024;
 const MAX_FILES = 400;
@@ -178,7 +179,9 @@ function launchSpec({ store, terminal, project, promptDir, hooksSettings = null,
   // v0.9 conversa: chat = { appendFile } (Conversa Simples: o papel do agente central) · openingContext = texto de abertura (levar/criar projeto)
   chat = null, openingContext = null,
   // v1.0 perm (T3.2, D-2/D-3): nível da pessoa ('iniciante' | 'intermediario'; quem chama passa 'iniciante' se ainda não escolheu) e versão do Claude ([a,b,c] | null)
-  level = 'intermediario', claudeVersion = null }) {
+  level = 'intermediario', claudeVersion = null,
+  // v1.0.1: pasta onde ficam os ajustes por terminal (hooks + additionalDirectories) e leitor de confiança (injetável nos testes)
+  launchSettingsDir = null, trusts = launchDirs.claudeTrustsDir }) {
   const engineCfg = isolated ? null : store.engineFor(project);
   // v0.9 várias pastas: o terminal guarda a pasta escolhida (só vale se ainda é uma pasta do projeto)
   const chosen = terminal.cwd && (project.paths || []).includes(terminal.cwd) ? terminal.cwd : null;
@@ -216,10 +219,20 @@ function launchSpec({ store, terminal, project, promptDir, hooksSettings = null,
     if (beginner) { if (compat.supportsAutoMode(claudeVersion)) { flag('--permission-mode'); val('auto'); permissionMode = 'auto'; } }
     else if (terminal.skip_perms) { flag('--dangerously-skip-permissions'); permissionMode = 'bypassPermissions'; }   // escolha do usuário, por terminal
     // no motor, a pasta do projeto entra por --add-dir; sem motor, o Claude já roda dentro dela
-    if (projDir && engine) { flag('--add-dir'); val(projDir); }
-    for (const d of extraDirs) { flag('--add-dir'); val(d); }          // ex.: anexos/ (imagens coladas no terminal)
+    // v1.0.1: --add-dir de pasta que o Claude ainda não confia abre o diálogo "Adding a new directory" a CADA --resume (a resposta vale só pela sessão;
+    // o padrão do diálogo é "No, exit"). Por isso essas pastas vão em permissions.additionalDirectories do arquivo --settings (mesmo acesso a arquivos,
+    // sem diálogo). A pasta do projeto, no motor, já confiada pelo Claude continua em --add-dir (assim as skills/commands dela seguem carregando).
+    const viaSettings = []; const viaFlag = [];
+    if (projDir && engine) (launchSettingsDir && hooksSettings && !trusts(projDir) ? viaSettings : viaFlag).push(projDir);
+    for (const d of extraDirs) (launchSettingsDir && hooksSettings ? viaSettings : viaFlag).push(d);   // ex.: anexos/ (imagens coladas no terminal)
+    let settingsFile = hooksSettings;
+    if (viaSettings.length) {
+      const own = launchDirs.settingsWithDirs(hooksSettings, viaSettings, path.join(launchSettingsDir, `${terminal.id}.json`));
+      if (own) settingsFile = own; else viaFlag.push(...viaSettings);   // não deu para gravar: volta ao --add-dir (melhor perguntar do que sem acesso)
+    }
+    for (const d of viaFlag) { flag('--add-dir'); val(d); }
     // hooks da Bancada (estado trabalhando/esperando/terminou) SOMAM aos do motor; os settings da athena não são tocados
-    if (hooksSettings) { flag('--settings'); val(hooksSettings); }
+    if (settingsFile) { flag('--settings'); val(settingsFile); }
     if (bridge) {
       flag('--mcp-config'); val(bridge.mcpConfig(terminal.id, project.id));
       if (bridge.pluginDir) { flag('--plugin-dir'); val(bridge.pluginDir); }

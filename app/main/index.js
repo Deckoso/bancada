@@ -525,7 +525,7 @@ function registerIpc() {
       if (row.startup === 'bancada:claude' && !chatRow) { try { openingContext.prepareForTerminal(store, project, row.id); if (approvals) { openingContext.proposeUntrusted(approvals, project, row.id); proposeLegacyPendings(approvals, store, project.id, row.id); } /* v1.0 perm */ } catch (e) { log.warn('main', 'contexto de abertura: ' + errText(e)); } }
       seenTerm(row.id);   // v0.9 permissão: abrir o terminal = ver
       if (row.startup === 'bancada:claude') await syncClaudeVersion();   // v1.0 perm: hooks e modo conforme a versão instalada (cache: instantâneo)
-      const spec = launchSpec({ store, terminal: row, project: chatRow ? store.getProject(CHAT_PROJECT) : project, workDir: task ? task.path : null, isolated: !!task, task, promptDir: path.join(USER_DIR, 'foco'), hooksSettings: hooks.settingsFile,
+      const spec = launchSpec({ store, terminal: row, project: chatRow ? store.getProject(CHAT_PROJECT) : project, workDir: task ? task.path : null, isolated: !!task, task, promptDir: path.join(USER_DIR, 'foco'), hooksSettings: hooks.settingsFile, launchSettingsDir: path.join(USER_DIR, 'hooks', 'launch'), /* v1.0.1 */
         extraDirs: chatRow ? [ANEXOS_DIR, chats.dataDir] : [ANEXOS_DIR], chat: chatRow ? { appendFile: chats.agentFile() } : null, openingContext: chats ? chats.takeContext(row.id) : null,
         bins: { claude: ai.find('claude'), codex: ai.find('codex'), google: ai.find('google') },
         bridge: { mcpConfig: (tid, pid) => asks.configFor(tid, pid), pluginDir: path.join(USER_DIR, PLUGIN_DIR_NAME) }, initialPrompt,
