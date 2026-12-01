@@ -49,11 +49,16 @@ function physicalSize(display) {
 }
 
 // qual captura é de qual monitor: pelo display_id; sem id, pela ordem
-function sourceFor(sources, display, index) {
+// v1.0 win: no Windows o display_id às vezes vem numa numeração que não bate com a de screen.getAllDisplays() (placa de vídeo,
+// área de trabalho remota). Se NENHUM id da captura casa com NENHUM monitor, a ordem decide, em vez de desistir e cair na
+// Ferramenta de Captura sem aviso. `displays` é opcional (quem não passa mantém o comportamento antigo).
+function sourceFor(sources, display, index, displays = null) {
   const byId = sources.find(s => s.display_id && String(s.display_id) === String(display.id));
   if (byId) return byId;
   const anyId = sources.some(s => s.display_id);
-  return anyId ? null : (sources[index] || null);
+  if (!anyId) return sources[index] || null;
+  if (displays && !sources.some(s => s.display_id && displays.some(d => String(d.id) === String(s.display_id)))) return sources[index] || null;
+  return null;
 }
 
 // alvo do recorte: o guardado no clique, se ainda existe; senão ninguém (o arquivo fica salvo e a tela avisa)

@@ -85,7 +85,7 @@ class SnipOverlay {
       try { sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: s, fetchWindowIcons: false }); }
       catch (e) { throw bad('sem permissão para capturar a tela: ' + (e && e.message), 'NO_SOURCES'); }
       for (const { d, i } of list) {
-        const src = sourceFor(sources, d, i);
+        const src = sourceFor(sources, d, i, displays);
         if (src && src.thumbnail && !src.thumbnail.isEmpty()) out.push({ display: d, image: src.thumbnail });
       }
       sources.length = 0;

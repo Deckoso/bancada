@@ -28,6 +28,7 @@ const { AiTools, IDS: AI_IDS, firstProjectDir } = require('./ai-tools');
 const files = require('./files');
 const links = require('./links');
 const { execFile } = require('child_process');
+const shotPaste = require('./shot-paste');   // v1.0 win: caminho do recorte com barras normais no Windows + Alt+V
 const gitview = require('./gitview');
 const attachments = require('./attachments');
 const contextMeter = require('./context-meter');
@@ -586,7 +587,10 @@ function registerIpc() {
   handle('git:commit', (pid, idx, list, msg) => gitview.commit(rootOf(pid, idx), v.strList(list, 500, 2048), v.text(msg, 5000)));
 
   // ---- imagens no terminal (E4) ----
-  const pasteFile = (id, file) => { ptys.paste(id, plat.quotePath(file) + ' '); return { file }; };
+  // v1.0 win: no Windows o caminho vai com barras normais (o Claude apaga contrabarras: ver shot-paste.js) e a imagem também
+  // fica na área de transferência (Alt+V no Claude do Windows). No Mac nada muda.
+  const winClipImage = (file) => { if (!plat.IS_WIN || process.env.BANCADA_SMOKE) return false; try { const im = nativeImage.createFromPath(file); if (im.isEmpty()) return false; clipboard.writeImage(im); return true; } catch { return false; } };
+  const pasteFile = (id, file) => { ptys.paste(id, shotPaste.text(file)); return { file, clip: winClipImage(file), hint: plat.IS_WIN ? shotPaste.ALT_V_HINT : null }; };
   handle('attach:clipboard', (id) => {
     const img = clipboard.readImage();
     if (img.isEmpty()) { const e = new Error('a área de transferência não tem imagem'); e.code = 'NO_IMAGE'; throw e; }
@@ -603,7 +607,7 @@ function registerIpc() {
     const out = { termId: target, width: r.width, height: r.height, kb: r.kb, via: r.via, ms: r.ms, pasted: false, undo: null };
     const dest = snipCore.pickTarget(target, (t) => ptys.terms.has(t));
     if (dest) {
-      const text = plat.quotePath(r.file) + ' ';
+      const text = shotPaste.text(r.file);   // v1.0 win
       out.pasted = !!ptys.paste(dest, text);
       // Claude/Codex/agy transformam o caminho colado num chip ([Image #1]): apagar por backspaces levaria junto o que a
       // pessoa já tinha digitado (provado no Claude Code 2.1.332). Nelas não há "Desfazer": quem tira é a própria pessoa.
@@ -612,6 +616,12 @@ function registerIpc() {
       if (out.pasted && !out.ai) out.undo = snipUndo.record(dest, text, r.file);
     }
     if (!plat.IS_WIN) { try { out.perm = systemPreferences.getMediaAccessStatus('screen'); } catch {} }
+    // v1.0 win: imagem também na área de transferência (Alt+V), foco de volta para a Bancada (o recorte tinha o foco; ao
+    // fechar, o Windows pode entregá-lo a OUTRO programa e a pessoa digitaria lá) e o porquê, se caiu na Ferramenta de Captura
+    if (plat.IS_WIN) {
+      out.clip = winClipImage(r.file); out.hint = out.clip ? shotPaste.ALT_V_HINT : null; out.why = r.why || null;
+      try { if (mainWin && !mainWin.isDestroyed() && out.pasted) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); } } catch {}
+    }
     return out;
   });
   // Desfazer: apaga o caminho digitado (backspaces do tamanho exato) só se nada mais foi digitado no terminal depois

@@ -87,7 +87,7 @@ class ScreenShot {
     this.busy = true;
     const t0 = this.now();
     try {
-      let file = null, width = 0, height = 0, via = 'overlay';
+      let file = null, width = 0, height = 0, via = 'overlay', why = null;
       if (this.smokeImage) { file = this.save(await this.smokeImage()); via = 'smoke'; }
       else if (this.overlay && !(this.win && this.native())) {
         try {
@@ -95,13 +95,14 @@ class ScreenShot {
           if (r) { file = this.save(r.png); width = r.width; height = r.height; }
         } catch (e) {
           // sem permissão / sem monitor capturável → ferramenta do sistema (ainda sem prévia)
-          if (e && e.code === 'NO_SOURCES') { via = this.win ? 'win' : 'mac'; file = this.win ? await this._win() : await this._mac(); }
+          if (e && e.code === 'NO_SOURCES') { why = e.message; via = this.win ? 'win' : 'mac';   // v1.0 win: a tela fica sabendo por que não foi o recorte da Bancada
+             file = this.win ? await this._win() : await this._mac(); }
           else throw e;
         }
       } else { via = this.win ? 'win' : 'mac'; file = this.win ? await this._win() : await this._mac(); }
       if (!file) return null;
       let size = 0; try { size = fs.statSync(file).size; } catch {}
-      return { file, termId, width, height, kb: Math.round(size / 1024), via, ms: this.now() - t0 };
+      return { file, termId, width, height, kb: Math.round(size / 1024), via, why, ms: this.now() - t0 };
     } finally { this.busy = false; this.watch = null; this.child = null; }
   }
 
