@@ -65,15 +65,17 @@ function voiceCheckup(st, { win = false } = {}) {
   else if (mic === 'denied' || mic === 'restricted') { ready = false; steps.push({ key: 'mic', ok: false, text: 'O microfone está bloqueado para a Bancada.', fix: 'mic' }); }
   else if (mic === 'not-determined') steps.push({ key: 'mic', ok: null, text: 'O sistema pergunta pelo microfone na 1ª vez que você usar o 🎤.' });
   // Windows sem placa de vídeo: se a última frase passou de ~6 s, o modelo rápido ajuda
-  if (win && st.lastMs > 6000 && m.id !== 'small') steps.push({ key: 'speed', ok: null, text: `A última frase levou ${Math.round(st.lastMs / 1000)} s neste computador.`, hint: 'Se achar lento, troque o modelo para "Rápido" (erra mais nomes técnicos).' });
+  // v1.0 win: a Bancada já desce sozinha para o modelo mais leve quando a voz demora (voice.js); aqui só conta o que houve
+  if (win && st.fallback) steps.push({ key: 'fallback', ok: null, text: `A voz estava lenta neste PC e a Bancada trocou o modelo (${st.fallback.from} → ${st.fallback.to}).`, hint: st.fallback.downloading ? 'O modelo leve está sendo baixado; use a voz de novo quando terminar.' : 'Se quiser o mais preciso de volta, troque em Modelo (fica mais lento).' });
+  else if (win && st.lastMs > 6000 && m.id !== 'base') steps.push({ key: 'speed', ok: null, text: `A última frase levou ${Math.round(st.lastMs / 1000)} s neste computador.`, hint: 'Se achar lento, troque o modelo para "Rápido" ou "Leve" (erram mais nomes técnicos).' });
   return { ready, steps };
 }
 
 // Checagem do recorte de tela (v0.8): no Mac, a permissão de Gravação de Tela da Bancada (só lida, nunca pedida
-// daqui: o sistema pergunta no 1º recorte). Sem ela o recorte sai só com o papel de parede. Windows: nada a liberar.
+// daqui: o sistema pergunta no 1º recorte). Sem ela o recorte sai só com o papel de parede. Windows: nada a liberar (v1.0: recorte próprio).
 // O sistema só responde "liberada" ou "negada" (nunca "não perguntado"): negada = "ainda não tem", sem acusar o usuário.
 function shotCheckup(perm, { win = false } = {}) {
-  if (win) return { ready: true, steps: [{ key: 'tool', ok: true, text: 'O recorte usa a Ferramenta de Captura do Windows: nada a liberar.' }] };
+  if (win) return { ready: true, steps: [{ key: 'tool', ok: true, text: 'O recorte é da própria Bancada (plano B nos Ajustes: Ferramenta de Captura do Windows). Nada a liberar no Windows.' }] };
   if (perm === 'granted') return { ready: true, steps: [{ key: 'screen', ok: true, text: 'Gravação de Tela liberada para a Bancada' }] };
   if (perm === 'denied' || perm === 'restricted') return { ready: false, steps: [{ key: 'screen', ok: false, text: 'A Bancada ainda não tem a permissão de Gravação de Tela. O sistema pergunta no 1º recorte (📷); se já foi negada, o recorte sai só com o papel de parede, sem as janelas.', fix: 'screen' }] };
   return { ready: true, steps: [{ key: 'screen', ok: null, text: 'O sistema pede a permissão de Gravação de Tela no 1º recorte (📷). Depois de liberar, feche e abra a Bancada.' }] };

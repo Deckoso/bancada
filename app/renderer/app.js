@@ -1839,6 +1839,9 @@
         window.VoiceUI ? window.VoiceUI.settingsSection(checkLine) : null,
         window.CameraUI ? h('h3', { class: 'sec', text: 'Recorte de tela' }) : null,
         window.CameraUI ? window.CameraUI.settingsSection(checkLine) : null,
+        // v1.0 win: Windows: Controle Inteligente de Aplicativos e guia do SmartScreen
+        window.WinUI && window.WinUI.available() ? h('h3', { class: 'sec', text: 'Windows' }) : null,
+        window.WinUI && window.WinUI.available() ? window.WinUI.settingsSection(checkLine) : null,
         window.UpdateUI && !window.__REMOTE ? h('h3', { class: 'sec', text: 'Atualização' }) : null,
         window.UpdateUI && !window.__REMOTE ? window.UpdateUI.settingsSection() : null,
         window.IconUI && !window.__REMOTE ? h('h3', { class: 'sec', text: 'Ícone da Bancada' }) : null,

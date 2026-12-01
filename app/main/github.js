@@ -584,7 +584,9 @@ class GitHub {
     try {
       if (this.win) {
         this.log('Instalando o GitHub CLI pelo winget (instalador oficial do Windows)…\n');
-        const r = await this._job('winget', ['install', '--id', 'GitHub.cli', '-e', '--accept-source-agreements', '--accept-package-agreements']);
+        // v1.0 win: caminho absoluto do winget (nome solto = procurar na pasta atual primeiro: resíduo do F-005)
+        const winget = this.wingetBin !== undefined ? this.wingetBin : require('./win-health').wingetPath();
+        const r = winget ? await this._job(winget, ['install', '--id', 'GitHub.cli', '-e', '--accept-source-agreements', '--accept-package-agreements']) : { ok: false, missing: true };
         if (r.missing) return { ok: false, code: 'SEM_WINGET', message: 'Não encontrei o winget. Baixe o instalador em cli.github.com e instale; depois volte aqui.' };
         // o winget põe em Program Files; o PATH desta janela pode não ter mudado, por isso o ghBin() procura lá também
         if (!this.ghBin()) return { ok: false, code: 'GH', message: 'A instalação terminou, mas não achei o GitHub CLI. Feche e abra a Bancada e tente de novo.' };

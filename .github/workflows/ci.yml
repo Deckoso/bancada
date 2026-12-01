@@ -1,5 +1,7 @@
 # CI da Bancada: testes no Windows e no Mac de verdade (runners do GitHub). Sem segredos, não publica nada.
-# No Windows também roda o que não dá para provar no Mac: provas da pasta windows-ci e o app empacotado sem assinatura.
+# No Windows também roda o que não dá para provar no Mac: provas da pasta test/windows-ci (pty real do Windows, colagem do
+# recorte, F-005, hook.cmd com acento, whisper transcrevendo um WAV) e o app empacotado sem assinatura, aberto oculto (smoke).
+# Cada etapa do Windows roda mesmo que a anterior falhe (if: !cancelled()), para um vermelho não esconder os outros.
 name: ci
 on:
   push:
@@ -15,31 +17,67 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
-      - name: instalar dependências
+      - name: instalar dependências (Mac)
+        if: runner.os == 'macOS'
         run: npm ci
         env:
           BANCADA_CI: '1'
-      - name: sintaxe do processo principal
-        shell: bash
-        run: for f in app/main/*.js; do node --check "$f"; done
-      - name: testes
-        run: npm test
-      - name: provas do Windows
+      # Windows: node-pty e better-sqlite3 já trazem binários prontos (N-API); sem compilar (igual ao docs/WINDOWS.md).
+      # --ignore-scripts também pula o download do Electron e o vendor: os dois são feitos à mão logo em seguida.
+      - name: instalar dependências (Windows, binários prontos)
         if: runner.os == 'Windows'
-        shell: bash
         run: |
-          if [ -d test/windows-ci ]; then
-            for f in test/windows-ci/*.test.js; do ELECTRON_RUN_AS_NODE=1 npx electron --test "$f"; done
-          fi
+          npm ci --ignore-scripts
+          node node_modules/electron/install.js
+          node scripts/vendor.js
+        env:
+          BANCADA_CI: '1'
+      - name: sintaxe do processo principal
+        run: for f in app/main/*.js; do node --check "$f"; done
+      # o npm roda scripts no cmd.exe do Windows, que não entende "VAR=1 comando": aqui o bash chama o mesmo comando do npm test
+      - name: testes
+        if: ${{ !cancelled() }}
+        run: ELECTRON_RUN_AS_NODE=1 npx electron --test test/unit/*.test.js
+      - name: motor de voz do Windows (whisper.cpp oficial, zip conferido por SHA-256)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: node scripts/fetch-whisper-win.js
+      - name: provas do Windows (pty real, colagem do recorte, F-005, hook.cmd, whisper)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: |
+          rc=0
+          for f in test/windows-ci/*.test.js; do
+            echo "::group::$f"
+            ELECTRON_RUN_AS_NODE=1 npx electron --test "$f" || rc=1
+            echo "::endgroup::"
+          done
+          exit $rc
       - name: app empacotado (Windows, sem assinatura)
-        if: runner.os == 'Windows'
-        run: npx electron-builder --win dir --x64 --publish never -c.directories.output=dist-ci
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: |
+          npx electron-builder --win dir --x64 --publish never -c.directories.output=dist-ci
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: motor de voz dentro do pacote e smoke do app empacotado (oculto, dados em pasta temporária)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: |
+          app="dist-ci/win-unpacked"
+          test -f "$app/Bancada.exe" || { echo "faltou $app/Bancada.exe"; exit 1; }
+          test -f "$app/resources/whisper/whisper-cli.exe" || { echo "o motor de voz não entrou no pacote"; exit 1; }
+          "$app/resources/whisper/whisper-cli.exe" -h 2>&1 | grep -qi usage || { echo "whisper-cli do pacote não abre"; exit 1; }
+          d="$RUNNER_TEMP/smoke"; rm -rf "$d"; mkdir -p "$d/out" "$d/data"
+          export BANCADA_SMOKE="$(cygpath -w "$d/out")" BANCADA_DATA_DIR="$(cygpath -w "$d/data")" BANCADA_HIDDEN=1
+          "$app/Bancada.exe" > "$d/app.log" 2>&1 &
+          for i in $(seq 1 60); do [ -f "$d/out/smoke-security.json" ] && break; sleep 2; done
+          cat "$d/out/smoke-security.json" || { echo "o app não chegou ao smoke"; cat "$d/app.log"; exit 1; }
+          node -e "const s=require(process.argv[1]); const bad=[]; if(s.contextIsolation!==true)bad.push('contextIsolation'); if(s.sandbox!==true)bad.push('sandbox'); if(s.nodeIntegration!==false)bad.push('nodeIntegration'); if(s.webSecurity!==true)bad.push('webSecurity'); if(s.probe.require!=='undefined'||s.probe.process!=='undefined')bad.push('require/process visíveis'); if(bad.length){console.error('smoke: '+bad.join(', '));process.exit(1)} console.log('smoke ok; erros da página:', JSON.stringify(s.probe.errors))" "$d/out/smoke-security.json"
+          powershell -NoProfile -Command "Stop-Process -Name Bancada -Force -ErrorAction SilentlyContinue" || true

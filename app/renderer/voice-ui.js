@@ -342,6 +342,7 @@
           fixes.has('mic') ? btn('aurora-btn--glass', 'Abrir ajustes do microfone', () => B.voice.openHelp('mic'), 'voz-ajustes') : null,
           h('label', { class: 'muted small' }, 'Modelo: ', model),
           btn('aurora-btn--text', 'Testar', () => paint())),
+        window.MicTest ? window.MicTest.button({ h, win: !!T.win }) : null,   // v1.0 win: Testar meu microfone
         h('p', { class: 'muted small', text: `Segure o 🎤 no cabeçalho do terminal (ou ${T.voiceKey}) e fale; solte e o texto aparece sem Enter. O áudio não sai deste ${T.host}.` }));
     };
     off = settingsOff = B.voice.onProgress((p) => { const b = box.querySelector('.voice-progress'); if (b) b.value = p.got; if (p.phase === 'pronto' || !b) paint(); });
