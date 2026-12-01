@@ -4,7 +4,9 @@
 //   latest.yml.sig + latest-mac.yml.sig (Ed25519; sem eles o app não aceita a versão) e SHA256SUMS.txt de tudo acima.
 // Confere antes de copiar: versão dos yml = package.json, SHA-512 dos yml = arquivos, nenhum yml com caminho local ou
 // nome de usuário. Não publica nada (quem sobe a Release é a pessoa, depois do aval).
-// Uso: npm run release:pack
+// Uso: npm run release:pack [-- --staging N] [-- --validade DIAS]
+//   --staging N     a busca AUTOMÁTICA só entrega a N% das máquinas (o botão Buscar atualizações ignora); suba N em publicações seguintes
+//   --validade DIAS o app recusa estes manifestos depois de DIAS dias (opcional; sem ele não vence)
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -37,6 +39,7 @@ function signingKey() {
   return crypto.createPrivateKey(fs.readFileSync(KEY_FILE));
 }
 const { UPDATE_PUBLIC_KEY, manifestMessage, verifyManifest } = require('../app/main/updater');
+const { addManifestFields, intArg } = require('./release-manifest');
 function publicOf(priv) { return crypto.createPublicKey(priv).export({ type: 'spki', format: 'der' }).toString('base64'); }
 if (process.argv.includes('--chave')) {   // só mostra a chave pública (para conferir/fixar no updater.js)
   const pub = publicOf(signingKey());
@@ -64,6 +67,10 @@ for (const [d, yml, files] of [['dist-win', 'latest.yml', [exe]], ['dist-mac', '
   }
 }
 
+const staging = intArg(process.argv, '--staging'), validDays = intArg(process.argv, '--validade');
+if (Number.isNaN(staging) || Number.isNaN(validDays)) die('--staging e --validade pedem um número inteiro (ex.: --staging 10)');
+try { addManifestFields('version: 0.0.0\n', { staging, validDays }); } catch (e) { die(e.message); }   // valida os números antes de mexer em release/
+
 const priv = signingKey();
 if (publicOf(priv) !== UPDATE_PUBLIC_KEY) die('a chave privada não corresponde à chave pública fixada no app (UPDATE_PUBLIC_KEY em app/main/updater.js)');
 
@@ -71,6 +78,10 @@ fs.rmSync(OUT, { recursive: true, force: true }); fs.mkdirSync(OUT);
 for (const [d, f] of want) fs.copyFileSync(path.join(root, d, f), path.join(OUT, f));
 // .sig de cada manifesto, conferido com a pública do app antes de seguir
 for (const yml of ['latest.yml', 'latest-mac.yml']) {
+  // campos opcionais entram ANTES de assinar (cobertos pela assinatura)
+  const orig = fs.readFileSync(path.join(OUT, yml), 'utf8');
+  const withFields = addManifestFields(orig, { staging, validDays });
+  if (withFields !== orig) fs.writeFileSync(path.join(OUT, yml), withFields);
   const bytes = fs.readFileSync(path.join(OUT, yml));
   const sig = crypto.sign(null, manifestMessage(yml, bytes), priv).toString('base64');
   if (!verifyManifest(yml, bytes, sig)) die(`${yml}: a assinatura gerada não confere com a chave do app`);
@@ -84,4 +95,4 @@ for (const f of [...names, 'SHA256SUMS.txt']) {
   const b = fs.statSync(path.join(OUT, f)).size;
   console.log(`${String(b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`).padStart(9)}  ${hash(path.join(OUT, f), 'sha256', 'hex')}  ${f}`);
 }
-console.log(`release/ pronta (${VER}). Nada foi publicado.`);
+console.log(`release/ pronta (${VER}${staging != null ? `, em etapas: ${staging}%` : ''}${validDays != null ? `, vale ${validDays} dias` : ''}). Nada foi publicado.`);
