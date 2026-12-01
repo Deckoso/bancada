@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const { isTrusted } = require('./opening-context');   // v1.0 perm
 
 const MAX_READ = 8 * 1024;
 const MAX_FILES = 400;
@@ -136,7 +137,7 @@ const BRIDGE_LINES = [
   'Para pedir decisões ao usuário, use as ferramentas da Bancada em vez de escrever listas e esperar resposta por texto (tocar é mais fácil que escrever, e quem precisa escrever esquece itens):',
   '- mcp__bancada__lista: várias coisas para ele marcar item a item (pendências, próximos passos). Botões padrão: Já fiz / Adiar / Fazer agora. "Adiar" vai sozinho para as pendências do projeto.',
   '- mcp__bancada__perguntar: uma pergunta por vez, com opções clicáveis e texto livre. Prefira-a ao AskUserQuestion.',
-  '- mcp__bancada__pendencias: a lista de pendências deste projeto (listar/adicionar/concluir/remover).',
+  '- mcp__bancada__pendencias: a lista de pendências deste projeto (listar/adicionar/concluir/remover). "adicionar" só PROPÕE: a pessoa aprova num cartão antes de guardar.',
   'Quando ele perguntar "o que resta", "onde estamos" ou parecido: pendencias(listar) + o que você sabe do projeto → mostre tudo com lista e trabalhe a partir das respostas (Fazer agora primeiro).',
   'Para projeto ou setor novo, ofereça a entrevista guiada (/bancada:entrevista).',
 ];
@@ -150,8 +151,9 @@ function focusPrompt(project, engine, { bridge = false, task = null } = {}) {
   ];
   // v0.9 tarefa isolada
   if (task) lines.push(`Esta é uma TAREFA ISOLADA ("${task.name}"): uma cópia de trabalho do projeto na branch ${task.branch} (porta ${task.port}, variável PORT). Mexa só aqui. Não faça push. Quando acabar, o usuário usa o botão Concluir da Bancada para juntar na branch ${task.base_branch}.`);
-  if (project.where_stopped) lines.push(`Onde parou: ${String(project.where_stopped).slice(0, 600)}`);
-  if (project.next_step) lines.push(`Próximo passo combinado: ${String(project.next_step).slice(0, 300)}`);
+  // v1.0 perm (F-006 = A): texto que a IA escreveu só chega ao Claude depois de aprovado (origem 'user' ou 'approved')
+  if (project.where_stopped && isTrusted(project.where_stopped_src)) lines.push(`Onde parou: ${String(project.where_stopped).slice(0, 600)}`);
+  if (project.next_step && isTrusted(project.next_step_src)) lines.push(`Próximo passo combinado: ${String(project.next_step).slice(0, 300)}`);
   if (bridge) lines.push(...BRIDGE_LINES);
   lines.push('Não comece a trabalhar sozinho: espere o pedido.');
   return lines.join('\n');

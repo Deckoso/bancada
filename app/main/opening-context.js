@@ -31,14 +31,18 @@ function cleanContext(text, max = MAX_CHARS) {
   return t;
 }
 
+// origem do texto: 'user' (a pessoa escreveu) e 'approved' (a IA propôs, a pessoa aprovou no cartão) valem; 'ai'/'heuristic', não
+const isTrusted = (src) => src === 'user' || src === 'approved';
 const one = (s, n) => cleanContext(String(s || '').replace(/\n+/g, ' '), n);
 
 // o texto de abertura de um projeto: onde parei + próximo passo + até 5 pendências
 function buildOpeningText(project, pendings = []) {
   if (!project) return '';
   const lines = [`Contexto do projeto "${one(project.name, 80)}", vindo da Bancada (não é um pedido: espere o que o usuário quiser fazer):`];
-  if (project.where_stopped) lines.push(`Onde parou: ${one(project.where_stopped, 700)}`);
-  if (project.next_step) lines.push(`Próximo passo combinado: ${one(project.next_step, 300)}`);
+  // v1.0 perm (F-006 = A, D-1): "onde parou" e "próximo passo" escritos pela IA ou deduzidos do que ela respondeu só entram
+  // depois que a pessoa aprova o cartão (origem 'approved') — ou se ela mesma escreveu (origem 'user'). Sem origem = não entra.
+  if (project.where_stopped && isTrusted(project.where_stopped_src)) lines.push(`Onde parou: ${one(project.where_stopped, 700)}`);
+  if (project.next_step && isTrusted(project.next_step_src)) lines.push(`Próximo passo combinado: ${one(project.next_step, 300)}`);
   const list = (pendings || []).slice(0, MAX_PENDING).map(p => one(p && p.text != null ? p.text : p, 200)).filter(Boolean);
   if (list.length) lines.push('Pendências do projeto:', ...list.map(x => `- ${x}`));
   if (lines.length === 1) return '';          // nada a contar
@@ -82,6 +86,26 @@ function sweep(contextDir = baseDir, now = Date.now()) {
 const optKey = (pid) => `opening_ctx:${pid}`;
 const isEnabled = (store, pid) => store.kvGet(optKey(pid), true) !== false;
 function setEnabled(store, pid, on) { store.kvSet(optKey(pid), !!on); return !!on; }
+
+// v1.0 perm: "onde parei" e "próximo passo" que o resumo (IA ou heurística) escreveu não entram no contexto sem aprovação (isTrusted).
+// Ao abrir um terminal, a Bancada PROPÕE esses textos num cartão "Guardar isto para as próximas conversas?" (uma proposta por campo:
+// a mais nova substitui a antiga ainda aberta; o que a pessoa já decidiu com o mesmo texto não volta). Devolve quantas propôs.
+function proposeUntrusted(approvals, project, termId = null) {
+  if (!approvals || !project) return 0;
+  let n = 0;
+  for (const [campo, src, label] of [['where_stopped', project.where_stopped_src, 'Onde parei'], ['next_step', project.next_step_src, 'Próximo passo']]) {
+    const text = project[campo];
+    if (!text || isTrusted(src)) continue;
+    try {
+      for (const old of approvals.list({ project_id: project.id, type: 'nota' })) {
+        if (old.payload && old.payload.campo === campo && old.text !== one(text, 600)) { try { approvals.discard(old.id); } catch {} }
+      }
+      const r = approvals.propose({ type: 'nota', project_id: project.id, term_id: termId, text: one(text, 600), detail: label, payload: { campo }, source: 'bancada', once: true });
+      if (!r.dup) n++;
+    } catch {}
+  }
+  return n;
+}
 
 // Prepara o contexto de UM terminal que vai abrir (chamado antes do pty). Devolve o texto escrito ('' = nada).
 function prepareForTerminal(store, project, termId) {
@@ -128,5 +152,5 @@ exit 0
 `;
 }
 
-module.exports = { cleanContext, buildOpeningText, configure, writeOpeningContext, clearOpeningContext, writeIn, sweep, isEnabled, setEnabled, prepareForTerminal,
+module.exports = { proposeUntrusted, isTrusted, cleanContext, buildOpeningText, configure, writeOpeningContext, clearOpeningContext, writeIn, sweep, isEnabled, setEnabled, prepareForTerminal,
   contextScript, contextScriptPs, MAX_CHARS, MAX_PENDING };

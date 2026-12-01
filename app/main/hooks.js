@@ -292,7 +292,8 @@ class ClaudeHooks {
       fs.writeFileSync(perm, permScript(path.join(this.dir, 'perm'), this.permWaitSec), { mode: 0o700 }); fs.chmodSync(perm, 0o700);
       hooks.PermissionRequest[0].hooks.push({ type: 'command', command: `/bin/sh ${q(perm)}`, timeout: this.permWaitSec + 10 });
     }
-    // v0.4: as ferramentas de cartão só perguntam ao usuário (não leem nem gravam nada): liberadas sem pedir permissão
+    // v0.4: as ferramentas de cartão só perguntam ao usuário: liberadas sem pedir permissão. v1.0 perm: 'pendencias' lê e remove/conclui;
+    // o que ela ACRESCENTA vira só uma proposta (approvals.js) que a pessoa aprova no cartão (F-006)
     const permissions = { allow: ['mcp__bancada__lista', 'mcp__bancada__perguntar', 'mcp__bancada__pendencias'] };
     let more = {}; try { more = (this.extra && this.extra()) || {}; } catch {}
     fs.writeFileSync(this.settingsFile, JSON.stringify({ hooks, permissions, ...more }, null, 1), { mode: 0o600 });

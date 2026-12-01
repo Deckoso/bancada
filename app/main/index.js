@@ -21,6 +21,7 @@ const { AskBroker } = require('./asks');
 const openingContext = require('./opening-context');   // v0.9 sinais
 const { CodexBridge } = require('./codex-bridge');       // v0.9 codex
 const { PermBroker } = require('./perm');               // v0.9 permissão
+const { Approvals } = require('./approvals');           // v1.0 perm: propostas da IA que a pessoa aprova num cartão
 const { AttentionSources } = require('./attention-sources');   // v0.9 permissão (fonte da fila "Quem precisa de mim")
 const { AttentionHub } = require('./attention-hub');   // v0.9 atenção: fila, resumo em lote, agentes demais, esfriando
 const { NotifyGate } = require('./notify-gate');       // v0.9 atenção: Modo foco
@@ -117,6 +118,7 @@ let limits = null;    // v0.8: medidor de limite (barra de status do Claude)
 let attn = null;      // v0.9 permissão: fontes da fila "Quem precisa de mim"
 let hub = null, gate = null;   // v0.9 atenção
 let perm = null;      // v0.9 permissão: cartões de pedido de permissão do Claude
+let approvals = null; // v1.0 perm: propostas da IA (pendência/decisão/nota) esperando aprovação
 let codex = null;     // v0.9 codex: app-server do Codex (limite do plano), só com terminal Codex aberto
 let voice = null;     // v0.8: voz → texto (whisper.cpp local, um processo por frase)
 let shots = null;     // v0.8: recorte de tela → anexos/ → terminal
@@ -484,7 +486,7 @@ function registerIpc() {
       const chatRow = chats && row.project_id === CHAT_PROJECT ? store.getChat(row.id) : null;
       if (chatRow) chats.prepareOpen();
       // v0.9 sinais: contexto de abertura (onde parei + próximo passo + pendências) que o hook SessionStart entrega ao Claude
-      if (row.startup === 'bancada:claude' && !chatRow) { try { openingContext.prepareForTerminal(store, project, row.id); } catch (e) { log.warn('main', 'contexto de abertura: ' + errText(e)); } }
+      if (row.startup === 'bancada:claude' && !chatRow) { try { openingContext.prepareForTerminal(store, project, row.id); if (approvals) openingContext.proposeUntrusted(approvals, project, row.id); /* v1.0 perm */ } catch (e) { log.warn('main', 'contexto de abertura: ' + errText(e)); } }
       seenTerm(row.id);   // v0.9 permissão: abrir o terminal = ver
       const spec = launchSpec({ store, terminal: row, project: chatRow ? store.getProject(CHAT_PROJECT) : project, workDir: task ? task.path : null, isolated: !!task, task, promptDir: path.join(USER_DIR, 'foco'), hooksSettings: hooks.settingsFile,
         extraDirs: chatRow ? [ANEXOS_DIR, chats.dataDir] : [ANEXOS_DIR], chat: chatRow ? { appendFile: chats.agentFile() } : null, openingContext: chats ? chats.takeContext(row.id) : null,
@@ -504,6 +506,13 @@ function registerIpc() {
   // v0.9 permissão: pedidos de permissão do Claude (a tela do Mac responde allow | deny | always; o celular, só allow | deny — remote.js)
   handle('perm:list', () => perm.list());
   handle('perm:answer', (id, decision) => perm.answer(v.text(id, 200), v.text(decision, 20)));
+  // v1.0 perm (T3.1): propostas da IA — o cartão "Guardar isto para as próximas conversas?" (Mac e celular)
+  handle('approvals:list', (pid) => approvals.list(pid ? { project_id: v.id(pid) } : {}));
+  handle('approvals:approve', (id, edit) => {
+    const e = edit && typeof edit === 'object' ? edit : {};
+    return approvals.approve(v.text(id, 40), { text: e.text == null ? null : v.text(e.text, 600), detail: e.detail == null ? null : v.text(e.detail, 1200) });
+  });
+  handle('approvals:discard', (id) => approvals.discard(v.text(id, 40)));
   handle('asks:list', () => asks.list());
   handle('asks:answer', (id, payload) => {
     if (JSON.stringify(payload || {}).length > 32 * 1024) throw Object.assign(new Error('resposta grande demais'), { code: 'INVALID' });
@@ -999,7 +1008,10 @@ app.whenReady().then(() => {
     closeTerminal: (id) => { hooks.reset(id); ptys.kill(id); store.removeTerminal(id); },
     askTerminal: (id, text) => claudeAlive(id) && ptys.paste(id, text) && !!setTimeout(() => { if (claudeAlive(id)) ptys.write(id, '\r'); }, 120),
     notify: (ev, payload) => { if (ev === 'chat:open') sendLocal(ev, payload); else send(ev, payload); } }).setup();
-  asks = new AskBroker({ chat: chats, dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => { send('asks:changed', list); if (attn) attn.touch(); },
+  // v1.0 perm (T3.1): propostas da IA. Criado ANTES do AskBroker (a ferramenta de pendências propõe em vez de gravar)
+  approvals = new Approvals({ store, onChange: (l) => { send('approvals:changed', l); if (attn) attn.touch(); }, onItems: (pid) => send('data:changed', { kind: 'items', project_id: pid }) });
+  try { approvals.sweep(); } catch {}
+  asks = new AskBroker({ approvals, chat: chats, dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => { send('asks:changed', list); if (attn) attn.touch(); },
     onItems: (pid) => send('data:changed', { kind: 'items', project_id: pid }),
     // a conversa que perguntou morreu: a resposta vai como mensagem (colagem + Enter) — SÓ se o Claude ainda é o programa
     // em primeiro plano. Se o terminal voltou a ser shell, colar + Enter executaria o texto (que traz itens escritos pelo
@@ -1070,6 +1082,7 @@ app.on('will-quit', () => {
   if (limits) limits.stop();
   if (codex) codex.stop();   // v0.9 codex
   if (perm) perm.stop();     // v0.9 permissão
+  if (approvals) approvals.stop();   // v1.0 perm
   if (engines) engines.stop();
   if (hooks) hooks.stop();
   if (activity) activity.stop();

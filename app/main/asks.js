@@ -49,7 +49,8 @@ function writeAtomic(file, data) {
 
 class AskBroker {
   // store: db da Bancada · paste(termId, text): cola no terminal (conversa morreu) · execPath: binário que roda o servidor
-  constructor({ dir, store, onChange, paste, onItems, chat = null, execPath = process.execPath, serverSrc = path.join(__dirname, 'mcp-server.js') }) {
+  constructor({ dir, store, onChange, paste, onItems, chat = null, approvals = null, execPath = process.execPath, serverSrc = path.join(__dirname, 'mcp-server.js') }) {
+    this.approvals = approvals;   // v1.0 perm: propostas da IA (approvals.js); sem ele 'adicionar' é recusado (nunca grava sem cartão)
     this.chat = chat;   // v0.9 conversa: serviço do agente central (chat.js); sem ele as ferramentas novas respondem que não estão disponíveis
     this.dir = dir; this.store = store; this.onChange = onChange || (() => {}); this.paste = paste || (() => {}); this.onItems = onItems || (() => {});
     this.execPath = execPath; this.serverSrc = serverSrc;
@@ -114,7 +115,7 @@ class AskBroker {
     const project = row ? row.project_id : (this.store.getProject(String(raw.project || '')) ? String(raw.project) : null);
     const base = { id: name, term: raw.term, project, pid: Number(raw.pid), at: Date.now(), orphan: false };
     try {
-      if (raw.kind === 'pendencias') { this.write(name, this.pendencias(project, raw.args || {})); return 'quick'; }
+      if (raw.kind === 'pendencias') { this.write(name, this.pendencias(project, raw.args || {}, raw.term)); return 'quick'; }
       if (this.open.size >= MAX_OPEN) { this.write(name, { ok: false, text: 'Há cartões demais abertos na Bancada. Espere o usuário responder os outros.' }); return 'quick'; }
       // v0.9 conversa: ferramentas do agente central (sem cartão: respondem na hora; com cartão: só agem depois do clique)
       if (QUICK_KINDS.has(raw.kind) || CARD_KINDS.has(raw.kind)) return this.loadChat(name, raw, base);
@@ -228,14 +229,24 @@ class AskBroker {
     return n;
   }
 
-  pendencias(project, args) {
+  pendencias(project, args, term = null) {
     if (!project) return { ok: false, text: 'Este terminal não pertence a um projeto da Bancada.' };
     const acao = String(args.acao || 'listar');
     const itens = (Array.isArray(args.itens) ? args.itens : []).slice(0, 30).map(x => line(x, 600)).filter(Boolean);
     const cur = this.activePending(project);
     const fmt = (list) => list.length ? list.map((i, k) => `#${k + 1} ${i.text}`).join('\n') : '(nenhuma pendência)';
     if (acao === 'listar') return { ok: true, text: `Pendências do projeto (${cur.length}):\n${fmt(cur)}` };
-    if (acao === 'adicionar') { const n = this.addPending(project, itens); return { ok: true, text: `${n} pendência(s) adicionada(s).` }; }
+    // v1.0 perm (F-006 = A, D-1): o que a IA escreve NÃO entra na lista (nem no contexto das próximas conversas) sem a pessoa
+    // aprovar o cartão "Guardar isto para as próximas conversas?". Aqui só nasce a proposta.
+    if (acao === 'adicionar') {
+      if (!this.approvals) return { ok: false, text: 'A Bancada não está pronta para guardar pendências agora.' };
+      let n = 0, dup = 0, full = false;
+      for (const t of itens) {
+        try { const r = this.approvals.propose({ type: 'pendencia', project_id: project, term_id: term, text: t }); if (r.dup) dup++; else n++; }
+        catch (e) { if (e.code === 'TOO_MANY') { full = true; break; } }
+      }
+      return { ok: true, text: `${n} pendência(s) PROPOSTA(S): aparecem num cartão para o usuário guardar, editar ou descartar. Elas ainda NÃO estão na lista; não diga que foram guardadas.${dup ? ` ${dup} já esperava(m) aprovação.` : ''}${full ? ' Há propostas demais esperando o usuário: pare de propor.' : ''}` };
+    }
     if (acao === 'concluir' || acao === 'remover') {
       const hit = new Set();
       for (const x of itens) {

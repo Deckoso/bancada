@@ -129,6 +129,11 @@
       'github-projeto': 'Baixa para este computador um projeto que já está na sua conta do GitHub e abre aqui.',
       'github-conectar': 'Liga a sua conta do GitHub. Você digita a senha só no site oficial deles.',
       'github-nuvem': 'A nuvem é uma cópia do seu projeto guardada no GitHub, um site que guarda código. Se o computador quebrar, nada se perde.',
+      // v1.0 perm: a IA sugeriu guardar algo; só entra nas próximas conversas se você aprovar
+      'aprov-guardar': 'Guarda esta anotação para as próximas conversas. Só depois disso a IA passa a saber dela.',
+      'aprov-editar': 'Deixa você corrigir o texto antes de guardar. Depois clique em Guardar.',
+      'aprov-descartar': 'Joga a sugestão fora. Nada é guardado e a IA não fica sabendo.',
+      'aprov-faixa': 'A IA sugeriu guardar algo neste terminal. Clique para ir até ele e decidir.',
     };
   }
 

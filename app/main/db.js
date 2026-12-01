@@ -138,6 +138,23 @@ const MIGRATIONS = [
      status TEXT NOT NULL DEFAULT 'active',
      levada_para TEXT                              -- nome do projeto para onde a conversa foi levada
    );`,
+  // v1.0 perm (E3/T3.1): propostas da IA que esperam a pessoa aprovar (approvals.js). state: proposto | aprovado | descartado
+  `CREATE TABLE IF NOT EXISTS approvals (
+     id TEXT PRIMARY KEY,
+     type TEXT NOT NULL,
+     project_id TEXT NOT NULL,
+     term_id TEXT,
+     text TEXT NOT NULL,
+     detail TEXT NOT NULL DEFAULT '',
+     payload TEXT,
+     state TEXT NOT NULL DEFAULT 'proposto',
+     source TEXT NOT NULL DEFAULT 'ia',
+     edited INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL,
+     decided_at INTEGER,
+     result TEXT
+   );
+   CREATE INDEX IF NOT EXISTS approvals_open ON approvals(project_id, state);`,
 ];
 
 function open(file) {

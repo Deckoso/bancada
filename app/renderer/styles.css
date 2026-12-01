@@ -708,3 +708,17 @@ body.lvl-iniciante :is(.aurora-btn, .ghost, .tab.add, .pane-cam, .pane-mic, .seg
 .ask-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); margin-top: 8px; }
 .ask-pacote { margin-top: 8px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--glass-2); font-size: 12px; line-height: 1.45; display: flex; flex-direction: column; gap: 4px; }
 body.remote #btn-new-chat { display: none; }
+
+/* v1.0 perm: cartão "Guardar isto para as próximas conversas?" (no topo do painel, para não cobrir os cartões de baixo) */
+.apr-card { position: absolute; left: 10px; right: 10px; top: 10px; z-index: 5; max-height: 60%; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
+  background: var(--surface, var(--bg-2)); border: 1px solid color-mix(in srgb, var(--neon) 45%, var(--stroke)); border-radius: var(--r); box-shadow: var(--shadow-lg); color: var(--txt); user-select: text; outline: none; }
+.apr-head { display: flex; align-items: center; gap: 8px; }
+.apr-title { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; font-size: 13px; }
+.apr-kind { font-size: 11px; color: var(--dim); }
+.apr-text { font-size: 13px; line-height: 1.45; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 0; }
+.apr-edit { width: 100%; resize: vertical; font: inherit; font-size: 13px; padding: 6px 8px; border-radius: var(--r-sm); border: 1px solid var(--stroke); background: var(--input-bg); color: var(--txt); box-sizing: border-box; }
+.apr-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.apr-hint { font-size: 11px; color: var(--dim); }
+.apr-card button:disabled { opacity: .5; cursor: default; }
+#apr-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 12px; font-size: 12px; background: color-mix(in srgb, var(--neon) 12%, transparent); border-bottom: 1px solid var(--neon); }
+.apr-strip-b { border: 1px solid var(--neon); border-radius: 12px; background: none; color: var(--txt); padding: 2px 10px; font-size: 12px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

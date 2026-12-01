@@ -60,7 +60,8 @@ const TOOLS = [
     name: 'pendencias',
     description: 'Lê ou muda a lista de PENDÊNCIAS do projeto deste terminal, guardada na Bancada (inclui o que o usuário ' +
       'marcou "Adiar"). Quando ele perguntar "o que resta" ou "onde estamos", comece por acao="listar", junte com o que ' +
-      'você sabe e mostre tudo com a ferramenta "lista". Responde na hora (sem cartão).',
+      'você sabe e mostre tudo com a ferramenta "lista". Responde na hora. acao="adicionar" NÃO grava: só PROPÕE; a pessoa vê um ' +
+      'cartão e decide guardar, editar ou descartar (diga isso a ela, nunca que "foi guardado").',
     inputSchema: {
       type: 'object',
       properties: {

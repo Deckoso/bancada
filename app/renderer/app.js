@@ -70,6 +70,7 @@
     bindChats();   // v0.9 conversa
     window.AskUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });
     if (window.PermUI) window.PermUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v0.9 permissão
+    if (window.ApprovalsUI) window.ApprovalsUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v1.0 perm: sugestões da IA para guardar
     // v0.9 atenção: painel "Quem precisa de mim", Modo foco, resumo em lote, agentes demais e "esfriando"
     if (window.AttentionUI) window.AttentionUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid), goProject: (pid) => go('project', pid), onCooling: () => renderSide() });
     // v0.8: 🎤 no cabeçalho do painel (o texto cai no terminal sem Enter)
@@ -536,6 +537,7 @@
     paintPaneHeads();
     window.AskUI.paint();
     if (window.PermUI) window.PermUI.paint();   // v0.9 permissão
+    if (window.ApprovalsUI) window.ApprovalsUI.paint();   // v1.0 perm
   }
 
   function bindDivider(div, box, a, b, d, pathStr) {

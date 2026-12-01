@@ -88,6 +88,9 @@ const REMOTE_OK = new Set([
   'attention:queue', 'attention:summary', 'attention:signal',
   // v0.9 conversa: o celular só vê a lista de conversas e abre uma
   'chats:list',
+  // v1.0 perm (T3.1): o cartão "Guardar isto para as próximas conversas?" — o celular lista e responde (guardar/editar/descartar).
+  // O texto que vale é o que a pessoa viu e aprovou; o limite de tamanho é conferido no index.js (v.text).
+  'approvals:list', 'approvals:approve', 'approvals:discard',
 ]);
 // v0.9 permissão: o celular só responde com (id do pedido, "allow" | "deny") — nada de "always" nem argumento a mais
 const PERM_ID_RE = /^[A-Za-z0-9_-]{1,80}~p\d{9,13}-\d{1,10}$/;
@@ -108,6 +111,7 @@ const STATIC = {
   '/vendor/addon-web-links.js': 'vendor/addon-web-links.js', '/vendor/addon-unicode11.js': 'vendor/addon-unicode11.js', '/vendor/aurora-tokens.css': 'vendor/aurora-tokens.css',
   '/office3d.js': 'office3d.js', '/md-view.js': 'md-view.js', '/vendor/three/three.module.js': 'vendor/three/three.module.js', '/vendor/three/three.core.js': 'vendor/three/three.core.js', '/vendor/three/OrbitControls.js': 'vendor/three/OrbitControls.js',
   '/assets/bancada-logo-128.png': 'assets/bancada-logo-128.png', '/apple-touch-icon.png': 'assets/bancada-logo-128.png',
+  '/approvals-ui.js': 'approvals-ui.js',   // v1.0 perm
 };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png' };
 
