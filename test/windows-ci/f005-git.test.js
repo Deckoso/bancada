@@ -20,10 +20,11 @@ function repoWithLure() {
   git(['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'raiz']);
   fs.writeFileSync(path.join(dir, 'novo.txt'), 'arquivo novo\n');
   const whoami = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe');
-  fs.copyFileSync(whoami, path.join(dir, 'git.com'));
-  fs.copyFileSync(whoami, path.join(dir, 'git.exe'));
+  for (const n of ['git.com', 'git.exe']) { const f = path.join(dir, n); fs.copyFileSync(whoami, f); fs.chmodSync(f, 0o666); }   // a cópia herda "somente leitura": sem isso o rmSync dá EPERM
   return { base, dir };
 }
+// limpeza que nunca reprova o teste (o CI mostrou EPERM no rmSync, que escondia a asserção)
+const cleanup = (base) => { try { fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { console.log('limpeza ignorada:', e.code); } };
 
 test('controle: com a isca na pasta atual, "git" solto roda a isca (o ataque existe neste Windows)', opts, (t) => {
   const { base, dir } = repoWithLure();
@@ -31,7 +32,7 @@ test('controle: com a isca na pasta atual, "git" solto roda a isca (o ataque exi
     const out = execFileSync('git', ['--version'], { cwd: dir, encoding: 'utf8', windowsHide: true });
     t.diagnostic('saída com cwd = projeto: ' + JSON.stringify(out.trim()));
     assert.doesNotMatch(out, /git version/, 'a isca rodou no lugar do git: é o que o F-005 descreve');
-  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+  } finally { cleanup(base); }
 });
 
 test('F-005: o estado do projeto com git.com/git.exe na raiz usa o git de verdade, não a isca', opts, async (t) => {
@@ -44,9 +45,9 @@ test('F-005: o estado do projeto com git.com/git.exe na raiz usa o git de verdad
     assert.equal(st.ok, true);
     assert.equal(st.git, true, 'reconheceu o repositório');
     assert.notEqual(st.kind, 'erro'); assert.notEqual(st.kind, 'sem-git');
-    assert.equal(st.changed, 1, 'viu o arquivo novo: quem respondeu foi o git de verdade');
+    assert.equal(st.changed, 3, 'viu os 3 arquivos novos (novo.txt e as duas iscas, que o git lista como não rastreados): quem respondeu foi o git de verdade');
     assert.ok(st.branch, 'sabe a branch');
-  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+  } finally { cleanup(base); }
 });
 
 test('F-005: o winget só roda pelo caminho absoluto (nunca "winget" solto com a pasta atual do projeto)', opts, () => {

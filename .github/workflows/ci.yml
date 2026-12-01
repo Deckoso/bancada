@@ -60,25 +60,29 @@ jobs:
         run: ELECTRON_RUN_AS_NODE=1 npx electron --test --test-timeout=30000 test/unit/*.test.js
       - name: motor de voz do Windows (whisper.cpp oficial, zip conferido por SHA-256)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 5
         run: node scripts/fetch-whisper-win.js
       - name: provas do Windows (pty real, colagem do recorte, F-005, hook.cmd, whisper)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 20
         run: |
           rc=0
           for f in test/windows-ci/*.test.js; do
             echo "::group::$f"
-            ELECTRON_RUN_AS_NODE=1 npx electron --test "$f" || rc=1
+            ELECTRON_RUN_AS_NODE=1 npx electron --test --test-timeout=300000 "$f" || rc=1
             echo "::endgroup::"
           done
           exit $rc
       - name: app empacotado (Windows, sem assinatura)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 10
         run: |
           npx electron-builder --win dir --x64 --publish never -c.directories.output=dist-ci
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - name: motor de voz dentro do pacote e smoke do app empacotado (oculto, dados em pasta temporária)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 8
         run: |
           app="dist-ci/win-unpacked"
           test -f "$app/Bancada.exe" || { echo "faltou $app/Bancada.exe"; exit 1; }

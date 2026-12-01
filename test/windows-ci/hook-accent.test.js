@@ -31,7 +31,7 @@ test('hook.cmd em pasta com acento e espaço grava o evento (e o .cmd continua s
     const log = path.join(dir, 'events', 'term1.log');
     assert.ok(fs.existsSync(log), 'o evento foi gravado em ' + log);
     assert.match(fs.readFileSync(log, 'utf8'), /^Stop \d+ \{"hook_event_name":"Stop"/);
-  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+  } finally { try { fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {} }
 });
 
 test('Controle Inteligente de Aplicativos: a leitura do registro responde sem lançar (qualquer estado vale)', opts, async (t) => {
