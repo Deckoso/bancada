@@ -739,6 +739,13 @@ function registerIpc() {
     const working = hooks.list().filter(x => x.state === 'working').length;
     return updater.installNow({ confirmed: confirmed === true, terminals: ptys.count(), working, quit: () => { app.isQuitting = true; app.quit(); } });
   });
+  // v1.0 update: voltar para a versão anterior (T2.2). Só no computador (BLOCKED no remoto); confere o que a própria Bancada guardou
+  handle('update:rollbackInfo', () => (updater ? updater.rollbackInfo() : { available: false, reason: 'Atualizador indisponível.' }));
+  handle('update:rollback', (confirmed) => {
+    if (!updater) return { ok: false, reason: 'no-previous' };
+    const working = hooks.list().filter(x => x.state === 'working').length;
+    return updater.rollback({ confirmed: confirmed === true, terminals: ptys.count(), working, quit: () => { app.isQuitting = true; app.quit(); } });
+  });
   // página das versões (para quem não consegue se atualizar sozinho): endereço fixo, a tela nunca manda o endereço
   handle('update:openReleases', () => { shell.openExternal(`${RELEASES_BASE}/latest`); return true; });
   // v0.9: ícone da Bancada (Ajustes). O renderer manda só o ID; o caminho sai da lista branca de app-icon.js

@@ -19,13 +19,15 @@
       case 'dev': return { text: 'Modo de desenvolvimento: a atualização automática fica desligada.', tone: '', busy: false, action: null };
       case 'checking': return { text: 'Procurando versão nova…', tone: '', busy: true, action: null };
       case 'downloading': return { text: `Versão nova ${v} encontrada — baixando${st.pct != null ? ` ${st.pct}%` : '…'}`, tone: '', busy: true, pct: st.pct, action: null };
-      case 'ready': return { text: `Pronta! A versão ${v} já foi baixada e conferida. Ao clicar em Atualizar agora, a Bancada fecha, instala e abre sozinha em poucos segundos. Seus projetos e ajustes continuam.`, tone: 'ok', busy: false, action: 'install' };
+      case 'ready': return { text: `Pronta! A versão ${v} já foi baixada e conferida. Ao clicar em Atualizar agora, a Bancada fecha, instala e abre sozinha em poucos segundos. Seus projetos e ajustes continuam.${st.warning ? ` ${st.warning}` : ''}`, tone: st.warning ? 'warn' : 'ok', busy: false, action: 'install' };
       case 'none': return { text: `Você já tem a versão mais nova (${st.current}).`, tone: 'ok', busy: false, action: null };
-      case 'manual': return { text: `Esta cópia da Bancada não consegue se atualizar sozinha (foi instalada de um jeito diferente do instalador oficial). Baixe a versão nova na página oficial e instale por cima: seus projetos continuam.`, tone: 'warn', busy: false, action: 'releases' };
+      // M-1: o que se baixa à mão NÃO passa por conferência nenhuma da Bancada; o único apoio é o SHA-512 do manifesto assinado (se houver)
+      case 'manual': return { text: `Esta cópia da Bancada não consegue se atualizar sozinha (foi instalada de um jeito diferente do instalador oficial). Dá para baixar a versão nova na página oficial e instalar por cima (seus projetos continuam), mas atenção: a Bancada NÃO confere o que você baixa por lá.${st.signed && st.signed.sha512 ? ` Para conferir você mesmo, o arquivo ${st.signed.name} da versão ${st.signed.version} tem de ter este SHA-512 (do manifesto assinado): ${st.signed.sha512}` : ' Não foi possível obter o código SHA-512 assinado para você comparar; se tiver dúvida, peça ao suporte.'}`, tone: 'warn', busy: false, action: 'releases' };
       case 'error': {
         switch (st.kind) {
           case 'offline': return { text: 'Sem internet agora. Conecte-se e clique em Buscar atualizações de novo.', tone: 'warn', busy: false, action: null };
-          case 'github': return { text: 'O GitHub (onde ficam as versões) não respondeu. Tente de novo daqui a pouco; se continuar, baixe pela página oficial.', tone: 'warn', busy: false, action: 'releases' };
+          // M-1: sem "baixe à mão": quem consegue mexer na página das versões poderia deixar ali um arquivo que a Bancada não confere
+          case 'github': return { text: 'O GitHub (onde ficam as versões) não respondeu ou a versão não está lá. Tente de novo daqui a pouco. Se continuar, avise o suporte; não baixe a Bancada de outro lugar.', tone: 'warn', busy: false, action: null };
           case 'seguranca': return { text: 'A conferência de segurança falhou, então não é seguro instalar esta atualização. Nada foi instalado e o arquivo foi descartado. Avise o suporte.', tone: 'warn', busy: false, action: null };
           default: return { text: `Não deu para procurar agora: ${st.error || 'tente de novo'}.`, tone: 'warn', busy: false, action: null };
         }
@@ -81,8 +83,8 @@
     const d = describe(st);
     const kids = [];
     if (d.action === 'install') kids.push(h('button', { 'data-help': 'atualizar-agora', class: 'aurora-btn aurora-btn--primary sm', onclick: installNow }, 'Atualizar agora'));
-    else kids.push(h('button', { 'data-help': 'atualizacao-procurar', class: 'aurora-btn aurora-btn--glass sm', disabled: d.busy || (st && st.state === 'dev'), onclick: checkNow }, 'Buscar atualizações'));
-    if (d.action === 'releases') kids.push(h('button', { 'data-help': 'abrir-versoes', class: 'aurora-btn aurora-btn--glass sm', onclick: openReleases }, 'Abrir a página das versões'));
+    else kids.push(h('button', { 'data-help': 'atualizacao-procurar', class: 'aurora-btn aurora-btn--glass sm', disabled: d.busy || (st && st.state === 'dev'), onclick: checkNow }, st && st.state === 'error' ? 'Tentar de novo' : 'Buscar atualizações'));
+    if (d.action === 'releases') kids.push(h('button', { 'data-help': 'abrir-versoes', class: 'aurora-btn aurora-btn--glass sm', onclick: openReleases }, 'Abrir a página das versões (sem conferência)'));
     return kids;
   }
 
@@ -128,6 +130,29 @@
     return box;
   }
 
+  // v1.0 update (T2.2): "Voltar para a versão anterior" — só aparece disponível quando a Bancada guardou e conferiu uma cópia
+  function rollbackBlock() {
+    const box = h('div', { class: 'update-rollback' });
+    const note = h('p', { class: 'muted small' });
+    const btn = h('button', { 'data-help': 'voltar-versao', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
+      try {
+        const i = await B.updateRollback.info();
+        if (!i || !i.available) { toast((i && i.reason) || 'Não há versão anterior guardada.'); return; }
+        if (!confirm(`Voltar para a versão ${i.version}?\n\nA Bancada fecha, volta para a cópia guardada e abre de novo sozinha. Seus projetos e ajustes continuam. Terminais abertos serão encerrados (as conversas ficam guardadas). A atualização automática não vai oferecer de novo a versão de que você está saindo; para ela voltar, use Buscar atualizações.`)) return;
+        const r = await B.updateRollback.run(true);
+        if (r && r.ok) toast(`Voltando para a versão ${r.version}… a Bancada vai fechar e abrir de novo.`, 6000);
+        else toast((r && r.message) || 'Não deu para voltar agora.');
+      } catch (e) { toast(clean(e)); }
+    } }, 'Voltar para a versão anterior');
+    const paint = async () => {
+      try { const i = await B.updateRollback.info(); btn.disabled = !(i && i.available); note.textContent = i && i.available ? `Há uma cópia conferida da versão ${i.version}.` : ((i && i.reason) || 'Não há versão anterior guardada.'); }
+      catch { btn.disabled = true; }
+    };
+    paint.box = box; box.append(btn, note);
+    paint(); paints.add(Object.assign((st) => { if (st && st.state !== 'checking' && st.state !== 'downloading') paint(); }, { box }));
+    return box;
+  }
+
   function settingsSection() {
     const box = h('div', { class: 'update-check' });
     if (!B.update || window.__REMOTE) { box.append(h('p', { class: 'muted small', text: 'Atualização só no computador.' })); return box; }
@@ -148,7 +173,7 @@
     paint.box = box; paints.add(paint);
     box.append(status, meta,
       h('label', { class: 'field check' }, auto, h('span', { text: 'Procurar e baixar sozinha (1× por dia). Quando estiver pronta, aparece o botão Atualizar agora; se você só fechar a janela, a Bancada continua aberta na bandeja e a atualização espera.' })),
-      buttons,
+      buttons, rollbackBlock(),
       h('p', { class: 'muted small', text: T.win
         ? 'Vem da página oficial da Bancada no GitHub e é conferida (assinatura e SHA-512) antes de instalar.'
         : 'Vem da página oficial da Bancada no GitHub; antes de trocar, a Bancada confere a assinatura e o SHA-512 do app novo.' }));

@@ -59,6 +59,7 @@ const BLOCKED = new Set(['app:pickFolder', 'app:openInCursor', 'app:importPrompt
 // e qualquer canal novo dessas famílias, mesmo que esquecido na lista acima
 const BLOCKED_PREFIX = /^(voice|shot|update):/;   // v0.9 github: github:* é bloqueado por lista, exceto github:estado
 BLOCKED.add('win:health');   // v1.0 win: estado do Windows (Controle Inteligente de Aplicativos) é do computador
+BLOCKED.add('update:rollbackInfo'); BLOCKED.add('update:rollback');   // v1.0 update: voltar de versão é só do computador
 // Lista de LIBERAÇÃO: só estes canais são atendidos para o celular. Canal novo no index.js fica bloqueado até alguém
 // decidir e pôr aqui ou em BLOCKED (o teste "todo canal classificado" falha enquanto isso não acontece).
 const REMOTE_OK = new Set([
