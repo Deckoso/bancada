@@ -1773,7 +1773,17 @@
   }
 
   // Passo 1 de quem está começando: instalar/conectar pelo menos uma IA
-  function starterAi() {
+  // v1.0 cel (T10.3): um passo por vez (instalar → entrar → abrir a 1ª conversa), cada um com "O que é isso?"
+  async function starterAi() {
+    if (window.PrimeiraUI) {
+      let list = []; try { list = await B.ai.status(); } catch {}
+      modal((c, close) => {
+        c.classList.add('wide');
+        c.append(...window.PrimeiraUI.render({ UI: window.UI, list, aiSection: () => aiSection({ after: starterAi }), perm: window.UI.PERM_TEXT,
+          onBack: () => { close(); welcome(); }, onRecheck: () => { close(); starterAi(); }, onOpen: async () => { close(); await starterProject(); } }));
+      });
+      return;
+    }
     modal((c, close) => {
       c.classList.add('wide');
       const next = h('button', { class: 'aurora-btn aurora-btn--primary', onclick: async () => { close(); await starterProject(); } }, 'Continuar');
@@ -1803,7 +1813,7 @@
     go('project', p.id);
     const sumOn = h('input', { type: 'checkbox' });
     modal((c, close) => {
-      c.append(h('h2', { text: '2 de 2 · Pronto!' }),
+      c.append(h('h2', { text: 'Pronto!' }),
         h('p', { class: 'small', text: `A pasta "Meu primeiro projeto" está em Documentos › Bancada, e o ${ready.name} já está aberto nela.` }),
         h('p', { class: 'small amber-text', text: ready.id === 'claude'
           ? 'Na primeira vez ele pergunta, em inglês, se você confia na pasta. Aperte a seta ↓ para "Yes, I trust this folder" e depois Enter. (Só Enter direto fecha o Claude; se acontecer, aperte Enter de novo para reabrir.)'
