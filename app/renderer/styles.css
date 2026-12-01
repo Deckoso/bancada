@@ -708,3 +708,20 @@ body.lvl-iniciante :is(.aurora-btn, .ghost, .tab.add, .pane-cam, .pane-mic, .seg
 .ask-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); margin-top: 8px; }
 .ask-pacote { margin-top: 8px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--glass-2); font-size: 12px; line-height: 1.45; display: flex; flex-direction: column; gap: 4px; }
 body.remote #btn-new-chat { display: none; }
+
+/* v1.0 diff */
+.chg-card { position: absolute; top: 34px; right: 10px; z-index: 5; max-width: min(420px, 70%); padding: 8px 10px; border-radius: var(--r-sm); background: var(--glass-2); backdrop-filter: blur(14px); border: 1px solid var(--line, rgba(255,255,255,.1)); font-size: 12px; line-height: 1.45; display: flex; flex-direction: column; gap: 6px; }
+.chg-card .chg-head { display: flex; align-items: center; gap: 8px; }
+.chg-card .chg-head .mini { margin-left: auto; }
+.chg-card ul, .fp-sum-l { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; }
+.fp-sum { margin: 6px 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--glass-2); display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.fp-sum-h { display: flex; gap: 8px; align-items: baseline; }
+.fp-sum-x { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.fp-sum-x:empty { display: none; }
+.fp-pre.diff .dline { cursor: pointer; }
+.fp-pre.diff .dline:hover { outline: 1px solid rgba(124,92,255,.45); }
+.fp-pre.diff .dcm { white-space: normal; margin: 2px 0 4px 24px; padding: 4px 8px; border-left: 2px solid #7c5cff; background: rgba(124,92,255,.1); color: var(--fg, inherit); font-family: inherit; font-size: 12px; }
+.fp-pre.diff .dcm-edit { white-space: normal; margin: 3px 0 6px 24px; display: flex; flex-direction: column; gap: 4px; font-family: inherit; }
+.gl-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.gl-list dt { font-weight: 600; } .gl-list dd { margin: 0 0 4px; color: var(--dim); }
+.term-help { border-bottom: 1px dotted currentColor; cursor: help; }

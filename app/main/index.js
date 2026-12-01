@@ -10,6 +10,7 @@ const { importPromptPad } = require('./import-promptpad');
 const { discoverProjects } = require('./discover');
 const { SessionReader } = require('./sessions/reader');
 const { Summarizer } = require('./summarizer');
+const { ChangesSummary } = require('./changes');   // v1.0 diff
 const { Morning, DEFAULT_EXTRA } = require('./morning');
 const { EngineWatch, launchSpec } = require('./engines');
 const { Remote } = require('./remote');
@@ -108,6 +109,7 @@ let onLogError = null;
 const log = new Log({ dir: path.join(USER_DIR, 'logs'), onError: (line) => { if (onLogError) onLogError(line); } });
 attachMain(log, { app, crashReporter: require('electron').crashReporter });
 
+let changes;   // v1.0 diff
 let ai, store, ptys, reader, summarizer, morning, engines, remote, hooks, asks, mainWin, captureWin, tray;
 let activity = null;
 let pulse = null;
@@ -584,6 +586,24 @@ function registerIpc() {
   handle('git:status', (pid, idx) => gitview.status(rootOf(pid, idx)));
   handle('git:diff', (pid, idx, rel) => gitview.diff(rootOf(pid, idx), v.text(rel, 2048)));
   handle('git:commit', (pid, idx, list, msg) => gitview.commit(rootOf(pid, idx), v.strList(list, 500, 2048), v.text(msg, 5000)));
+  // v1.0 diff: changes:summary(termId | worktreePath, { style: 'tecnico'|'simples', ai: false|'manual' }) → { ok, git, files, lines[≤5], source: 'ia'|'local', reason?, sig }
+  // Aceita o id de um terminal OU a pasta de um projeto/Tarefa isolada JÁ conhecidos (nunca um caminho qualquer). Reutilizável por "Dividir tarefa".
+  handle('changes:summary', (arg, opts) => {
+    const root = changesRoot(v.text(arg, 2048));
+    const o = opts && typeof opts === 'object' ? opts : {};
+    return changes.summary(root, { style: o.style === 'simples' ? 'simples' : 'tecnico', ai: o.ai === false ? false : 'manual' });
+  });
+
+  // v1.0 diff: terminal → pasta onde ele trabalha; senão, uma pasta já registrada (projeto ou Tarefa isolada ativa)
+  function changesRoot(arg) {
+    const row = store.getTerminal(arg);
+    if (row) { const proj = store.getProject(row.project_id); const r = row.cwd || (proj && (proj.paths || [])[0]); if (r) return r; }
+    const norm = (x) => path.resolve(String(x)).replace(/[\\/]+$/, '');
+    const want = norm(arg);
+    if (store.taskByPath(arg) || store.taskByPath(want)) return want;
+    for (const pr of store.listProjects()) if ((pr.paths || []).some(x => norm(x) === want)) return want;
+    const e = new Error('pasta desconhecida: use o id do terminal ou a pasta de um projeto/tarefa'); e.code = 'INVALID'; throw e;
+  }
 
   // ---- imagens no terminal (E4) ----
   const pasteFile = (id, file) => { ptys.paste(id, plat.quotePath(file) + ' '); return { file }; };
@@ -937,8 +957,8 @@ app.whenReady().then(() => {
   // v0.8: medidor de limite — a barra de status do Claude (encadeada com a do usuário) grava os números em hooks/limits
   const statusLine = statusMeter.install({ dir: path.join(USER_DIR, 'hooks') });
   if (!statusLine) log.warn('main', 'medidor de limite desligado: caminho da pasta de dados não serve para a barra de status');
-  hooks = new ClaudeHooks({ dir: path.join(USER_DIR, 'hooks'), onState: onClaudeState, onEvent: (id, ev) => { if (activity) activity.poke(id, ev); if (perm) perm.onEvent(id, ev); },
-    onReset: (id) => { if (perm) perm.dropTerm(id); }, permWaitSec: store.kvGet('perm_wait_sec', 600),   // v0.9 permissão
+  hooks = new ClaudeHooks({ dir: path.join(USER_DIR, 'hooks'), onState: onClaudeState, onEvent: (id, ev) => { if (activity) activity.poke(id, ev); if (perm) perm.onEvent(id, ev); if (changes && ev.event === 'Stop') changes.onStop(id); /* v1.0 diff */ },
+    onReset: (id) => { if (perm) perm.dropTerm(id); if (changes) changes.forget(id); }, permWaitSec: store.kvGet('perm_wait_sec', 600),   // v0.9 permissão
     busy: (id) => !!(activity && activity.busy(id)), extra: () => (statusLine ? { statusLine } : {}) });
   hooks.setup(); hooks.start();
   // v0.9 permissão: o hook grava o pedido em hooks/perm/<terminal>; aqui vira cartão (Mac e celular)
@@ -1010,6 +1030,10 @@ app.whenReady().then(() => {
   const resumoDir = path.join(USER_DIR, 'resumo');
   reader = new SessionReader({ store, ignoreCwds: [resumoDir], onChange: (pids) => { send('sessions:changed', { projects: pids }); summarizer.onSessionsChanged(pids); } });
   summarizer = new Summarizer({ store, reader, workDir: resumoDir, onChange: (pid) => send('data:changed', { kind: 'project', project_id: pid }) });
+  // v1.0 diff: "o que mudou" ao fim do turno (resumo local sempre; IA só ligada, com Claude e com teto por hora)
+  changes = new ChangesSummary({ gitview, runner: (p) => summarizer.runner(p), aiOn: () => { const st = summarizer.status(); return st.enabled && st.claude; },
+    rootOfTerm: (id) => { const r = store.getTerminal(id); const proj = r && store.getProject(r.project_id); return r ? (r.cwd || (proj && (proj.paths || [])[0]) || null) : null; },
+    onSummary: (x) => { const r = store.getTerminal(x.termId); send('changes:summary', { ...x, projectId: r ? r.project_id : null }); } });
   engines = new EngineWatch({ store, onChange: (id) => send('engines:changed', { id }) });
   engines.checkAll();   // verifica a pasta de cada motor a cada abertura
   remote = new Remote({ store, rendererDir: RENDERER, handlers, keepAwake, port: Number(process.env.BANCADA_REMOTE_PORT) || undefined, onClientsChange: (n) => send('remote:clients', { n }) });
@@ -1061,6 +1085,7 @@ app.on('will-quit', () => {
   if (ptys) ptys.killAll();
   if (reader) reader.stop();
   if (summarizer) summarizer.stop();
+  if (changes) changes.stop();   // v1.0 diff
   if (morning) morning.stop();
   if (gate) gate.clear();   // v0.9 atenção
   if (feedback) feedback.stop();

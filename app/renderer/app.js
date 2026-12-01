@@ -69,6 +69,8 @@
     bindLive();
     bindChats();   // v0.9 conversa
     window.AskUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });
+    // v1.0 diff: cartão "o que mudou" ao fim do turno; "Ver mudanças" abre a aba Mudanças do projeto
+    if (window.ChangesUI) window.ChangesUI.init({ openChanges: (pid) => { if (pid && S.activeId !== pid) { S.activeId = pid; B.projects.setActive(pid).catch(() => {}); renderHead(); } S.panelTab = 'changes'; save('bancada.panelTab', 'changes'); renderPanel(); } });
     if (window.PermUI) window.PermUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v0.9 permissão
     // v0.9 atenção: painel "Quem precisa de mim", Modo foco, resumo em lote, agentes demais e "esfriando"
     if (window.AttentionUI) window.AttentionUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid), goProject: (pid) => go('project', pid), onCooling: () => renderSide() });
@@ -536,6 +538,7 @@
     paintPaneHeads();
     window.AskUI.paint();
     if (window.PermUI) window.PermUI.paint();   // v0.9 permissão
+    if (window.ChangesUI) window.ChangesUI.paint();   // v1.0 diff
   }
 
   function bindDivider(div, box, a, b, d, pathStr) {
@@ -1840,7 +1843,8 @@
         h('div', { class: 'row wrap' },
           h('select', { class: 'aurora-input', 'aria-label': 'Nível', 'data-help': 'nivel-trocar', onchange: async (e) => { await chooseLevel(e.target.value); toast(e.target.value === 'iniciante' ? 'Nível iniciante: as explicações aparecem nos botões' : 'Nível intermediário: tela enxuta'); } },
             [['iniciante', 'Sou iniciante'], ['intermediario', 'Sei usar agentes de programação']].map(([v2, l]) => h('option', { value: v2, text: l, selected: (st.level || 'intermediario') === v2 }))),
-          h('button', { class: 'aurora-btn aurora-btn--glass sm', 'data-help': 'dicas-de-novo', onclick: async () => { try { await saveSettings({ seen_tips: [], tips_off: false }); toast('Pronto: as dicas voltam a aparecer'); } catch (e) { toast(e.message); } } }, 'Mostrar as dicas de novo')),
+          h('button', { class: 'aurora-btn aurora-btn--glass sm', 'data-help': 'dicas-de-novo', onclick: async () => { try { await saveSettings({ seen_tips: [], tips_off: false }); toast('Pronto: as dicas voltam a aparecer'); } catch (e) { toast(e.message); } } }, 'Mostrar as dicas de novo'),
+          h('button', { class: 'aurora-btn aurora-btn--glass sm', 'data-help': 'glossario-abrir', onclick: () => window.Glossario && window.Glossario.openPage() }, 'Glossário')),   // v1.0 diff
         // v0.9 nível (fim)
         h('h3', { class: 'sec', text: 'Geral' }),
         h('div', { class: 'grid2' }, field('Atalho de anotar', hotkey), field('Resumo da manhã', morning), field('Projetos em foco (máximo)', limit), field('Tema', theme),
@@ -1916,7 +1920,7 @@
     const list = (lastLimits && Array.isArray(lastLimits.accounts)) ? lastLimits.accounts : [];
     for (const sel of ['#limits', '#m-limits']) {
       const el = $(sel); if (!el) continue;
-      clear(el);
+      clear(el); el.setAttribute('data-help', 'termo:limite');   // v1.0 diff
       const rows = list.map((a, i) => limitsLine(a, list.length > 1, i)).filter(Boolean);
       const cx = codexLimits ? limitsLine(codexLimits, false, 0, 'Codex') : null;   // v0.9 codex
       if (cx) rows.push(cx);

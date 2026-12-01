@@ -75,6 +75,7 @@ contextBridge.exposeInMainWorld('bancada', {
     // caminho de um arquivo solto do Finder (o Electron não expõe mais File.path)
     pathFor: (file) => { try { return webUtils.getPathForFile(file) || null; } catch { return null; } } },
   git: { status: call('git:status'), diff: call('git:diff'), commit: call('git:commit') },
+  changes: { summary: call('changes:summary'), onSummary: on('changes:summary') },   // v1.0 diff
   attach: { clipboard: call('attach:clipboard'), image: call('attach:image') },
   // v0.9 recorte: o recorte cai direto no terminal; só resta o Desfazer (send/cancel da prévia saíram)
   shot: { screen: call('shot:screen'), undo: call('shot:undo'), abort: call('shot:abort'), status: call('shot:status') },

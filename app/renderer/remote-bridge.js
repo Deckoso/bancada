@@ -111,6 +111,7 @@
     feedback: { current: call('feedback:current'), answer: call('feedback:answer'), dismiss: call('feedback:dismiss'), onCard: on('feedback:card') },
     files: { roots: call('files:roots'), list: call('files:list'), read: call('files:read'), reveal: null, openInCursor: null, pathFor: () => null },
     git: { status: call('git:status'), diff: call('git:diff'), commit: call('git:commit') },
+    changes: { summary: call('changes:summary'), onSummary: on('changes:summary') },   // v1.0 diff
     attach: { clipboard: null, image: call('attach:image') },
     preview: null,
     ai: { installed: call('ai:installed'), status: call('ai:status'), onLog: on('ai:log') },   // no celular só o status; instalar/conectar é no Mac

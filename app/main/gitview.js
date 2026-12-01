@@ -109,4 +109,28 @@ async function commit(root, files, message) {
   return { hash: h.out.trim(), files: pick.length };
 }
 
-module.exports = { status, diff, commit, parseStatus };
+// v1.0 diff: retrato das mudanças para o resumo (números por arquivo + diff curto). Só leitura, sem hooks (SAFE_GIT em run()).
+const MAX_SNAP_DIFF = 12 * 1024;
+function parseNumstat(raw) {
+  const out = new Map();
+  for (const l of String(raw || '').split('\n')) {
+    const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(l); if (!m) continue;
+    out.set(m[3], { add: m[1] === '-' ? 0 : Number(m[1]), del: m[2] === '-' ? 0 : Number(m[2]), binary: m[1] === '-' });
+  }
+  return out;
+}
+async function snapshot(root) {
+  const st = await status(root);
+  if (st.paused) return { git: false, paused: true, reason: st.reason, files: [] };
+  if (!st.git) return { git: false, files: [] };
+  const hasHead = (await run(root, ['rev-parse', '--verify', 'HEAD'])).ok;
+  const base = hasHead ? ['HEAD'] : [];
+  const flags = ['--no-ext-diff', '--no-textconv', '--no-color'];
+  const ns = await run(root, ['diff', ...base, '--numstat', '--relative', '--no-renames', ...flags, '--', '.'], { maxBuffer: 2 * 1024 * 1024 });
+  const nums = parseNumstat(ns.out);
+  const df = await run(root, ['diff', ...base, '-U1', '--relative', '--no-renames', ...flags, '--', '.'], { maxBuffer: MAX_SNAP_DIFF * 4 });
+  const files = st.files.map(f => ({ ...f, ...(nums.get(f.path) || {}) }));
+  return { git: true, branch: st.branch, files, diffText: df.out.slice(0, MAX_SNAP_DIFF), truncated: df.out.length > MAX_SNAP_DIFF };
+}
+
+module.exports = { status, diff, commit, parseStatus, snapshot, parseNumstat };
