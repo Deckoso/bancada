@@ -22,6 +22,8 @@ const openingContext = require('./opening-context');   // v0.9 sinais
 const { CodexBridge } = require('./codex-bridge');       // v0.9 codex
 const { PermBroker } = require('./perm');               // v0.9 permissão
 const compat = require('./claude-compat');             // v1.0 perm: eventos e modo conforme a versão do Claude
+const { frameOk } = require('./ipc-guard');             // v1.0 perm
+const { PendingAlert } = require('./pending-alert');     // v1.0 perm: selo, pulo do Dock e repetição a cada 2 min
 const { Denials } = require('./denials');               // v1.0 perm: cartão "a IA foi barrada" (modo automático)
 const { Approvals } = require('./approvals');           // v1.0 perm: propostas da IA que a pessoa aprova num cartão
 const { AttentionSources } = require('./attention-sources');   // v0.9 permissão (fonte da fila "Quem precisa de mim")
@@ -103,7 +105,8 @@ const HOTKEY_DEFAULT = 'Alt+Space';
 
 // pasta de dados própria (testes) → perfil próprio do Electron, para não colidir com a Bancada aberta
 if (process.env.BANCADA_DATA_DIR) app.setPath('userData', path.join(process.env.BANCADA_DATA_DIR, 'electron'));
-if (!app.requestSingleInstanceLock()) { app.quit(); }
+// v1.0 perm (T3.6): a segunda cópia sai de verdade (antes o resto do arquivo seguia rodando até o app fechar)
+if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 
 // v0.8: registro de problemas (logs/bancada.log, 2 × 1 MB) — erros do principal, da tela e dos processos filhos.
 // Nunca saída de terminal nem prompt. Cada erro também pode puxar o cartão "Travou?" (feedback.js).
@@ -120,6 +123,7 @@ let limits = null;    // v0.8: medidor de limite (barra de status do Claude)
 let attn = null;      // v0.9 permissão: fontes da fila "Quem precisa de mim"
 let hub = null, gate = null;   // v0.9 atenção
 let perm = null;      // v0.9 permissão: cartões de pedido de permissão do Claude
+let alerts = null;   // v1.0 perm: aviso que não deixa perder um pedido esperando
 let denials = null;  // v1.0 perm: IA barrada pelo modo automático (PermissionDenied)
 let approvals = null; // v1.0 perm: propostas da IA (pendência/decisão/nota) esperando aprovação
 let codex = null;     // v0.9 codex: app-server do Codex (limite do plano), só com terminal Codex aberto
@@ -188,7 +192,13 @@ async function syncClaudeVersion() {
   return v;
 }
 
-function isOurFrame(event) { return isOurUrl(event.senderFrame && event.senderFrame.url); }
+// v1.0 perm (T3.6): além da URL, confere o remetente (quadro principal de uma janela nossa) — ipc-guard.js
+function isOurFrame(event) { return frameOk(event, { isOurUrl, windowOf: (wc) => BrowserWindow.fromWebContents(wc) }); }
+function applyLoginItem() {
+  if (!app.isPackaged) return;
+  const on = store.kvGet('login_item', false) === true;
+  try { app.setLoginItemSettings(plat.IS_WIN ? { openAtLogin: on, args: ['--hidden'] } : { openAtLogin: on, openAsHidden: true }); } catch (e) { log.warn('main', 'abrir ao ligar: ' + errText(e)); }
+}
 function isOurUrl(url) {
   if (typeof url !== 'string' || !url.startsWith('file://')) return false;
   // fileURLToPath: no Windows "file:///C:/…/renderer/x.html" vira "C:\…\renderer\x.html" (o pathname cru era "/C:/…" e
@@ -322,6 +332,7 @@ function createMain() {
   });
   mainWin.loadFile(path.join(RENDERER, 'index.html'));
   // --hidden: aberto pelo Windows ao ligar o PC (no Mac o openAsHidden faz isso)
+  mainWin.on('focus', () => { if (alerts) alerts.calm(); });   // v1.0 perm (T3.5): voltou à Bancada: o Dock para de pular
   mainWin.once('ready-to-show', () => { if (!process.env.BANCADA_HIDDEN && !process.argv.includes('--hidden')) mainWin.show(); });
   // v0.6: janela escondida/minimizada → a sala de servidores consulta 5× menos
   for (const [ev, v] of [['hide', false], ['minimize', false], ['show', true], ['restore', true]]) mainWin.on(ev, () => { if (servers) servers.setVisible(v); if (codex) codex.setVisible(v); /* v0.9 codex */ });
@@ -610,7 +621,8 @@ function registerIpc() {
   handle('files:openInCursor', (pid, idx, rel) => { const abs = files.resolveInside(rootOf(pid, idx), v.text(rel, 2048)); return shell.openExternal(plat.cursorUrl(abs)); });
   handle('git:status', (pid, idx) => gitview.status(rootOf(pid, idx)));
   handle('git:diff', (pid, idx, rel) => gitview.diff(rootOf(pid, idx), v.text(rel, 2048)));
-  handle('git:commit', (pid, idx, list, msg) => gitview.commit(rootOf(pid, idx), v.strList(list, 500, 2048), v.text(msg, 5000)));
+  // v1.0 perm (T3.6): hooks do repositório só no clique local; o remote.js SEMPRE põe { remote: true } no 5º argumento
+  handle('git:commit', (pid, idx, list, msg, ctx) => gitview.commit(rootOf(pid, idx), v.strList(list, 500, 2048), v.text(msg, 5000), { hooks: !(ctx && ctx.remote) }));
 
   // ---- imagens no terminal (E4) ----
   const pasteFile = (id, file) => { ptys.paste(id, plat.quotePath(file) + ' '); return { file }; };
@@ -803,6 +815,7 @@ function registerIpc() {
     claude_skip_default: store.kvGet('claude_skip_default', false),
     mac_perm_notice_ok: store.kvGet('mac_perm_notice_ok', false),
     shot_native: store.kvGet('shot_native', false),   // v0.9 recorte
+    alert_sound: store.kvGet('alert_sound', false), login_item: store.kvGet('login_item', false),   // v1.0 perm: som na repetição do aviso · abrir ao ligar
     promptpad_available: fs.existsSync(PROMPTPAD_FILE),
     ...levelState((k, d) => store.kvGet(k, d)),   // v0.9 nível: level, level_ask, seen_tips, tips_off
   }));
@@ -811,6 +824,7 @@ function registerIpc() {
     for (const [k, val] of Object.entries(p)) store.kvSet(k, val);
     if ('ai_summary' in p) store.kvSet('ai_summary_asked', true);   // escolha explícita: o cartão "manter?" não aparece
     if ('level' in p) store.kvSet('level_chosen', true);   // v0.9 nível: a pessoa respondeu (o cartão de migração não volta)
+    if ('login_item' in p) applyLoginItem();   // v1.0 perm (T3.6)
     if ('hotkey' in p) registerHotkey();
     if ('morning_time' in p || 'summary_extra' in p) morning.schedule();
     if ('focus_mode' in p && !p.focus_mode) gate.clear();   // v0.9 atenção: saiu do foco = está olhando; o que esperava não vira aviso
@@ -1043,7 +1057,8 @@ app.whenReady().then(() => {
   asks.start();
   attn = new AttentionSources({ perm, asks, hooks, store });   // v0.9 permissão: fontes da fila "Quem precisa de mim" (a fila em si é de outro épico)
   const resumoDir = path.join(USER_DIR, 'resumo');
-  reader = new SessionReader({ store, ignoreCwds: [resumoDir], onChange: (pids) => { send('sessions:changed', { projects: pids }); summarizer.onSessionsChanged(pids); } });
+  try { store.purgeSessionsUnder(chats.folder); } catch {}   // v1.0 perm (F-009): sobras de conversas soltas no resumo das sessões
+  reader = new SessionReader({ store, ignoreCwds: [resumoDir, chats.folder], onChange: (pids) => { send('sessions:changed', { projects: pids }); summarizer.onSessionsChanged(pids); } });
   summarizer = new Summarizer({ store, reader, workDir: resumoDir, onChange: (pid) => send('data:changed', { kind: 'project', project_id: pid }) });
   engines = new EngineWatch({ store, onChange: (id) => send('engines:changed', { id }) });
   engines.checkAll();   // verifica a pasta de cada motor a cada abertura
@@ -1055,6 +1070,19 @@ app.whenReady().then(() => {
   gate = new NotifyGate({ focus: () => store.kvGet('focus_mode', false) === true, show: gateShow,
     valid: (q) => { const p = q.payload || {}; const s = hooks.get(p.id); return !!s && s.state === q.state && !(q.state === 'done' && s.since <= store.lastSeen(p.id)); } });
   attn.subscribe(() => send('attention:changed', hub.queue()));
+  // v1.0 perm (T3.5): selo + pulo + repetição (UM temporizador, só enquanto há pedido esperando)
+  alerts = new PendingAlert({ dock: app.dock || null, isWin: plat.IS_WIN, win: () => mainWin,
+    count: () => { const sn = attn.snapshot(); return sn.permissions.length + sn.asks.length + sn.waiting.filter(w => !w.hasCard).length; },
+    focused: () => !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && mainWin.isFocused()),
+    focusMode: () => store.kvGet('focus_mode', false) === true, sound: () => store.kvGet('alert_sound', false) === true,
+    notify: ({ title, body, silent }) => { if (!Notification.isSupported()) return; const n = new Notification({ title, body, silent }); n.on('click', showMain); n.show(); },
+    // Windows: o número do selo é desenhado na própria tela (canvas) e vira PNG; sem imagem de fábrica
+    badgeImage: async (n) => {
+      if (!mainWin || mainWin.isDestroyed()) return null;
+      const url = await mainWin.webContents.executeJavaScript(`(() => { const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'); x.fillStyle = '#d98e04'; x.beginPath(); x.arc(16, 16, 15, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = 'bold 20px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(${JSON.stringify(n > 9 ? '9+' : String(n))}, 16, 17); return c.toDataURL('image/png'); })()`);
+      return nativeImage.createFromDataURL(url);
+    } });
+  attn.subscribe(() => alerts.update());
   morning = new Morning({ store, notify: (title, body) => { if (Notification.isSupported()) { const n = new Notification({ title, body }); n.on('click', showMain); n.show(); } },
     onSummary: (slot) => hub.summarize(slot), claim: (key) => hub.claimSlot(key), onTick: () => gate.tick() });
 
@@ -1084,7 +1112,9 @@ app.whenReady().then(() => {
     makeWin: plat.IS_WIN ? () => require('electron-updater').autoUpdater : null });
   updater.start().catch((e) => log.warn('atualização', e.message));
 
-  if (app.isPackaged && store.kvGet('login_item', true)) app.setLoginItemSettings(plat.IS_WIN ? { openAtLogin: true, args: ['--hidden'] } : { openAtLogin: true, openAsHidden: true });
+  // v1.0 perm (T3.6): "Abrir ao ligar" é opção nos Ajustes. Quem já usava a Bancada fica como estava (ligado); instalação nova, desligado.
+  if (store.kvGet('login_item', null) === null) store.kvSet('login_item', !!store.kvGet('onboarded', false));
+  applyLoginItem();
   app.on('activate', showMain);
   app.on('second-instance', showMain);
 });
@@ -1107,6 +1137,7 @@ app.on('will-quit', () => {
   if (perm) perm.stop();     // v0.9 permissão
   if (approvals) approvals.stop();   // v1.0 perm
   if (denials) denials.stop();
+  if (alerts) alerts.stop();
   if (engines) engines.stop();
   if (hooks) hooks.stop();
   if (activity) activity.stop();

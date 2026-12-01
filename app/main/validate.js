@@ -132,6 +132,9 @@ function settings(p) {
   if ('claude_skip_default' in p) o.claude_skip_default = !!p.claude_skip_default;
   if ('mac_perm_notice_ok' in p) o.mac_perm_notice_ok = !!p.mac_perm_notice_ok;
   if ('shot_native' in p) o.shot_native = !!p.shot_native;   // v0.9 recorte: Windows usa a Ferramenta de Captura (plano B)
+  // v1.0 perm: abrir ao ligar o computador (T3.6) e som na repetição do aviso de pedido esperando (T3.5)
+  if ('login_item' in p) o.login_item = !!p.login_item;
+  if ('alert_sound' in p) o.alert_sound = !!p.alert_sound;
   // v0.9 nível
   if ('level' in p) { if (!require('./level').LEVELS.includes(p.level)) throw bad('nível inválido'); o.level = p.level; }
   if ('seen_tips' in p) {

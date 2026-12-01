@@ -70,6 +70,7 @@
     bindChats();   // v0.9 conversa
     window.AskUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });
     if (window.PermUI) window.PermUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v0.9 permissão
+    if (window.PendingUI) window.PendingUI.init();   // v1.0 perm: destaque da fila quando a IA espera você
     if (window.DenialsUI) window.DenialsUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v1.0 perm: IA barrada
     if (window.ApprovalsUI) window.ApprovalsUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v1.0 perm: sugestões da IA para guardar
     // v0.9 atenção: painel "Quem precisa de mim", Modo foco, resumo em lote, agentes demais e "esfriando"
@@ -1833,6 +1834,8 @@
       const limit = h('select', { class: 'aurora-input' }, [1, 2, 3, 4, 5].map(n => h('option', { value: n, text: String(n), selected: st.focus_limit === n })));
       const aiOn = h('input', { type: 'checkbox', checked: st.ai_summary });
       const skipDef = h('input', { type: 'checkbox', checked: !!st.claude_skip_default });
+      const loginItem = h('input', { type: 'checkbox', checked: !!st.login_item });      // v1.0 perm (T3.6)
+      const alertSound = h('input', { type: 'checkbox', checked: !!st.alert_sound });    // v1.0 perm (T3.5)
       const theme = h('select', { class: 'aurora-input' }, [['system', WIN ? 'Igual ao Windows' : `Igual ao ${HOST}`], ['light', 'Claro'], ['dark', 'Escuro']].map(([v2, l]) => h('option', { value: v2, text: l, selected: st.theme === v2 })));
       c.append(h('h2', { text: 'Ajustes' }),
         // v0.9: "Buscar atualizações" à vista, logo no topo
@@ -1868,6 +1871,8 @@
         h('h3', { class: 'sec', text: 'Geral' }),
         h('div', { class: 'grid2' }, field('Atalho de anotar', hotkey), field('Resumo da manhã', morning), field('Projetos em foco (máximo)', limit), field('Tema', theme),
           field('Resumo da tarde (vazio = desligado)', sumExtra[0]), field('Resumo do fim do dia (vazio = desligado)', sumExtra[1]), field('Avisar quando houver mais agentes que isto trabalhando juntos', agentsMax)),
+        window.__REMOTE ? null : h('label', { class: 'field check', 'data-help': 'Abre a Bancada sozinha quando você liga o computador, já escondida na bandeja. Desligado por padrão.' }, loginItem, h('span', { text: 'Abrir a Bancada quando eu ligar o computador' })),
+        window.__REMOTE ? null : h('label', { class: 'field check', 'data-help': 'Quando a IA fica parada esperando você por mais de 2 minutos, o aviso se repete. Marque para ele tocar um som.' }, alertSound, h('span', { text: 'Repetir o aviso de "esperando você" com som' })),
         isBeginner() ? null : h('label', { class: 'field check' }, skipDef, h('span', { text: 'Terminal "claude" novo abre sem permissões (--dangerously-skip-permissions) por padrão. Os dois botões na barra de abas continuam valendo.' })),
         h('label', { class: 'field check' }, aiOn, h('span', { text: `Resumo por IA do "onde parei" (Haiku pela sua assinatura). Hoje: ${ai.calls_today}/${ai.cap}${ai.claude ? '' : ' (claude não encontrado)'}${ai.last_error ? ` · último erro: ${ai.last_error}` : ''}` })),
         st.promptpad_available ? h('button', { 'data-help': 'importar-notas', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => { const r = await B.app.importPromptPad(); toast(`PromptPad: ${r.items} itens importados, ${r.skipped} já estavam aqui`); } }, 'Importar notas do PromptPad') : null,
@@ -1876,7 +1881,7 @@
           h('span', { class: 'muted small', text: 'Copia um relatório curto (versões, Checagem e registro de erros) para você colar numa mensagem. Sem terminal, conversa ou senha.' })) : null,
         h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar'),
           h('button', { class: 'aurora-btn aurora-btn--primary', onclick: async () => {
-            try { await B.settings.set({ hotkey: hotkey.value.trim(), morning_time: morning.value, summary_extra: sumExtra.map(i => i.value).filter(Boolean), agents_max: Number(agentsMax.value), focus_limit: Number(limit.value), ai_summary: aiOn.checked, theme: theme.value, claude_skip_default: skipDef.checked }); }
+            try { await B.settings.set(window.__REMOTE ? { theme: theme.value } : { login_item: loginItem.checked, alert_sound: alertSound.checked, hotkey: hotkey.value.trim(), morning_time: morning.value, summary_extra: sumExtra.map(i => i.value).filter(Boolean), agents_max: Number(agentsMax.value), focus_limit: Number(limit.value), ai_summary: aiOn.checked, theme: theme.value, claude_skip_default: skipDef.checked }); }
             catch (e) { toast(e.message); return; }
             S.settings = await B.settings.get(); applyTheme(S.settings.theme); close(); renderSide();
           } }, 'Salvar')));

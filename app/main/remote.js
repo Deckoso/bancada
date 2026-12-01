@@ -104,8 +104,15 @@ function permArgsBad(args) {
   if (args[1] !== 'allow' && args[1] !== 'deny') return 'o celular só pode permitir ou negar';
   return null;
 }
-// terminal de login das IAs (ai-login-*): nem abrir, nem digitar, nem ver pelo celular
-const isLoginTerm = (m) => /^pty:/.test(m.ch) && m.args && (/^ai-login-/.test(String(m.args[0] && typeof m.args[0] === 'object' ? m.args[0].id : m.args[0])));
+// v1.0 perm (D-7, F-013): pelo celular, ajustes só os inofensivos (tema, Modo foco, dicas). Nada que mude permissão, atalho, nível, IA ou aviso.
+const REMOTE_SETTINGS = new Set(['theme', 'focus_mode', 'tips_off', 'seen_tips']);
+function settingsArgsBad(args) {
+  if (!Array.isArray(args) || args.length !== 1 || !args[0] || typeof args[0] !== 'object' || Array.isArray(args[0])) return 'ajuste inválido';
+  const bad = Object.keys(args[0]).filter(k => !REMOTE_SETTINGS.has(k));
+  return bad.length ? `pelo celular só dá para mudar tema, Modo foco e dicas (não: ${bad.slice(0, 3).join(', ')})` : null;
+}
+// terminal de login das IAs (ai-login-*): nem abrir, nem digitar, nem ver pelo celular. v1.0 perm (F-011): também arquivar/fechar/reabrir/salvar
+const isLoginTerm = (m) => /^(pty:|terminals:(archive|unarchive|remove|save|newConversation|initialPrompt)$)/.test(m.ch) && m.args && (/^ai-login-/.test(String(m.args[0] && typeof m.args[0] === 'object' ? m.args[0].id : m.args[0])));
 
 // Arquivos que a página remota pode baixar (lista fechada; nada de caminho vindo do cliente)
 const STATIC = {
@@ -115,7 +122,7 @@ const STATIC = {
   '/vendor/addon-web-links.js': 'vendor/addon-web-links.js', '/vendor/addon-unicode11.js': 'vendor/addon-unicode11.js', '/vendor/aurora-tokens.css': 'vendor/aurora-tokens.css',
   '/office3d.js': 'office3d.js', '/md-view.js': 'md-view.js', '/vendor/three/three.module.js': 'vendor/three/three.module.js', '/vendor/three/three.core.js': 'vendor/three/three.core.js', '/vendor/three/OrbitControls.js': 'vendor/three/OrbitControls.js',
   '/assets/bancada-logo-128.png': 'assets/bancada-logo-128.png', '/apple-touch-icon.png': 'assets/bancada-logo-128.png',
-  '/approvals-ui.js': 'approvals-ui.js', '/denials-ui.js': 'denials-ui.js',   // v1.0 perm
+  '/approvals-ui.js': 'approvals-ui.js', '/denials-ui.js': 'denials-ui.js', '/pending-ui.js': 'pending-ui.js',   // v1.0 perm
 };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png' };
 
@@ -289,6 +296,8 @@ class Remote {
     const reply = (r) => { if (client.ws.readyState === 1) client.ws.send(JSON.stringify({ id: m.id, ...r })); };
     if (BLOCKED.has(m.ch) || BLOCKED_PREFIX.test(String(m.ch)) || !REMOTE_OK.has(m.ch)) return reply({ ok: false, error: 'não disponível no acesso remoto', code: 'REMOTE_BLOCKED' });
     if (m.ch === 'github:estado') m.args = [Array.isArray(m.args) ? m.args[0] : undefined];   // revisão v0.9 HIGH-1: o celular não dispara fetch
+    if (m.ch === 'git:commit') { const a = m.args.slice(0, 4); while (a.length < 4) a.push(undefined); m.args = [...a, { remote: true }]; }   // v1.0 perm (T3.6): o commit do celular nunca roda os hooks do repositório
+    if (m.ch === 'settings:set') { const bad = settingsArgsBad(m.args); if (bad) return reply({ ok: false, error: bad, code: 'INVALID' }); }   // v1.0 perm (D-7)
     if (m.ch === 'perm:answer') { const bad = permArgsBad(m.args); if (bad) return reply({ ok: false, error: bad, code: 'INVALID' }); }   // v0.9 permissão
     const fn = this.handlers.get(m.ch);
     if (!fn) return reply({ ok: false, error: 'canal desconhecido', code: 'ERR' });
@@ -303,4 +312,4 @@ class Remote {
   }
 }
 
-module.exports = { Remote, tailscaleIp, BLOCKED, BLOCKED_PREFIX, REMOTE_OK, PORT_DEFAULT, isLoginTerm, permArgsBad };
+module.exports = { Remote, tailscaleIp, BLOCKED, BLOCKED_PREFIX, REMOTE_OK, PORT_DEFAULT, isLoginTerm, permArgsBad, settingsArgsBad, REMOTE_SETTINGS };

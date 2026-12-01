@@ -739,3 +739,7 @@ body.remote #btn-new-chat { display: none; }
 .mode-chip { font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--stroke); color: var(--dim); white-space: nowrap; }
 .mode-chip.auto { color: var(--txt); border-color: color-mix(in srgb, var(--neon) 50%, var(--stroke)); }
 .mode-chip.bypassPermissions { color: var(--amber); border-color: var(--amber); }
+
+/* v1.0 perm: a fila "Quem precisa de mim" no topo ganha destaque âmbar quando a IA está parada esperando você */
+.attn-btn.attn-wait, .m-only.attn-wait { border-color: var(--amber); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 55%, transparent); }
+.attn-btn.attn-wait .attn-count { color: var(--amber); font-weight: 700; }
