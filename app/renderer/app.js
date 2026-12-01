@@ -1648,7 +1648,8 @@
   function aiSection({ after } = {}) {
     const box = h('div', { class: 'ai-cards' });
     const shellBox = h('div', { class: 'ai-shell' });
-    const wrap = h('div', {}, box, shellBox);
+    const sysBox = window.SistemaUI && !window.__REMOTE ? window.SistemaUI.build() : null;   // v1.0 cel E10: macOS 13+ e ferramentas da Apple
+    const wrap = h('div', {}, sysBox, box, shellBox);
     let busy = false;
 
     const card = (st) => {
@@ -1703,7 +1704,7 @@
       let list = [];
       try { list = await B.ai.status(); } catch (e) { clear(box).appendChild(h('p', { class: 'danger small', text: e.message })); return; }
       clear(box).appendChild(checkSummary(list)); for (const st of list) box.appendChild(card(st));
-      if (full) paintShell();
+      if (full) { paintShell(); if (sysBox) sysBox.refresh(); }
     };
     paint(); paintShell();
     return wrap;

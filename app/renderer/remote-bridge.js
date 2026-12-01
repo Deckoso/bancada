@@ -123,6 +123,7 @@
     retomar: { onde: call('retomar:onde'), ondeFechar: call('retomar:ondeFechar'), ondeAprovar: call('retomar:ondeAprovar'), onChanged: on('retomar:changed'), onDisparou: on('lembretes:disparou') },
     decisoes: { list: call('decisoes:list'), criar: null, apagar: null },
     lembretes: { list: call('lembretes:list'), parse: call('lembretes:parse'), criar: call('lembretes:criar'), feito: call('lembretes:feito'), adiar: call('lembretes:adiar'), apagar: null },
+    system: null,   // v1.0 cel E10: checar/instalar ferramentas é só no computador
     cel: { pedirTarefa: call('cel:pedirTarefa') },   // v1.0 cel: "Pedir tarefa" (só texto colado no terminal)
     onDataChanged: on('data:changed'),
     onMorning: on('morning:open'),

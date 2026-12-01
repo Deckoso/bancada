@@ -99,6 +99,7 @@ contextBridge.exposeInMainWorld('bancada', {
     contas: call('github:contas'), trocarConta: call('github:trocarConta'), finishLogin: call('github:finishLogin'), instalar: call('github:instalar'),
     cancelar: call('github:cancelar'), repos: call('github:repos'), raiz: call('github:raiz'), clonar: call('github:clonar'), onLog: on('github:log') },
   // v0.9 github (fim)
+  system: { checkup: call('system:checkup'), installTools: call('system:installTools') },   // v1.0 cel E10
   onDataChanged: on('data:changed'),
   onMorning: on('morning:open'),
 });

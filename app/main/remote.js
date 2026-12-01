@@ -101,6 +101,8 @@ const REMOTE_OK = new Set([
 // v1.0 cel (T9.2): "Pedir tarefa" do celular. Só cola texto (validado em cel.js: tamanho, sem controles) no terminal da IA do projeto;
 // Enter só no nível intermediário e só quando o botão "Enviar já" pede. Faz o mesmo que digitar no terminal, nada além.
 REMOTE_OK.add('cel:pedirTarefa');
+// v1.0 cel E10: checar/instalar ferramentas do computador é do computador
+BLOCKED.add('system:checkup'); BLOCKED.add('system:installTools');
 // v0.9 permissão: o celular só responde com (id do pedido, "allow" | "deny") — nada de "always" nem argumento a mais
 const PERM_ID_RE = /^[A-Za-z0-9_-]{1,80}~p\d{9,13}-\d{1,10}$/;
 function permArgsBad(args) {
@@ -115,7 +117,7 @@ const isLoginTerm = (m) => /^pty:/.test(m.ch) && m.args && (/^ai-login-/.test(St
 // Arquivos que a página remota pode baixar (lista fechada; nada de caminho vindo do cliente)
 const STATIC = {
   '/': 'index.html', '/index.html': 'index.html', '/styles.css': 'styles.css', '/dom.js': 'dom.js', '/dnd.js': 'dnd.js',
-  '/terminals.js': 'terminals.js', '/layout.js': 'layout.js', '/files-panel.js': 'files-panel.js', '/asks-ui.js': 'asks-ui.js', '/office-model.js': 'office-model.js', '/voice-gesture.js': 'voice-gesture.js', '/voice-ui.js': 'voice-ui.js', '/camera-ui.js': 'camera-ui.js', '/github-ui.js': 'github-ui.js', '/activity-ui.js': 'activity-ui.js', '/app.js': 'app.js', '/remote-bridge.js': 'remote-bridge.js', '/mobile.css': 'mobile.css', '/perm-ui.js': 'perm-ui.js', '/attention-ui.js': 'attention-ui.js', '/chat-ui.js': 'chat-ui.js', '/glossario.js': 'glossario.js', '/diff-comments.js': 'diff-comments.js', '/changes-ui.js': 'changes-ui.js', '/retomar-ui.js': 'retomar-ui.js', '/cel-ui.js': 'cel-ui.js',
+  '/terminals.js': 'terminals.js', '/layout.js': 'layout.js', '/files-panel.js': 'files-panel.js', '/asks-ui.js': 'asks-ui.js', '/office-model.js': 'office-model.js', '/voice-gesture.js': 'voice-gesture.js', '/voice-ui.js': 'voice-ui.js', '/camera-ui.js': 'camera-ui.js', '/github-ui.js': 'github-ui.js', '/activity-ui.js': 'activity-ui.js', '/app.js': 'app.js', '/remote-bridge.js': 'remote-bridge.js', '/mobile.css': 'mobile.css', '/perm-ui.js': 'perm-ui.js', '/attention-ui.js': 'attention-ui.js', '/chat-ui.js': 'chat-ui.js', '/glossario.js': 'glossario.js', '/diff-comments.js': 'diff-comments.js', '/changes-ui.js': 'changes-ui.js', '/retomar-ui.js': 'retomar-ui.js', '/cel-ui.js': 'cel-ui.js', '/sistema-ui.js': 'sistema-ui.js',
   '/vendor/xterm.js': 'vendor/xterm.js', '/vendor/xterm.css': 'vendor/xterm.css', '/vendor/addon-fit.js': 'vendor/addon-fit.js',
   '/vendor/addon-web-links.js': 'vendor/addon-web-links.js', '/vendor/addon-unicode11.js': 'vendor/addon-unicode11.js', '/vendor/aurora-tokens.css': 'vendor/aurora-tokens.css',
   '/office3d.js': 'office3d.js', '/md-view.js': 'md-view.js', '/vendor/three/three.module.js': 'vendor/three/three.module.js', '/vendor/three/three.core.js': 'vendor/three/three.core.js', '/vendor/three/OrbitControls.js': 'vendor/three/OrbitControls.js',

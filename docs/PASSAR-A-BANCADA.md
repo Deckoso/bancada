@@ -7,7 +7,7 @@ Lá estão:
 
 | Para | Arquivo |
 |---|---|
-| Mac com chip Apple (M1 ou mais novo) **ou** Mac Intel, macOS 12 ou mais novo | `Bancada-<versão>-universal-mac.dmg` |
+| Mac com chip Apple (M1 ou mais novo) **ou** Mac Intel, macOS 13 ou mais novo | `Bancada-<versão>-universal-mac.dmg` |
 | Windows 10/11 de 64 bits | `Bancada-Setup-<versão>-windows-x64.exe` (guia: [WINDOWS.md](WINDOWS.md)) |
 
 Um arquivo só serve para os dois tipos de Mac (é "universal"). Para conferir que o arquivo é o publicado, compare o
