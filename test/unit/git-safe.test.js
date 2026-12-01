@@ -110,6 +110,15 @@ test('protocol.ext.allow + remote ext:: e gpg.ssh.defaultKeyCommand: pausado, e 
 });
 
 // pentest 2026-11-30 (F-002): a trava procurava o repositório de um jeito e o git de outro — conferia a config errada
+// cópia recursiva simples (o fs.cpSync do Electron falhou no runner do GitHub com ENOENT em .git/objects)
+function copyDir(src, dst) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    const a = path.join(src, e.name), b = path.join(dst, e.name);
+    if (e.isDirectory()) copyDir(a, b); else if (e.isFile()) fs.copyFileSync(a, b);
+  }
+}
+
 test('descoberta igual à do git: .git vazio (o git sobe ao pai), .git/commondir e pasta que é um repositório bare', async () => {
   // A: projeto numa subpasta com .git vazio; a config que vale é a do pai
   const a = repo();
@@ -128,7 +137,7 @@ test('descoberta igual à do git: .git vazio (o git sobe ao pai), .git/commondir
   assert.equal(gs.check(c.root).ok, false, 'commondir: a config de verdade é a de .git/esc');
   // B: a pasta do projeto é um gitdir (bare + core.worktree): com o SAFE_GIT o git não a trata como repositório
   const b = repo(); const bare = b.root + '-bare';
-  fs.cpSync(path.join(b.root, '.git'), bare, { recursive: true }); fs.cpSync(path.join(b.root, 'a.txt'), path.join(bare, 'a.txt'));
+  copyDir(path.join(b.root, '.git'), bare); fs.cpSync(path.join(b.root, 'a.txt'), path.join(bare, 'a.txt'));
   execFileSync('git', ['--git-dir=' + bare, 'config', 'core.bare', 'false']); execFileSync('git', ['--git-dir=' + bare, 'config', 'core.worktree', '.']);
   fs.writeFileSync(path.join(bare, '.gitattributes'), '* filter=c\n');
   execFileSync('git', ['--git-dir=' + bare, 'config', 'filter.c.clean', `touch "${b.mark}"; cat`]);
