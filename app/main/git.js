@@ -2,12 +2,12 @@
 'use strict';
 // Segurança: um .git/config de repositório baixado pode mandar o git rodar programa (fsmonitor, filtro, gpg…) num simples
 // status/log; a Bancada roda git sozinha em toda pasta de projeto → git-safe confere a config antes e pausa se for o caso.
-const { SAFE_GIT, check: gitSafe } = require('./git-safe');
+const { SAFE_GIT, BIN_CWD, check: gitSafe } = require('./git-safe');
 const { execFile } = require('child_process');
 
 function run(dir, args) {
   return new Promise((resolve) => {
-    execFile('git', [...SAFE_GIT, '-C', dir, ...args], { timeout: 4000, maxBuffer: 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } },
+    execFile('git', [...SAFE_GIT, '-C', dir, ...args], { cwd: BIN_CWD, windowsHide: true, timeout: 4000, maxBuffer: 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } },
       (err, stdout) => resolve(err ? null : String(stdout)));
   });
 }

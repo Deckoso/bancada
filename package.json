@@ -1,7 +1,7 @@
 {
   "name": "bancada",
   "productName": "Bancada",
-  "version": "0.8.0",
+  "version": "1.0.1",
   "description": "Bancada — terminais por projeto, onde parei e captura rápida (evolução do PromptPad)",
   "author": "Deckoso",
   "repository": {
@@ -65,7 +65,7 @@
         "NSMicrophoneUsageDescription": "A Bancada usa o microfone só enquanto você segura o botão 🎤, para transformar sua fala em texto no terminal. O áudio é processado neste Mac e apagado; nada vai para a internet.",
         "NSScreenCaptureUsageDescription": "A Bancada usa a gravação de tela só quando você clica em 📷 para recortar uma parte da tela e mandar a imagem para o terminal. A imagem fica neste Mac."
       },
-      "icon": "build/icon.icns",
+      "icon": "build/Bancada.icon",
       "x64ArchFiles": "Contents/Resources/{app.asar.unpacked/node_modules/{better-sqlite3,node-pty}/prebuilds/darwin-*{.node,/*},whisper/whisper-cli}",
       "extraResources": [
         {
@@ -151,7 +151,7 @@
   },
   "devDependencies": {
     "@electron/rebuild": "^4.2.1",
-    "electron": "^45.3.2",
+    "electron": "^45.5.0",
     "electron-builder": "^26.18.0"
   }
 }

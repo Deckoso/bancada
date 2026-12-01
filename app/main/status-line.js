@@ -37,13 +37,18 @@ function limitsOf(data) {
 // conta = pasta de configuração do Claude (CLAUDE_CONFIG_DIR); só um resumo, nunca o caminho
 function accountOf(env) { return env.CLAUDE_CONFIG_DIR ? crypto.createHash('sha256').update(String(env.CLAUDE_CONFIG_DIR)).digest('hex').slice(0, 8) : 'padrao'; }
 
-function save(dir, id, lim, env, now = Date.now()) {
-  if (!ID_RE.test(String(id || '')) || !lim) return false;
+// v1.0 dash: custo estimado da sessão (cost.total_cost_usd), só se a barra de status do Claude trouxer
+function costOf(data) {
+  const c = data && data.cost && typeof data.cost === 'object' ? num(data.cost.total_cost_usd) : null;
+  return c != null && c >= 0 && c < 1e6 ? Math.round(c * 10000) / 10000 : null;
+}
+function save(dir, id, lim, env, now = Date.now(), cost = null) {
+  if (!ID_RE.test(String(id || '')) || (!lim && cost == null)) return false;
   const d = path.join(dir, 'limits');
   try {
     fs.mkdirSync(d, { recursive: true, mode: 0o700 });
     const tmp = path.join(d, `.${id}.${process.pid}.tmp`);
-    fs.writeFileSync(tmp, JSON.stringify({ ...lim, at: now, account: accountOf(env) }), { mode: 0o600 });
+    fs.writeFileSync(tmp, JSON.stringify({ ...(lim || {}), at: now, account: accountOf(env), ...(cost != null ? { cost } : {}) }), { mode: 0o600 });
     fs.renameSync(tmp, path.join(d, `${id}.json`));
     return true;
   } catch { return false; }
@@ -130,7 +135,8 @@ function ownLine(data, lim) {
 async function handle(raw, { dir = __dirname, env = process.env } = {}) {
   let data = null; try { data = JSON.parse(raw); } catch {}
   const lim = limitsOf(data);
-  if (lim) save(dir, env.BANCADA_TERM_ID, lim, env);
+  const cost = costOf(data);
+  if (lim || cost != null) save(dir, env.BANCADA_TERM_ID, lim, env, Date.now(), cost);
   if (!env.BANCADA_STATUSLINE_CHAIN) {
     const ws = (data && data.workspace) || {};
     // pasta do projeto: só para EVITAR (nunca lemos o .claude/ dela) e como pasta de trabalho do comando do usuário
@@ -156,4 +162,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { handle, limitsOf, userStatusLine, ownLine, save, accountOf, shellFor, killTree };
+module.exports = { handle, costOf, limitsOf, userStatusLine, ownLine, save, accountOf, shellFor, killTree };

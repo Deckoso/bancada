@@ -60,7 +60,7 @@ test('hooks do Windows (reserva BANCADA_HOOKS_PS=1): PowerShell direto (sem shel
     assert.match(x.command, /powershell\.exe$/);
     assert.deepEqual(x.args.slice(0, 5), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File']);
     assert.equal(x.args[6], ev);
-    assert.equal(x.async, ev === 'Stop' ? undefined : true, ev);
+    assert.equal(x.async, ['Stop', 'StopFailure', 'SessionEnd', 'SessionStart'].includes(ev) ? undefined : true, ev);
   }
   const raw = fs.readFileSync(path.join(dir, 'emit.ps1'));
   assert.deepEqual([...raw.slice(0, 3)], [0xef, 0xbb, 0xbf], 'BOM: o PowerShell 5.1 só lê acento em UTF-8 com BOM');
@@ -148,7 +148,8 @@ test('segurança: aspas tipográficas dobradas, caminho de rede recusado, git se
   assert.throws(() => links.readMd('//srv/share/a.md'), /só arquivos/);
   const v = require('../../app/main/validate');
   assert.throws(() => v.dir('//srv/share'), /rede|absoluto|não existe/);
-  assert.match(fs.readFileSync(path.join(__dirname, '../../app/main/git-safe.js'), 'utf8'), /SAFE_GIT = \['-c', 'core\.fsmonitor=false', '-c', 'log\.showSignature=false'\]/);
-  for (const f of ['files.js', 'gitview.js', 'git.js']) assert.match(fs.readFileSync(path.join(__dirname, '../../app/main', f), 'utf8'), /const \{ SAFE_GIT, check: gitSafe \} = require\('\.\/git-safe'\)/, f);
+  { const { SAFE_GIT } = require('../../app/main/git-safe');
+    for (const c of ['core.fsmonitor=false', 'log.showSignature=false', 'protocol.ext.allow=never']) assert.ok(SAFE_GIT.includes(c), c); }
+  for (const f of ['files.js', 'gitview.js', 'git.js']) assert.match(fs.readFileSync(path.join(__dirname, '../../app/main', f), 'utf8'), /const \{ SAFE_GIT,[^}]*check: gitSafe[^}]*\} = require\('\.\/git-safe'\)/, f);
   assert.match(emitScriptPs("C:\\Users\\Ana’s\\x"), /Join-Path 'C:\\Users\\Ana’’s\\x'/);
 });

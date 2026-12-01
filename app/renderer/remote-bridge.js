@@ -75,7 +75,7 @@
     projects: { list: call('projects:list'), create: call('projects:create'), update: call('projects:update'), swapFocus: call('projects:swapFocus'),
       discover: call('projects:discover'), git: call('projects:git'), setActive: call('projects:setActive'), reorder: call('projects:reorder') },
     items: { list: call('items:list'), create: call('items:create'), update: call('items:update'), remove: call('items:delete'), today: call('items:today'), reorder: call('items:reorder') },
-    terminals: { byIds: call('terminals:byIds'), list: call('terminals:list'), save: call('terminals:save'), remove: call('terminals:remove'), newConversation: call('terminals:newConversation'), initialPrompt: call('terminals:initialPrompt'), reorder: call('terminals:reorder') },
+    terminals: { byIds: call('terminals:byIds'), list: call('terminals:list'), save: call('terminals:save'), remove: call('terminals:remove'), archive: call('terminals:archive'), unarchive: call('terminals:unarchive'), archived: call('terminals:archived'), newConversation: call('terminals:newConversation'), initialPrompt: call('terminals:initialPrompt'), reorder: call('terminals:reorder') },
     engines: { list: call('engines:list'), check: call('engines:check'), details: call('engines:details'), add: call('engines:add'), update: call('engines:update'),
       remove: call('engines:remove'), setDefault: call('engines:setDefault'), suggest: call('engines:suggest'), onChanged: on('engines:changed') },
     pty: { create: call('pty:create'), kill: call('pty:kill'), paste: call('pty:paste'), live: call('pty:live'), replay: call('pty:replay'),
@@ -87,7 +87,17 @@
     app: { importPromptPad: call('app:importPromptPad'), pickFolder: call('app:pickFolder'), openInCursor: call('app:openInCursor') },
     capture: { submit: call('capture:submit'), hide: call('capture:hide'), onOpen: on('capture:open') },
     remote: null,
-    asks: { list: call('asks:list'), answer: call('asks:answer'), dismiss: call('asks:dismiss'), onChanged: on('asks:changed') },
+    // v0.9 permissão
+    attention: { sources: call('attention:sources'), queue: call('attention:queue'), summary: call('attention:summary'), dismissSummary: null, signal: fire('attention:signal'),
+      onChanged: on('attention:changed'), onSummary: on('attention:summary'), onCrowd: on('attention:crowd'), onOpen: on('attention:open') },   // v0.9 atenção
+    perm: { list: call('perm:list'), answer: call('perm:answer'), onChanged: on('perm:changed') },
+    // v0.9 codex
+    codex: { state: call('codex:state'), onChanged: on('codex:changed') },
+    // v0.9 sinais: no celular só se lê a opção
+    sinais: { openingContext: call('sinais:openingContext'), setOpeningContext: null },
+    asks: { list: call('asks:list'), answer: call('asks:answer'), answerLocal: null, dismiss: call('asks:dismiss'), onChanged: on('asks:changed') },
+    // v0.9 conversa: no celular só ver e abrir
+    chats: { list: call('chats:list'), create: null, onChanged: on('chats:changed'), onWarn: on('chats:warn'), onOpen: () => () => {} },
   activity: { list: call('activity:list'), onChanged: on('activity:changed') },
   pulse: { list: call('pulse:list'), onChanged: on('pulse:changed') },
     // a consulta aos servidores acontece só no Mac: o celular só lê o resultado
@@ -101,9 +111,27 @@
     feedback: { current: call('feedback:current'), answer: call('feedback:answer'), dismiss: call('feedback:dismiss'), onCard: on('feedback:card') },
     files: { roots: call('files:roots'), list: call('files:list'), read: call('files:read'), reveal: null, openInCursor: null, pathFor: () => null },
     git: { status: call('git:status'), diff: call('git:diff'), commit: call('git:commit') },
+    changes: { summary: call('changes:summary'), onSummary: on('changes:summary') },   // v1.0 diff
     attach: { clipboard: null, image: call('attach:image') },
     preview: null,
     ai: { installed: call('ai:installed'), status: call('ai:status'), onLog: on('ai:log') },   // no celular só o status; instalar/conectar é no Mac
+    // v0.9 tarefa isolada: no celular só a lista (chip da branch); criar/concluir/descartar é no computador
+    tasks: { list: call('tasks:list'), create: null, summary: null, conclude: null, discard: null },
+    // v0.9 github: o celular só vê o estado da nuvem; o resto é do computador
+    github: { estado: call('github:estado'), guardar: null, mandar: null, trazer: null, criar: null, contas: null, trocarConta: null, finishLogin: null, instalar: null, cancelar: null, repos: null, raiz: null, clonar: null, onLog: () => () => {} },
+    // v1.0 dash: no celular só se vê a Produção (mudar "parado há X dias" é no computador)
+    production: { snapshot: call('production:snapshot'), setStuckDays: null },
+    // v1.0 retomar: no celular se vê "onde parei", decisões e lembretes (cria/marca/adia lembrete); criar/apagar decisão e apagar lembrete é no computador
+    retomar: { onde: call('retomar:onde'), ondeFechar: call('retomar:ondeFechar'), ondeAprovar: call('retomar:ondeAprovar'), onChanged: on('retomar:changed'), onDisparou: on('lembretes:disparou') },
+    // v1.0 orq: no celular o painel "Tarefa dividida" só mostra (sem criar, colar nem juntar)
+    orq: { list: call('orq:list'), start: null, pasteInstruction: null, askResolve: null, clearConflict: null, forget: null, onChanged: on('orq:changed'), onOpen: () => {} },
+    decisoes: { list: call('decisoes:list'), criar: null, apagar: null },
+    lembretes: { list: call('lembretes:list'), parse: call('lembretes:parse'), criar: call('lembretes:criar'), feito: call('lembretes:feito'), adiar: call('lembretes:adiar'), apagar: null },
+    // v1.0 perm: propostas da IA (guardar/editar/descartar) também no celular
+    denials: { list: call('denials:list'), dismiss: call('denials:dismiss'), allowOnce: null, onChanged: on('denials:changed') },
+    approvals: { list: call('approvals:list'), approve: call('approvals:approve'), discard: call('approvals:discard'), onChanged: on('approvals:changed') },
+    system: null,   // v1.0 cel E10: checar/instalar ferramentas é só no computador
+    cel: { pedirTarefa: call('cel:pedirTarefa') },   // v1.0 cel: "Pedir tarefa" (só texto colado no terminal)
     onDataChanged: on('data:changed'),
     onMorning: on('morning:open'),
   };

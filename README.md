@@ -13,7 +13,7 @@ uma decisão, você responde por botões, no Mac ou no celular.
 ![macOS](https://img.shields.io/badge/macOS-Apple%20e%20Intel-black?logo=apple)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4?logo=windows)
 ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-blue)
-![Versão](https://img.shields.io/badge/vers%C3%A3o-0.8.0-7c5cff)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-1.0.0-7c5cff)
 
 <img src="docs/img/principal.png" width="860" alt="Bancada: projetos em foco, dois terminais lado a lado, cartões esperando resposta e o painel do projeto">
 
@@ -24,6 +24,20 @@ uma decisão, você responde por botões, no Mac ou no celular.
 > **A Bancada é a evolução do PromptPad.** O PromptPad era um bloco de captura de prompts (⌥Space → escreve → fila).
 > A Bancada mantém a captura rápida e as notas — e importa o `notes.json` do PromptPad sem perder nada — mas virou
 > o lugar onde você trabalha com as IAs.
+
+## Novo na 1.0
+
+- **Produção** (⌘⇧D / Ctrl+Shift+D): andamento de cada projeto, o que está travado, quanto você produziu e quanto sobra
+  do limite das IAs — tudo calculado no seu computador.
+- **Dividir em tarefas**: a IA propõe as partes, você aprova, e cada parte trabalha numa cópia isolada com seu terminal.
+- **O que a IA fez**: resumo do que mudou a cada turno, comentário por linha no diff e explicação em linguagem simples.
+- **Retomar**: onde você parou em 3 linhas, decisões do projeto e lembretes com hora.
+- **Nada entra escondido**: o que a IA quer lembrar só vale depois que você aprova; no nível iniciante o Claude trabalha no
+  modo automático e a Bancada explica quando ele foi barrado.
+- **Atualizar agora**, voltar para a versão anterior e o ícone que você escolher (6 estilos).
+- **Windows**: print que chega no terminal, voz mais leve, guia de instalação novo. **Celular**: Pedir tarefa por ditado.
+
+Tudo da versão: [CHANGELOG](CHANGELOG.md). Instalar: [docs/INSTALAR.md](docs/INSTALAR.md).
 
 ## Novo na 0.8
 
@@ -128,7 +142,9 @@ Baixe na página de [versões (Releases)](https://github.com/Deckoso/bancada/rel
 | Sistema | Arquivo | Primeira abertura |
 |---|---|---|
 | Windows 10/11 (x64) | `Bancada-Setup-<versão>-windows-x64.exe` | "O Windows protegeu o computador" → **Mais informações → Executar assim mesmo**. Instala só para o seu usuário, sem senha de administrador. Detalhes: [docs/WINDOWS.md](docs/WINDOWS.md) |
-| Mac (Apple ou Intel, macOS 12+) | `Bancada-<versão>-universal-mac.dmg` | Arraste para **Aplicativos**; no 1º aviso, **Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim**. Passo a passo: [docs/PASSAR-A-BANCADA.md](docs/PASSAR-A-BANCADA.md) |
+| Mac (Apple ou Intel, macOS 13+) | `Bancada-<versão>-universal-mac.dmg` | Arraste para **Aplicativos**; no 1º aviso, **Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim**. Passo a passo: [docs/PASSAR-A-BANCADA.md](docs/PASSAR-A-BANCADA.md) |
+
+Passo a passo para leigos (Mac Sequoia/Tahoe e Windows, com o que fazer quando o Windows não oferece "Executar assim mesmo"): **[docs/INSTALAR.md](docs/INSTALAR.md)**.
 
 Os dois instaladores não têm a assinatura paga da Microsoft/Apple; por isso o aviso na primeira vez. Para conferir o
 download, compare com o `SHA256SUMS.txt` da mesma Release (`shasum -a 256 <arquivo>` no Mac, `certutil -hashfile <arquivo> SHA256` no Windows).

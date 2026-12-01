@@ -186,7 +186,7 @@ test('Mac: versão nova válida → baixa (redirecionamentos do GitHub), confere
   assert.match(s, /^VER='0\.8\.1'$/m); assert.ok(s.includes(`CDH='${CDH}'`), 'CDHash do app conferido gravado no script');
   assert.equal(fs.statSync(spawned[0]).mode & 0o777, 0o700);
   // reabrir a Bancada antes de sair: a versão preparada é reaproveitada (sem baixar de novo)
-  const again = new U.MacUpdater({ dir: dataDir, app: mu.app, currentVersion: '0.8.0', transport: async () => { throw new Error('não devia baixar'); }, exec: ex.exec, publicKey: PUB });
+  const again = new U.MacUpdater({ dir: dataDir, app: mu.app, currentVersion: '0.8.0', transport: rel.transport, exec: ex.exec, publicKey: PUB });   // I-3: confere o manifesto assinado de agora (só o manifesto, nunca o zip)
   assert.deepEqual(await again.restore(), { version: '0.8.1', staged: path.join(dataDir, 'nova', 'Bancada.app'), dr: DR_OK, cdhash: CDH });
   // já atualizada (abriu na 0.8.1): a sobra é apagada
   const done = new U.MacUpdater({ dir: dataDir, app: mu.app, currentVersion: '0.8.1', exec: ex.exec });
@@ -465,4 +465,112 @@ test('Mac: cópia da versão anterior apagada 7 dias depois de uma troca que deu
   now += 6 * U.DAY_MS; assert.equal(await mu('0.8.1').housekeep(now), false); assert.ok(fs.existsSync(path.join(dir, 'anterior')));
   now += 2 * U.DAY_MS; assert.equal(await mu('0.8.1').housekeep(now), true);
   assert.equal(fs.existsSync(path.join(dir, 'anterior')), false); assert.equal(fs.existsSync(path.join(dir, 'troca.sh')), false);
+});
+
+// ---------- v0.9: "Buscar atualizações" fácil + "Atualizar agora" ----------
+test('v0.9 erros em linguagem de gente: sem internet, GitHub fora, segurança, cópia manual', () => {
+  const k = (m, code) => U.classifyError(Object.assign(new Error(m), code ? { code } : {}));
+  assert.equal(k('getaddrinfo ENOTFOUND github.com', 'ENOTFOUND'), 'offline');
+  assert.equal(k('tempo esgotado'), 'offline');
+  assert.equal(k('net::ERR_INTERNET_DISCONNECTED'), 'offline');
+  assert.equal(k('HTTP 503', 'HTTP'), 'github');
+  assert.equal(k('HTTP 404', 'NOTFOUND'), 'github');
+  assert.equal(k('assinatura do latest.yml não confere', 'SIG'), 'seguranca');
+  assert.equal(k('SHA-512 não confere', 'HASH'), 'seguranca');
+  assert.equal(k('endereço fora da lista permitida: evil.com', 'HOST'), 'seguranca');
+  assert.equal(k('esta cópia não tem a assinatura que permite atualizar sozinha', 'MANUAL'), 'manual');
+  assert.equal(k('coisa estranha'), 'outro');
+});
+
+test('v0.9 fachada: erro sem internet e sem .sig chegam ao status com o tipo certo; "manual" mantém o motivo', async () => {
+  const offline = async () => { throw Object.assign(new Error('getaddrinfo ENOTFOUND github.com'), { code: 'ENOTFOUND' }); };
+  const mac = { restore: async () => null, check: async () => { throw Object.assign(new Error('esta cópia não…'), { code: 'MANUAL' }); }, scheduleSwap: () => true };
+  const up1 = new U.Updater({ platform: 'darwin', kv: kvMem(), currentVersion: '0.8.0', packaged: true, mac });
+  const st1 = await up1.check(); assert.equal(st1.state, 'manual'); assert.equal(st1.kind, 'manual'); assert.match(st1.error, /esta cópia/, 'o motivo não some');
+  const up2 = new U.Updater({ platform: 'win32', kv: kvMem(), currentVersion: '0.8.0', packaged: true, makeWin: () => fakeAu(), transport: offline, publicKey: PUB });
+  const st2 = await up2.check({ manual: true }); assert.equal(st2.state, 'error'); assert.equal(st2.kind, 'offline');
+  const { up } = winSetup({ sig: 'none' });
+  const st3 = await up.check({ manual: true }); assert.equal(st3.state, 'error'); assert.equal(st3.kind, 'seguranca');
+});
+
+test('v0.9 Windows: Atualizar agora → silencioso e reabrindo; com terminal aberto pede confirmação antes; o before-quit não instala de novo', async () => {
+  const { up, au } = winSetup();
+  assert.deepEqual(up.installNow({}), { ok: false, reason: 'not-ready' }, 'sem versão pronta não faz nada');
+  await up.check({ manual: true });
+  assert.equal((await waitState(up, ['ready', 'error'])).state, 'ready');
+  let quits = 0;
+  const r1 = up.installNow({ terminals: 2, working: 1, quit: () => quits++ });
+  assert.deepEqual(r1, { ok: false, needsConfirm: true, terminals: 2, working: 1 });
+  assert.deepEqual(au.installs, [], 'perguntou, não instalou'); assert.equal(up.status().state, 'ready');
+  assert.deepEqual(up.installNow({ confirmed: true, terminals: 2, working: 1, quit: () => quits++ }), { ok: true });
+  assert.deepEqual(au.installs, [[true, true]], 'isSilent=true e isForceRunAfter=true');
+  assert.equal(up.onBeforeQuit(), false, 'ao sair não repete'); assert.equal(au.installs.length, 1);
+  assert.deepEqual(up.installNow({}), { ok: false, reason: 'not-ready' }, 'uma vez só');
+});
+
+test('v0.9 Windows: arquivo trocado depois de conferido → Atualizar agora recusa, apaga e não instala', async () => {
+  const { up, au, lines } = winSetup();
+  await up.check({ manual: true });
+  assert.equal((await waitState(up, ['ready', 'error'])).state, 'ready');
+  fs.writeFileSync(au.file, 'outro conteúdo');
+  const r = up.installNow({});
+  assert.equal(r.ok, false); assert.equal(r.reason, 'hash');
+  assert.deepEqual(au.installs, []); assert.ok(!fs.existsSync(au.file));
+  assert.equal(up.status().state, 'error'); assert.equal(up.status().kind, 'seguranca');
+  assert.ok(lines.some(([l, m]) => l === 'error' && /mudou antes de instalar/.test(m)));
+});
+
+test('v0.9 Mac: Atualizar agora agenda a troca UMA vez, fecha a Bancada e o will-quit não agenda de novo', async () => {
+  let swaps = 0, quits = 0, pid = null;
+  const mac = { restore: async () => null, check: async () => ({ state: 'ready', version: '0.9.0' }), scheduleSwap: (p, o) => { swaps++; pid = p; assert.equal(o.reopen, true, 'reabre sozinha'); return true; } };
+  const up = new U.Updater({ platform: 'darwin', kv: kvMem(), currentVersion: '0.8.0', packaged: true, mac });
+  assert.deepEqual(up.installNow({ quit: () => quits++ }), { ok: false, reason: 'not-ready' });
+  await up.check();
+  assert.deepEqual(up.installNow({ terminals: 3, working: 0, quit: () => quits++ }), { ok: false, needsConfirm: true, terminals: 3, working: 0 });
+  assert.equal(swaps, 0); assert.equal(quits, 0);
+  assert.deepEqual(up.installNow({ confirmed: true, terminals: 3, quit: () => quits++ }), { ok: true });
+  assert.equal(swaps, 1); assert.equal(quits, 1); assert.equal(pid, process.pid);
+  assert.equal(up.onQuit(process.pid), false); assert.equal(swaps, 1, 'sem troca em dobro');
+});
+
+test('v0.9 versão pronta fica guardada: na abertura seguinte o Windows confere de novo sem esperar 1 dia; versão já instalada limpa o aviso', async () => {
+  const { up, au } = winSetup();
+  await up.check({ manual: true });
+  assert.equal((await waitState(up, ['ready', 'error'])).state, 'ready');
+  assert.equal(up.kv.get('update_pending', null), '0.8.1');
+  // "reabre": mesma kv (última checagem há 1 minuto), nova fachada
+  const kv = kvMem({ update_pending: '0.8.1', update_last_check: Date.now() - 60000 });
+  const w = winSetup(); const up2 = w.up; up2.kv = kv;   // o mesmo Updater, agora com a kv de "ontem"
+  await up2.start(); up2.stop(); up2.st.state = 'idle';
+  await up2.tick();
+  assert.equal(w.au.checks, 1, 'checou mesmo com a última checagem de ontem… de um minuto atrás');
+  const s2 = await waitState(up2, ['ready', 'error']); assert.equal(s2.state, 'ready', JSON.stringify(s2));
+  // já atualizada: o pendente some
+  const kv3 = kvMem({ update_pending: '0.8.1' });
+  const up3 = new U.Updater({ platform: 'win32', kv: kv3, currentVersion: '0.8.1', packaged: true, makeWin: () => fakeAu(), transport: async () => { throw new Error('x'); }, publicKey: PUB });
+  await up3.start(); up3.stop();
+  assert.equal(kv3.get('update_pending', 'x'), null);
+  void au;
+});
+
+test('v0.9 remoto: canais novos de atualização e de ícone bloqueados para o celular', () => {
+  const { BLOCKED } = require('../../app/main/remote');
+  for (const ch of ['update:installNow', 'update:openReleases', 'icon:get', 'icon:set']) assert.ok(BLOCKED.has(ch), ch);
+});
+
+// pentest 2026-12-01: set() limpava pct/error/kind numa linha que tinha virado comentário. Um erro sem tipo (recusa do arquivo
+// baixado no Windows) herdava o "offline" de antes, e a pessoa via "sem internet" quando o arquivo tinha sido recusado.
+test('fachada: estado novo limpa pct/erro/tipo antigos; recusa do arquivo baixado é "seguranca", não herda "offline"', () => {
+  const up = new U.Updater({ platform: 'darwin', kv: kvMem(), currentVersion: '1.0.0', packaged: true, mac: { restore: async () => null, check: async () => ({ state: 'none' }) } });
+  up.set({ state: 'error', error: 'sem rede', kind: 'offline' });
+  up.set({ state: 'downloading', pct: 40 });
+  assert.equal(up.status().error, undefined); assert.equal(up.status().kind, undefined);
+  up.set({ state: 'ready', version: '1.0.1' });
+  assert.equal(up.status().pct, undefined);
+  up.set({ state: 'error', error: 'sem rede', kind: 'offline' });
+  up.set({ state: 'error', error: 'outro erro sem tipo' });
+  assert.equal(up.status().kind, undefined, 'não herda o tipo do erro anterior');
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../../app/main/updater.js'), 'utf8');
+  const refuse = src.slice(src.indexOf('const refuse = (why)'), src.indexOf('const refuse = (why)') + 600);
+  assert.match(refuse, /kind: 'seguranca'/);
 });

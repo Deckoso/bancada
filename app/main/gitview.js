@@ -3,20 +3,32 @@
 'use strict';
 // Segurança: um .git/config de repositório baixado pode mandar o git rodar programa (fsmonitor, filtro, gpg…) num simples
 // status/log; a Bancada roda git sozinha em toda pasta de projeto → git-safe confere a config antes e pausa se for o caso.
-const { SAFE_GIT, check: gitSafe } = require('./git-safe');
+const { SAFE_GIT, BIN_CWD, check: gitSafe } = require('./git-safe');
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
-const { resolveInside } = require('./files');
+const { resolveInside, readHead } = require('./files');
 
 const MAX_DIFF = 1024 * 1024;
 const MAX_ENTRIES = 2000;
 
-function run(root, args, { timeout = 8000, maxBuffer = 4 * 1024 * 1024, input } = {}) {
+// v1.0 perm (T3.6): os hooks do repositório (pre-commit, husky…) rodam programas do projeto: só quando a pessoa clica em Guardar
+// NESTE computador (hooks:true). Pelo celular, e em tudo o que a Bancada faz sozinha, ficam desligados (core.hooksPath vazio).
+function noHooksEnv(env) {
+  const n = Number(env.GIT_CONFIG_COUNT) || 0;
+  env[`GIT_CONFIG_KEY_${n}`] = 'core.hooksPath'; env[`GIT_CONFIG_VALUE_${n}`] = process.platform === 'win32' ? 'NUL' : '/dev/null';
+  env.GIT_CONFIG_COUNT = String(n + 1);
+  return env;
+}
+// pasta do executável: nunca conteúdo de projeto (no Windows um git.exe na pasta atual seria achado primeiro — LC-WIN-01)
+
+function run(root, args, { timeout = 8000, maxBuffer = 4 * 1024 * 1024, input, hooks = false } = {}) {
   const safe = gitSafe(root);
   if (!safe.ok) return Promise.resolve({ ok: false, out: '', err: safe.reason, paused: true });
   return new Promise((resolve) => {
-    const p = execFile('git', [...SAFE_GIT, '-C', root, ...args], { timeout, maxBuffer, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' } },
+    const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
+    if (!hooks) noHooksEnv(env);
+    const p = execFile('git', [...SAFE_GIT, '-C', root, ...args], { cwd: BIN_CWD, timeout, maxBuffer, env },
       (err, stdout, stderr) => resolve({ ok: !err, out: String(stdout || ''), err: String(stderr || (err && err.message) || '') }));
     if (input != null) { p.stdin.end(input); }
   });
@@ -60,10 +72,11 @@ async function diff(root, rel) {
   if (!entry) return { text: '', note: 'sem mudanças neste arquivo' };
   if (entry.code === '?' || (entry.code === 'A' && !(await run(root, ['rev-parse', '--verify', 'HEAD'])).ok)) {
     // arquivo novo: mostra o conteúdo inteiro como adicionado
-    let buf; try { buf = fs.readFileSync(abs); } catch { return { text: '', note: 'não deu para ler o arquivo' }; }
+    // só o começo (MAX_DIFF) e só arquivo comum: FIFO não trava, arquivo de gigabytes não vai inteiro para a memória
+    let buf, size; try { ({ buf, size } = readHead(abs, MAX_DIFF)); } catch { return { text: '', note: 'não deu para ler o arquivo' }; }
     if (buf.subarray(0, 8192).includes(0)) return { text: '', note: 'arquivo binário novo' };
-    const body = buf.subarray(0, MAX_DIFF).toString('utf8');
-    return { text: `--- /dev/null\n+++ b/${rel}\n` + body.split('\n').map(l => '+' + l).join('\n'), truncated: buf.length > MAX_DIFF, code: entry.code };
+    const body = buf.toString('utf8');
+    return { text: `--- /dev/null\n+++ b/${rel}\n` + body.split('\n').map(l => '+' + l).join('\n'), truncated: size > MAX_DIFF, code: entry.code };
   }
   const r = await run(root, ['diff', 'HEAD', '--no-ext-diff', '--no-textconv', '--no-color', '--', rel], { maxBuffer: MAX_DIFF * 2 });
   let text = r.out;
@@ -84,7 +97,7 @@ function resolveInsideOrDeleted(root, rel) {
 }
 
 // commit só dos arquivos escolhidos, que precisam estar na lista de mudanças. Sem push.
-async function commit(root, files, message) {
+async function commit(root, files, message, { hooks = false } = {}) {
   const msg = String(message || '').trim();
   if (!msg) { const e = new Error('escreva a mensagem do commit'); e.code = 'INVALID'; throw e; }
   const st = await status(root);
@@ -103,10 +116,34 @@ async function commit(root, files, message) {
   const add = await run(root, ['add', '-A', '--', ...paths]);
   if (!add.ok) { const e = new Error('git add falhou: ' + add.err.slice(0, 300)); e.code = 'GIT'; throw e; }
   // a mensagem vai por stdin (-F -): sem limite de linha de comando e sem interpretar nada
-  const c = await run(root, ['commit', '-F', '-', '--', ...paths], { input: msg, timeout: 60000 });
+  const c = await run(root, ['commit', '-F', '-', '--', ...paths], { input: msg, timeout: 60000, hooks: hooks === true });
   if (!c.ok) { const e = new Error('git commit falhou: ' + (c.err || c.out).slice(0, 400)); e.code = 'GIT'; throw e; }
   const h = await run(root, ['log', '-1', '--format=%h']);
   return { hash: h.out.trim(), files: pick.length };
 }
 
-module.exports = { status, diff, commit, parseStatus };
+// v1.0 diff: retrato das mudanças para o resumo (números por arquivo + diff curto). Só leitura, sem hooks (SAFE_GIT em run()).
+const MAX_SNAP_DIFF = 12 * 1024;
+function parseNumstat(raw) {
+  const out = new Map();
+  for (const l of String(raw || '').split('\n')) {
+    const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(l); if (!m) continue;
+    out.set(m[3], { add: m[1] === '-' ? 0 : Number(m[1]), del: m[2] === '-' ? 0 : Number(m[2]), binary: m[1] === '-' });
+  }
+  return out;
+}
+async function snapshot(root) {
+  const st = await status(root);
+  if (st.paused) return { git: false, paused: true, reason: st.reason, files: [] };
+  if (!st.git) return { git: false, files: [] };
+  const hasHead = (await run(root, ['rev-parse', '--verify', 'HEAD'])).ok;
+  const base = hasHead ? ['HEAD'] : [];
+  const flags = ['--no-ext-diff', '--no-textconv', '--no-color'];
+  const ns = await run(root, ['diff', ...base, '--numstat', '--relative', '--no-renames', ...flags, '--', '.'], { maxBuffer: 2 * 1024 * 1024 });
+  const nums = parseNumstat(ns.out);
+  const df = await run(root, ['diff', ...base, '-U1', '--relative', '--no-renames', ...flags, '--', '.'], { maxBuffer: MAX_SNAP_DIFF * 4 });
+  const files = st.files.map(f => ({ ...f, ...(nums.get(f.path) || {}) }));
+  return { git: true, branch: st.branch, files, diffText: df.out.slice(0, MAX_SNAP_DIFF), truncated: df.out.length > MAX_SNAP_DIFF };
+}
+
+module.exports = { status, diff, commit, parseStatus, snapshot, parseNumstat, noHooksEnv };

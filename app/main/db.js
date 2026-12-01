@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const TYPES = ['note', 'idea', 'prompt', 'reminder', 'step', 'pending'];   // pending: pendência (v0.4, 'Adiar')
 const KINDS = ['software', 'live', 'musica', 'outro'];
 const FOCUS_DEFAULT_LIMIT = 3;
+const CHAT_PROJECT = 'conversa';   // v0.9 conversa: projeto de sistema que guarda os terminais da Conversa Simples
 
 let lastTs = 0;
 function clock() {
@@ -108,12 +109,110 @@ const MIGRATIONS = [
    CREATE TABLE session_pins (session_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, terminal_id TEXT, created_at INTEGER NOT NULL);`,
   // v4: Claude "sem permissões" por terminal (--dangerously-skip-permissions), escolha do usuário
   `ALTER TABLE terminals_layout ADD COLUMN skip_perms INTEGER NOT NULL DEFAULT 0;`,
+  // v0.9 tarefa isolada: uma cópia de trabalho (git worktree) por tarefa; status: active | done | discarded | orphan
+  `CREATE TABLE tasks (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL,
+     name TEXT NOT NULL,
+     branch TEXT NOT NULL,
+     path TEXT NOT NULL,
+     base_branch TEXT NOT NULL,
+     port INTEGER NOT NULL,
+     created_at INTEGER NOT NULL,
+     status TEXT NOT NULL DEFAULT 'active'
+   );
+   CREATE INDEX tasks_project ON tasks(project_id, status);`,
+  // v0.9 permissão (B3): "já vi" (um "terminou" visto perde o destaque) e arquivar (esconde o terminal das listas, sem apagar a conversa)
+  `CREATE TABLE seen (term_id TEXT PRIMARY KEY, last_seen_at INTEGER NOT NULL);
+   ALTER TABLE terminals_layout ADD COLUMN archived_at INTEGER;`,
+  // v0.9 conversa: Conversa Simples. id = id do terminal; session_id = sessão do Claude presa (só esta a Bancada apaga)
+  `CREATE TABLE chats (
+     id TEXT PRIMARY KEY,
+     session_id TEXT,
+     engine TEXT NOT NULL DEFAULT 'claude',        -- claude | codex | agy
+     cwd TEXT,                                     -- pasta onde a IA abriu (decide onde mora o .jsonl)
+     title TEXT,
+     created_at INTEGER NOT NULL,
+     last_at INTEGER NOT NULL,
+     summary_id TEXT,                              -- arquivo do resumo (chat-memory)
+     status TEXT NOT NULL DEFAULT 'active',
+     levada_para TEXT                              -- nome do projeto para onde a conversa foi levada
+   );`,
+  // v1.0 retomar: decisões e lembretes com hora. `estado` das decisões: proposto | aprovado | descartado (D-1: o que a IA escreve
+  // nasce proposto e só vale depois do cartão). Lembretes: proposto | ativo | disparado | feito | descartado.
+  `CREATE TABLE decisions (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL,
+     text TEXT NOT NULL,
+     why TEXT NOT NULL DEFAULT '',
+     estado TEXT NOT NULL DEFAULT 'proposto',
+     source TEXT NOT NULL DEFAULT 'ia',            -- ia | usuario
+     created_at INTEGER NOT NULL,
+     decided_at INTEGER
+   );
+   CREATE INDEX decisions_project ON decisions(project_id, estado, created_at);
+   CREATE TABLE reminders (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL,
+     text TEXT NOT NULL,
+     due_at INTEGER NOT NULL,
+     estado TEXT NOT NULL DEFAULT 'proposto',
+     source TEXT NOT NULL DEFAULT 'usuario',       -- ia | usuario
+     created_at INTEGER NOT NULL,
+     fired_at INTEGER,
+     late INTEGER NOT NULL DEFAULT 0               -- 1 = venceu com a Bancada fechada
+   );
+   CREATE INDEX reminders_due ON reminders(estado, due_at);`,
+  // v1.0 perm (E3/T3.1): propostas da IA que esperam a pessoa aprovar (approvals.js). state: proposto | aprovado | descartado
+  `CREATE TABLE IF NOT EXISTS approvals (
+     id TEXT PRIMARY KEY,
+     type TEXT NOT NULL,
+     project_id TEXT NOT NULL,
+     term_id TEXT,
+     text TEXT NOT NULL,
+     detail TEXT NOT NULL DEFAULT '',
+     payload TEXT,
+     state TEXT NOT NULL DEFAULT 'proposto',
+     source TEXT NOT NULL DEFAULT 'ia',
+     edited INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL,
+     decided_at INTEGER,
+     result TEXT
+   );
+   CREATE INDEX IF NOT EXISTS approvals_open ON approvals(project_id, state);`,
+  // v1.0 orq: Tarefa dividida. Uma divisão = várias partes, cada uma presa a uma Tarefa isolada (tasks) e a um terminal.
+  // O estado (trabalhando/esperando/pronta/juntada) NÃO é guardado: vem dos hooks e da tabela tasks; aqui fica só o que precisa sobreviver.
+  `CREATE TABLE IF NOT EXISTS splits (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL,
+     title TEXT NOT NULL,
+     engine TEXT NOT NULL DEFAULT 'claude',
+     enter INTEGER NOT NULL DEFAULT 0,             -- 1 = a instrução foi enviada com Enter (nível intermediário)
+     created_at INTEGER NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS split_parts (
+     id TEXT PRIMARY KEY,
+     split_id TEXT NOT NULL,
+     idx INTEGER NOT NULL,
+     title TEXT NOT NULL,
+     instruction TEXT NOT NULL,
+     files TEXT NOT NULL DEFAULT '[]',
+     task_id TEXT,
+     term_id TEXT NOT NULL,
+     started INTEGER NOT NULL DEFAULT 0,
+     delivered INTEGER NOT NULL DEFAULT 0,
+     conflict TEXT,                                -- JSON { files, at } do último "Juntar" que bateu em conflito
+     created_at INTEGER NOT NULL
+   );
+   CREATE INDEX IF NOT EXISTS split_parts_split ON split_parts(split_id, idx);
+   CREATE INDEX IF NOT EXISTS split_parts_task ON split_parts(task_id);`,
 ];
 
 function open(file) {
   const db = new Database(file);
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
+  db.pragma('secure_delete = ON');   // v1.0 perm (F-009): o que é apagado (conversas, resumos) sai do arquivo, não só da lista
   const ver = db.pragma('user_version', { simple: true });
   for (let i = ver; i < MIGRATIONS.length; i++) {
     db.exec('BEGIN');
@@ -121,6 +220,11 @@ function open(file) {
     db.pragma(`user_version = ${i + 1}`);
     db.exec('COMMIT');
   }
+  // pentest 2026-12-01 (F-006 = A para o que JÁ existe): origem do item. 'user' = a pessoa escreveu; 'approved' = texto da IA
+  // aprovado num cartão. NULL = anotado antes da 1.0 (a ferramenta de pendências gravava sem cartão desde a v0.4): pendência
+  // assim não entra no contexto de abertura até a pessoa aprovar o cartão "pendência antiga". (Fora da lista: coluna nova
+  // não tem "IF NOT EXISTS" e as migrações precisam poder rodar de novo.)
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('items') WHERE name='src'").get()) db.exec('ALTER TABLE items ADD COLUMN src TEXT');
   return new Store(db);
 }
 
@@ -242,7 +346,7 @@ class Store {
   }
   getItem(id) { return rowOut(this.db.prepare('SELECT * FROM items WHERE id=?').get(id)); }
 
-  createItem({ project_id = 'inbox', text, type = 'note', remind_at = null, created_at, history, tags, state, pinned, sent_at, id }) {
+  createItem({ project_id = 'inbox', text, type = 'note', remind_at = null, created_at, history, tags, state, pinned, sent_at, id, src = null }) {
     if (!text || !String(text).trim()) throw new Error('texto vazio');
     if (!TYPES.includes(type)) throw new Error('tipo inválido');
     if (!this.getProject(project_id)) project_id = 'inbox';
@@ -250,11 +354,11 @@ class Store {
     const iid = id || uid();
     const c = created_at || t;
     const pos = this.db.prepare('SELECT COALESCE(MAX(position),0)+1 p FROM items WHERE project_id=?').get(project_id).p;
-    this.db.prepare(`INSERT INTO items (id,project_id,text,type,state,pinned,tags,history,position,remind_at,sent_at,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    this.db.prepare(`INSERT INTO items (id,project_id,text,type,state,pinned,tags,history,position,remind_at,sent_at,created_at,updated_at,src)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       iid, project_id, String(text), type, state || 'active', pinned ? 1 : 0,
       JSON.stringify(tags || parseTags(text)), JSON.stringify(history || [{ at: c, from: '—', to: type }]),
-      pos, remind_at, sent_at || null, c, t);
+      pos, remind_at, sent_at || null, c, t, src === 'user' || src === 'approved' ? src : null);
     this.touch(project_id, t);
     this.outbox('items', iid, t);
     return this.getItem(iid);
@@ -297,8 +401,24 @@ class Store {
 
   // ---------- terminais ----------
   listTerminals(projectId) {
-    return this.db.prepare('SELECT * FROM terminals_layout WHERE project_id=? ORDER BY position').all(projectId);
+    return this.db.prepare('SELECT * FROM terminals_layout WHERE project_id=? AND archived_at IS NULL ORDER BY position').all(projectId);   // v0.9: sem os arquivados
   }
+  // v0.9 permissão (B3): arquivar tira da lista (a linha e a conversa ficam); "já vi" guarda quando o terminal foi olhado pela última vez
+  listArchivedTerminals(projectId) {
+    return this.db.prepare('SELECT * FROM terminals_layout WHERE project_id=? AND archived_at IS NOT NULL ORDER BY archived_at DESC').all(projectId);
+  }
+  archiveTerminal(id, at = Date.now()) { const r = this.db.prepare('UPDATE terminals_layout SET archived_at=? WHERE id=? AND archived_at IS NULL').run(at, id); return r.changes > 0; }
+  unarchiveTerminal(id) {
+    // volta ao fim da fila de abas do projeto
+    const t = this.getTerminal(id); if (!t || t.archived_at == null) return null;
+    const pos = this.db.prepare('SELECT COALESCE(MAX(position),0)+1 p FROM terminals_layout WHERE project_id=?').get(t.project_id).p;
+    this.db.prepare('UPDATE terminals_layout SET archived_at=NULL, position=? WHERE id=?').run(pos, id);
+    return this.getTerminal(id);
+  }
+  markSeen(termId, at = Date.now()) {
+    this.db.prepare('INSERT INTO seen (term_id,last_seen_at) VALUES (?,?) ON CONFLICT(term_id) DO UPDATE SET last_seen_at=MAX(last_seen_at, excluded.last_seen_at)').run(termId, at);
+  }
+  lastSeen(termId) { const r = this.db.prepare('SELECT last_seen_at FROM seen WHERE term_id=?').get(termId); return r ? r.last_seen_at : 0; }
   saveTerminal({ id, project_id, name, cwd, startup = null, skip_perms = false }) {
     const t = clock();
     const pos = this.db.prepare('SELECT COALESCE(MAX(position),0)+1 p FROM terminals_layout WHERE project_id=?').get(project_id).p;
@@ -306,7 +426,7 @@ class Store {
       ON CONFLICT(id) DO UPDATE SET name=excluded.name, cwd=excluded.cwd, startup=excluded.startup, updated_at=excluded.updated_at, skip_perms=excluded.skip_perms`)
       .run(id, project_id, name, cwd, startup, pos, t, skip_perms ? 1 : 0);
   }
-  removeTerminal(id) { this.db.prepare('DELETE FROM terminals_layout WHERE id=?').run(id); }
+  removeTerminal(id) { this.db.prepare('DELETE FROM terminals_layout WHERE id=?').run(id); this.db.prepare('DELETE FROM seen WHERE term_id=?').run(id); }
   getTerminal(id) { return this.db.prepare('SELECT * FROM terminals_layout WHERE id=?').get(id); }
   setTerminalSession(id, sessionId) { this.db.prepare('UPDATE terminals_layout SET session_id=? WHERE id=?').run(sessionId, id); }
   reorderTerminals(projectId, ids) {
@@ -357,6 +477,69 @@ class Store {
     return (project.engine_id && this.getEngine(project.engine_id)) || this.defaultEngine();
   }
 
+  // v0.9 conversa: Conversa Simples (chats) — a conversa é um terminal do projeto de sistema CHAT_PROJECT
+  ensureChatProject() {
+    const r = this.db.prepare("SELECT id FROM projects WHERE id=?").get(CHAT_PROJECT);
+    if (!r) {
+      const t = clock();
+      this.db.prepare(`INSERT INTO projects (id,name,kind,status,system,created_at,updated_at) VALUES (?,?,?,?,1,?,?)`).run(CHAT_PROJECT, 'Conversa Simples', 'outro', 'inbox', t, t);
+    }
+    return this.getProject(CHAT_PROJECT);
+  }
+  setProjectPaths(id, paths) { this.db.prepare('UPDATE projects SET paths=? WHERE id=?').run(JSON.stringify(paths), id); }
+  createChat({ id, session_id = null, engine = 'claude', cwd = null, title = null, created_at = Date.now() }) {
+    this.db.prepare('INSERT INTO chats (id,session_id,engine,cwd,title,created_at,last_at,status) VALUES (?,?,?,?,?,?,?,?)').run(id, session_id, engine, cwd, title, created_at, created_at, 'active');
+    return this.getChat(id);
+  }
+  getChat(id) { return this.db.prepare('SELECT * FROM chats WHERE id=?').get(String(id)) || null; }
+  // v1.0 perm (F-009): a conversa foi apagada; pedido, resposta e título dela também saem do resumo das sessões
+  forgetSession(source, sessionId) {
+    const rows = this.db.prepare('SELECT file FROM sessions_digest WHERE source=? AND session_id=?').all(String(source), String(sessionId));
+    this.db.prepare('DELETE FROM sessions_digest WHERE source=? AND session_id=?').run(String(source), String(sessionId));
+    for (const r of rows) this.db.prepare('DELETE FROM scan_cursor WHERE file=?').run(r.file);
+    return rows.length;
+  }
+  // sessões cuja pasta de trabalho está dentro de `dir` (ex.: a pasta da Conversa Simples): nunca foram "de projeto"
+  purgeSessionsUnder(dir) {
+    const d = String(dir || ''); if (d.length < 4) return 0;
+    const rows = this.db.prepare('SELECT source, session_id, file FROM sessions_digest WHERE substr(cwd, 1, ?) = ?').all(d.length, d);
+    for (const r of rows) { this.db.prepare('DELETE FROM sessions_digest WHERE source=? AND session_id=?').run(r.source, r.session_id); this.db.prepare('DELETE FROM scan_cursor WHERE file=?').run(r.file); }
+    return rows.length;
+  }
+
+  listChats() { return this.db.prepare("SELECT * FROM chats WHERE status='active' ORDER BY last_at DESC, created_at DESC").all(); }
+  updateChat(id, patch) {
+    const ok = ['session_id', 'engine', 'cwd', 'title', 'last_at', 'summary_id', 'status', 'levada_para'];
+    const keys = Object.keys(patch || {}).filter(k => ok.includes(k)); if (!keys.length) return this.getChat(id);
+    this.db.prepare(`UPDATE chats SET ${keys.map(k => `${k}=@${k}`).join(',')} WHERE id=@id`).run({ ...patch, id: String(id) });
+    return this.getChat(id);
+  }
+  deleteChat(id) { this.db.prepare('DELETE FROM chats WHERE id=?').run(String(id)); }
+  // v0.9 conversa (fim)
+
+  // v0.9 tarefa isolada
+  createTask({ project_id, name, branch, path: p, base_branch, port }) {
+    const id = uid();
+    this.db.prepare('INSERT INTO tasks (id,project_id,name,branch,path,base_branch,port,created_at,status) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(id, project_id, name, branch, p, base_branch, port, Date.now(), 'active');
+    return this.getTask(id);
+  }
+  getTask(id) { return this.db.prepare('SELECT * FROM tasks WHERE id=?').get(id) || null; }
+  // tarefas que ainda ocupam nome/porta (ativas ou órfãs); done/discarded ficam só como histórico
+  listTasks(projectId) {
+    return this.db.prepare("SELECT * FROM tasks WHERE project_id=? AND status IN ('active','orphan') ORDER BY created_at").all(projectId);
+  }
+  listOpenTasks() { return this.db.prepare("SELECT * FROM tasks WHERE status IN ('active','orphan') ORDER BY created_at").all(); }
+  setTaskStatus(id, status) { this.db.prepare('UPDATE tasks SET status=? WHERE id=?').run(status, id); }
+  taskByPath(p) { return this.db.prepare("SELECT * FROM tasks WHERE path=? AND status='active'").get(String(p || '')) || null; }
+  // PORT = 3100 + n: a menor porta livre entre as tarefas abertas
+  nextTaskPort() {
+    const used = new Set(this.listOpenTasks().map(t => t.port));
+    let port = 3100; while (used.has(port)) port++;
+    return port;
+  }
+  terminalsByCwd(cwd) { return this.db.prepare('SELECT * FROM terminals_layout WHERE cwd=?').all(String(cwd)); }
+
   pinSession(sessionId, projectId, terminalId) {
     this.db.prepare('INSERT INTO session_pins (session_id,project_id,terminal_id,created_at) VALUES (?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET project_id=excluded.project_id')
       .run(sessionId, projectId, terminalId || null, Date.now());
@@ -368,4 +551,4 @@ class FocusFullError extends Error {
   constructor(limit) { super(`Já há ${limit} projetos em foco. Estacione um para trazer este.`); this.code = 'FOCUS_FULL'; this.limit = limit; }
 }
 
-module.exports = { open, uid, clock, parseTags, TYPES, KINDS, FocusFullError };
+module.exports = { open, uid, clock, parseTags, TYPES, KINDS, FocusFullError, CHAT_PROJECT };

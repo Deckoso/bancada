@@ -1,5 +1,6 @@
 // Câmera → terminal (v0.8, E7). Botão 📷 no cabeçalho de cada painel de terminal:
-//  · no computador: recorte de tela (seletor do sistema / Ferramenta de Captura) → anexos/ → caminho no terminal
+//  · no computador: recorte próprio (v0.9: a tela congela, arrasta-se o retângulo) → anexos/ → caminho no terminal-alvo,
+//    sem prévia e sem Enter, com toast "Desfazer" por 5 s
 //  · atalho T.shotKey
 //  · no celular/iPad: câmera ou galeria → reduzida no aparelho (lado ≤ 2560, JPEG 0,85) → attach:image (1 envio por
 //    toque, sem laço) → "foto enviada para o terminal X". Sem URL de objeto: lê por createImageBitmap (ou data:).
@@ -12,7 +13,8 @@
   let busy = false;
   const clean = (e) => String((e && e.message) || e).replace(/^\[[A-Z_]+\]\s*/, '');
 
-  // aviso enquanto a Ferramenta de Captura do Windows está aberta (até 30 s), com Cancelar
+  // aviso enquanto a Ferramenta de Captura do Windows (plano B) está aberta (até 30 s), com Cancelar.
+  // O recorte próprio não precisa dele: a tela inteira vira o seletor e Esc cancela.
   let pill = null;
   function waitPill(on) {
     if (!on) { if (pill) pill.remove(); pill = null; return; }
@@ -21,21 +23,53 @@
     document.body.appendChild(pill);
   }
 
-  async function screen(term) {
-    if (!B.shot || busy || !term) return;
-    if (!(await window.UI.macPermNotice('tela'))) return;   // Mac, 1º uso: aviso sobre a permissão valer para os terminais
-    busy = true;
-    if (T.win) waitPill(true);
-    let r = null;
-    try { r = await B.shot.screen(term); }
-    catch (e) { toast(clean(e), 5000); }
-    finally { busy = false; waitPill(false); }
-    if (!r) { if (T.win) toast('Nenhum recorte chegou (cancelado ou demorou mais de 30 s).', 4000); return; }
-    return deliver(r);
+  // v0.9 recorte: toast com Desfazer (5 s). Um só por vez; o timer tem fim e o botão trava ao clicar.
+  const UNDO_MS = 5000;
+  let undoBox = null, undoTimer = 0;
+  function hideUndo() { clearTimeout(undoTimer); undoTimer = 0; if (undoBox) undoBox.remove(); undoBox = null; }
+  function undoToast(name, code) {
+    hideUndo();
+    const btn = h('button', { class: 'aurora-btn aurora-btn--text sm' }, 'Desfazer');
+    btn.addEventListener('click', async () => {
+      if (btn.disabled) return; btn.disabled = true;
+      let r = null;
+      try { r = await B.shot.undo(code); } catch (e) { toast(clean(e), 4000); hideUndo(); return; }
+      hideUndo();
+      if (r && r.done) toast('Recorte desfeito');
+      else toast(r && r.reason === 'typed' ? 'Você digitou depois do recorte: apague o caminho à mão.' : 'Passou do tempo para desfazer: apague o caminho à mão.', 5000);
+    });
+    undoBox = h('div', { id: 'shot-undo', role: 'status' }, h('span', { text: `Recorte colado em ${name} ·` }), btn);
+    document.body.appendChild(undoBox);
+    undoTimer = setTimeout(hideUndo, UNDO_MS);
   }
 
-  // ---------- prévia antes de colar (recorte e foto): Enviar (Enter) / Cancelar (Esc) ----------
-  // fechar de qualquer jeito sem Enviar = cancelar (o recorte é apagado). Um envio só (botão trava ao clicar).
+  async function screen(term) {
+    if (!B.shot || busy || !term) return;
+    // o terminal-alvo é este, o do clique/atalho: mudar de foco durante o recorte não muda para onde a imagem vai
+    const target = term;
+    const name = opts.termName(target) || 'terminal';
+    if (!(await window.UI.macPermNotice('tela'))) return;   // Mac, 1º uso: aviso sobre a permissão valer para os terminais
+    busy = true;
+    let native = false;
+    if (T.win) { try { native = (await B.settings.get()).shot_native === true; } catch {} }
+    if (native) waitPill(true);
+    let r = null;
+    try { r = await B.shot.screen(target); }
+    catch (e) { toast(clean(e), 5000); }
+    finally { busy = false; waitPill(false); }
+    if (!r) { if (native) toast('Nenhum recorte chegou (cancelado ou demorou mais de 30 s).', 4000); return; }
+    if (!r.pasted) { toast(`O terminal ${name} não está mais aberto: o recorte ficou salvo nos anexos da Bancada.`, 6000); return; }
+    if (r.undo) undoToast(name, r.undo);
+    else toast(r.ai ? `Recorte colado em ${name} (para tirar, apague o [Image] no terminal)` : `Recorte colado em ${name}`, 3500);
+    // v1.0 win: Windows: a imagem também está na área de transferência (Alt+V no Claude) e, se o recorte da Bancada não deu, avisa por quê
+    if (r.hint) setTimeout(() => toast(r.hint, 9000), 1200);
+    if (r.why) setTimeout(() => toast(`O recorte da Bancada não funcionou (${r.why}); usei a Ferramenta de Captura do Windows.`, 9000), 600);
+    if (r.via === 'mac' && r.perm && r.perm !== 'granted') toast(`Se a imagem saiu só com o papel de parede, falta a permissão de Gravação de Tela: ${T.screenHelp}`, 8000);
+    if (window.Terminals) window.Terminals.focus(target);
+  }
+
+  // ---------- prévia antes de colar (só a foto do celular): Enviar (Enter) / Cancelar (Esc) ----------
+  // Um envio só (botão trava ao clicar). O recorte do computador NÃO passa por aqui (cai direto no terminal).
   function preview({ dataUrl, title, info, warn, termId, onSend, onCancel }) {
     let sent = false;
     modal((c, close) => {
@@ -54,14 +88,6 @@
     }, { onClose: () => { if (!sent && onCancel) onCancel(); } });
   }
 
-  function deliver(r) {
-    const warn = !T.win && r.perm && r.perm !== 'granted'
-      ? `Se a imagem saiu só com o papel de parede, falta a permissão de Gravação de Tela: ${T.screenHelp}` : null;
-    preview({ dataUrl: r.dataUrl, title: 'Mandar este recorte?', info: `${r.width}×${r.height} · ${r.kb} KB`, warn, termId: r.termId,
-      onSend: async () => { await B.shot.send(r.token); toast(`Recorte colado em ${opts.termName(r.termId) || 'terminal'}`); if (window.Terminals) window.Terminals.focus(r.termId); },
-      onCancel: () => { B.shot.cancel(r.token).catch(() => {}); } });
-  }
-
   // Checagem (Ajustes → Recorte de tela): checkLine vem do app.js; a Checagem pronta vem do processo principal
   function settingsSection(checkLine) {
     const box = h('div', { class: 'shot-check' });
@@ -71,12 +97,21 @@
       const steps = st.checkup ? st.checkup.steps : [];
       box.replaceChildren(...steps.map(sp => checkLine(sp.fix === 'screen' ? { ...sp, hint: T.screenHelp } : sp)),
         h('div', { class: 'row wrap' },
-          steps.some(s => s.fix === 'screen') && B.voice ? h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: () => B.voice.openHelp('screen') }, 'Abrir ajustes de Gravação de Tela') : null,
+          steps.some(s => s.fix === 'screen') && B.voice ? h('button', { 'data-help': 'tela-ajustes', class: 'aurora-btn aurora-btn--glass sm', onclick: () => B.voice.openHelp('screen') }, 'Abrir ajustes de Gravação de Tela') : null,
           h('button', { class: 'aurora-btn aurora-btn--text sm', onclick: paint }, 'Testar')),
-        h('p', { class: 'muted small', text: `📷 no cabeçalho do terminal (ou ${T.shotKey}): recorte uma parte da tela e a imagem vai para o terminal, sem passar pela Área de Trabalho.` }));
+        h('p', { class: 'muted small', text: `📷 no cabeçalho do terminal (ou ${T.shotKey}): recorte uma parte da tela e a imagem vai para o terminal, sem passar pela Área de Trabalho.` }),
+        T.win ? nativeOption() : null);
     };
     paint();
     return box;
+  }
+
+  // v0.9 recorte, plano B (só Windows): usar a Ferramenta de Captura do sistema no lugar do recorte da Bancada
+  function nativeOption() {
+    const box = h('input', { type: 'checkbox' });
+    B.settings.get().then((st) => { box.checked = st.shot_native === true; }, () => {});
+    box.addEventListener('change', () => { B.settings.set({ shot_native: box.checked }).catch((e) => { box.checked = !box.checked; toast(clean(e)); }); });
+    return h('label', { class: 'small row' }, box, ` Usar a ${T.shotTool} em vez do recorte da Bancada (plano B, se o recorte não funcionar no seu PC)`);
   }
 
   // ---------- celular: foto ----------
@@ -125,9 +160,9 @@
 
   function button(id) {
     // celular/iPad: 📷 = câmera ou galeria (a foto vai para o terminal no computador)
-    if (!B.shot) return window.__REMOTE && B.attach && B.attach.image ? h('button', { class: 'pane-cam', title: 'Tirar ou escolher uma foto e mandar para este terminal', 'aria-label': 'Foto',
+    if (!B.shot) return window.__REMOTE && B.attach && B.attach.image ? h('button', { 'data-help': 'camera-foto', class: 'pane-cam', title: 'Tirar ou escolher uma foto e mandar para este terminal', 'aria-label': 'Foto',
       onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); pickPhoto(id); } }, '📷') : null;
-    return h('button', { class: 'pane-cam', title: `Recortar a tela e mandar a imagem para este terminal (${T.shotKey}). Vai para os anexos da Bancada, não para a Área de Trabalho.`,
+    return h('button', { 'data-help': 'camera-recorte', class: 'pane-cam', title: `Recortar a tela e mandar a imagem para este terminal (${T.shotKey}). Vai para os anexos da Bancada, não para a Área de Trabalho.`,
       'aria-label': 'Recortar a tela', onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); screen(id); } }, '📷');
   }
 

@@ -1,11 +1,11 @@
-// Recorte de tela → terminal (v0.8, E7-T7.1). Nunca passa pela Área de Trabalho: a imagem vai direto para
-// <dados>/anexos/AAAA-MM-DD/<id>.png (0600, limpeza de 14 dias) e o caminho é colado no terminal sem Enter.
-//  · Mac: /usr/sbin/screencapture -i -x <arquivo gerado aqui> (seletor do sistema; Esc = nenhum arquivo = nada acontece).
-//    A permissão de Gravação de Tela é pedida em nome da Bancada (processo responsável); sem ela o sistema grava só o
-//    papel de parede — a tela avisa.
-//  · Windows: abre a Ferramenta de Captura (ms-screenclip:) e vigia a área de transferência por até 30 s, com UM timer,
-//    comparando com a imagem que já estava lá (programa comum não recebe a resposta da Ferramenta nem sabe se cancelou).
-// Antes de colar, a tela mostra a miniatura (Enviar / Cancelar): o arquivo fica pendente por um token.
+// Recorte de tela → terminal (v0.9, E1). A imagem nunca passa pela Área de Trabalho: vai direto para
+// <dados>/anexos/AAAA-MM-DD/<id>.png (0600, limpeza de 14 dias) e o caminho é colado, SEM Enter e SEM prévia, no terminal
+// que estava em foco no MOMENTO do clique (guardado em capture(termId); mudar de foco durante o recorte não muda o alvo).
+//  · Padrão (Mac e Windows): recorte próprio — snip-overlay.js congela cada monitor, a pessoa arrasta, sai o PNG recortado.
+//  · Mac sem permissão de Gravação de Tela (getSources rejeita): cai no seletor do sistema, /usr/sbin/screencapture -i -x.
+//  · Windows, plano B (Ajustes → "Usar a Ferramenta de Captura do Windows"): abre ms-screenclip: e vigia a área de
+//    transferência por até 30 s, com UM timer, comparando com a imagem que já estava lá.
+// Quem cola e registra o "Desfazer" é o index.js (precisa do terminal); aqui só sai o arquivo.
 'use strict';
 const fs = require('fs');
 const crypto = require('crypto');
@@ -17,8 +17,6 @@ const SCREENCLIP_URI = 'ms-screenclip:';
 const MAC_TIMEOUT_MS = 3 * 60 * 1000;
 const WATCH_MS = 30000;
 const TICK_MS = 700;               // ≥ 700 ms: a vigia não fica decodificando imagem sem parar
-const MAX_PENDING = 4;
-const PENDING_TTL_MS = 10 * 60 * 1000;
 
 function bad(msg, code = 'INVALID') { const e = new Error(msg); e.code = code; return e; }
 
@@ -75,26 +73,36 @@ function watchClipboard({ clipboard, before = null, beforeFp, interval = TICK_MS
 }
 
 class ScreenShot {
-  // save(buf) → caminho · reserve() → caminho novo · adopt(file) → caminho|null · thumb(file) → { dataUrl, width, height }
+  // save(buf) → caminho · reserve() → caminho novo · adopt(file) → caminho|null
+  // overlay.pick() → { png, width, height } | null · native() → true usa a ferramenta do sistema (plano B no Windows)
   // smokeImage() → PNG (só no smoke: nada de seletor de verdade nem área de transferência)
-  constructor({ win = process.platform === 'win32', exec, openExternal, clipboard, save, reserve, adopt, thumb, smokeImage = null, now = Date.now }) {
-    Object.assign(this, { win, exec, openExternal, clipboard, save, reserve, adopt, thumb, smokeImage, now });
+  constructor({ win = process.platform === 'win32', exec, openExternal, clipboard, save, reserve, adopt, overlay = null, native = () => false, smokeImage = null, now = Date.now }) {
+    Object.assign(this, { win, exec, openExternal, clipboard, save, reserve, adopt, overlay, native, smokeImage, now });
     this.busy = false; this.watch = null; this.child = null;
-    this.pending = new Map();   // token → { file, termId, at }
   }
 
+  // termId = terminal-alvo, guardado por quem chama NO CLIQUE. → { file, termId, width, height, kb, via } | null (cancelou)
   async capture(termId) {
     if (this.busy) throw bad('já tem um recorte em andamento', 'BUSY');
     this.busy = true;
+    const t0 = this.now();
     try {
-      const file = this.smokeImage ? this.save(await this.smokeImage()) : this.win ? await this._win() : await this._mac();
+      let file = null, width = 0, height = 0, via = 'overlay', why = null;
+      if (this.smokeImage) { file = this.save(await this.smokeImage()); via = 'smoke'; }
+      else if (this.overlay && !(this.win && this.native())) {
+        try {
+          const r = await this.overlay.pick();
+          if (r) { file = this.save(r.png); width = r.width; height = r.height; }
+        } catch (e) {
+          // sem permissão / sem monitor capturável → ferramenta do sistema (ainda sem prévia)
+          if (e && e.code === 'NO_SOURCES') { why = e.message; via = this.win ? 'win' : 'mac';   // v1.0 win: a tela fica sabendo por que não foi o recorte da Bancada
+             file = this.win ? await this._win() : await this._mac(); }
+          else throw e;
+        }
+      } else { via = this.win ? 'win' : 'mac'; file = this.win ? await this._win() : await this._mac(); }
       if (!file) return null;
-      this._expire();
-      const token = crypto.randomUUID();
-      this.pending.set(token, { file, termId, at: this.now() });
-      while (this.pending.size > MAX_PENDING) this._drop(this.pending.keys().next().value);
       let size = 0; try { size = fs.statSync(file).size; } catch {}
-      return { token, termId, kb: Math.round(size / 1024), ...(this.thumb ? this.thumb(file) : {}) };
+      return { file, termId, width, height, kb: Math.round(size / 1024), via, why, ms: this.now() - t0 };
     } finally { this.busy = false; this.watch = null; this.child = null; }
   }
 
@@ -119,28 +127,13 @@ class ScreenShot {
     return img ? this.save(img.toPNG()) : null;
   }
 
-  // para o que estiver esperando (Windows: o vigia; Mac: o seletor)
+  // para o que estiver esperando (overlay, vigia do Windows ou seletor do Mac)
   abort() {
+    if (this.overlay) this.overlay.abort();
     if (this.watch) this.watch.cancel();
     if (this.child) { try { this.child.kill(); } catch {} }
     return true;
   }
-
-  // Enviar: devolve { termId, file } para colar; o arquivo fica (é o anexo)
-  take(token) {
-    this._expire();
-    const p = this.pending.get(token);
-    if (!p) throw bad('esse recorte expirou; faça de novo', 'EXPIRED');
-    this.pending.delete(token);
-    return p;
-  }
-  // Cancelar: apaga o arquivo
-  discard(token) { return this._drop(token); }
-  // ao sair: recortes que ficaram na prévia (nem Enviar nem Cancelar) são apagados
-  dropAll() { for (const t of [...this.pending.keys()]) this._drop(t); }
-
-  _drop(token) { const p = this.pending.get(token); if (!p) return false; this.pending.delete(token); try { fs.unlinkSync(p.file); } catch {} return true; }
-  _expire() { const now = this.now(); for (const [t, p] of this.pending) if (now - p.at > PENDING_TTL_MS) this._drop(t); }
 }
 
 module.exports = { ScreenShot, watchClipboard, fingerprint, cheapSig, macArgs, SCREENCAPTURE, SCREENCLIP_URI, WATCH_MS, TICK_MS };

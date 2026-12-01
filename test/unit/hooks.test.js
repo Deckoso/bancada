@@ -14,10 +14,10 @@ function mk() {
 }
 const emit = (dir, termId, ev, payload) => execFileSync('/bin/sh', [path.join(dir, 'emit.sh'), ev], { input: JSON.stringify(payload), env: { ...process.env, BANCADA_TERM_ID: termId } });
 
-test('settings.json tem os 10 hooks apontando para emit.sh (com aspas no caminho com espaço) e permissões fechadas', () => {
+test('settings.json tem os 16 hooks de evento + SessionStart apontando para emit.sh (com aspas no caminho com espaço) e permissões fechadas', () => {
   const { dir, h } = mk();
   const s = JSON.parse(fs.readFileSync(h.settingsFile, 'utf8'));
-  assert.deepEqual(Object.keys(s.hooks).sort(), ['Notification', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'PreCompact', 'PreToolUse', 'Stop', 'SubagentStart', 'SubagentStop', 'UserPromptSubmit']);
+  assert.deepEqual(Object.keys(s.hooks).sort(), ['Notification', 'PermissionDenied', 'PermissionRequest', 'PostCompact', 'PostToolUse', 'PostToolUseFailure', 'PreCompact', 'PreToolUse', 'SessionEnd', 'SessionStart', 'Stop', 'StopFailure', 'SubagentStart', 'SubagentStop', 'TaskCompleted', 'TaskCreated', 'UserPromptSubmit']);
   assert.match(s.hooks.Stop[0].hooks[0].command, /^\/bin\/sh '.*hooks dir-.*\/emit\.sh' Stop$/);
   assert.equal(fs.statSync(path.join(dir, 'emit.sh')).mode & 0o777, 0o700);
   assert.equal(fs.statSync(h.settingsFile).mode & 0o777, 0o600);
@@ -47,7 +47,7 @@ test('ciclo: prompt → trabalhando; permissão → esperando; aprovado → trab
   emit(dir, 't1', 'Stop', {}); h.scan();
   emit(dir, 't1', 'Notification', { message: 'Claude is waiting for your input', notification_type: 'idle_prompt' }); h.scan();
   assert.deepEqual(got.map(e => e.state), ['working', 'waiting', 'working', 'done']);
-  assert.equal(got[1].message, 'Claude needs your permission to use Bash');
+  assert.equal(got[1].message, 'quer permissão para usar Bash');
   assert.equal(h.get('t1').transcript, '/tmp/s.jsonl');
   h.seen('t1'); assert.equal(h.get('t1').state, 'idle');
   h.reset('t1'); assert.equal(h.get('t1'), null); assert.equal(got.at(-1).state, 'off');

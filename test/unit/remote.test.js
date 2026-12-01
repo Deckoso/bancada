@@ -72,7 +72,7 @@ test('acesso remoto: Host/Origin, pareamento de uso único, token, canais bloque
   assert.equal(blocked.code, 'REMOTE_BLOCKED');
   assert.equal((await rpc(c.ws, 'remote:pairStart')).code, 'REMOTE_BLOCKED', 'celular não pareia outro aparelho');
   // v0.8: voz e recorte de tela só no computador — inclusive um canal da família que não está na lista
-  for (const ch of ['voice:transcribe', 'voice:download', 'shot:screen', 'shot:send', 'voice:qualquer-novo']) assert.equal((await rpc(c.ws, ch)).code, 'REMOTE_BLOCKED', ch);
+  for (const ch of ['voice:transcribe', 'voice:download', 'shot:screen', 'shot:undo', 'voice:qualquer-novo']) assert.equal((await rpc(c.ws, ch)).code, 'REMOTE_BLOCKED', ch);
 
   // eventos chegam ao celular
   const got = new Promise((res) => c.ws.on('message', (d) => { const m = JSON.parse(d); if (m.ev === 'pty:data') res(m.payload); }));
@@ -173,7 +173,14 @@ test('celular não abre, não vê e não digita no terminal de login das IAs; in
 
 test('v0.8: voz e recorte de tela bloqueados no celular; a foto do celular continua pelo attach:image', () => {
   const { BLOCKED, BLOCKED_PREFIX } = require('../../app/main/remote');
-  for (const ch of ['voice:status', 'voice:download', 'voice:cancel', 'voice:setModel', 'voice:transcribe', 'shot:screen', 'shot:send', 'shot:cancel']) assert.ok(BLOCKED.has(ch), ch);
+  for (const ch of ['voice:status', 'voice:download', 'voice:cancel', 'voice:setModel', 'voice:transcribe', 'shot:screen', 'shot:undo', 'shot:abort']) assert.ok(BLOCKED.has(ch), ch);
   assert.ok(BLOCKED_PREFIX.test('voice:x') && BLOCKED_PREFIX.test('shot:y') && !BLOCKED_PREFIX.test('attach:image'));
   assert.ok(!BLOCKED.has('attach:image'));
+});
+
+// pentest 2026-12-01 (variante do F-011 de 30/11): o celular também não cola imagem no terminal de login das IAs
+test('isLoginTerm: attach:image no terminal de login é barrado; nos outros, não', () => {
+  const { isLoginTerm } = require('../../app/main/remote');
+  assert.ok(isLoginTerm({ ch: 'attach:image', args: ['ai-login-claude', { b64: 'x' }] }));
+  assert.ok(!isLoginTerm({ ch: 'attach:image', args: ['t123', { b64: 'x' }] }));
 });

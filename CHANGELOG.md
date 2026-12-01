@@ -3,6 +3,128 @@
 Versões mais novas no topo. Os arquivos de cada versão ficam na página de
 [versões (Releases)](https://github.com/Deckoso/bancada/releases), com o `SHA256SUMS.txt` para conferir.
 
+## 1.0.1
+
+**Correções**
+- **O Claude não pergunta mais "Adding a new directory" toda vez que você reabre a Bancada.** Ao reabrir um terminal, a
+  conversa volta (`--resume`), mas antes aparecia o diálogo "Is this a directory you created or one you trust?" para a
+  pasta de anexos (onde caem os recortes de tela), com "No, exit" marcado: dar Enter fechava o Claude. Agora essas pastas
+  entram pelo arquivo de ajustes que a Bancada já entrega ao Claude (`permissions.additionalDirectories`), que dá o mesmo
+  acesso aos arquivos sem o diálogo. Com motor, a pasta do projeto também (quando o Claude ainda não confia nela; se ele
+  já confia, continua como antes, para as skills da pasta seguirem carregando). A Bancada não escreve nos ajustes do
+  Claude do usuário: só no arquivo dela, por terminal.
+- **Tabela do Claude "quebrada" no terminal.** Quando o painel mudava de largura enquanto o terminal estava abrindo, o
+  processo nascia com a largura antiga e ficava maior que a área visível; o Claude desenhava tabelas largas demais e a
+  linha quebrava. Agora, ao ligar o processo, a Bancada reenvia o tamanho de agora.
+- **Faixa "💾 N sugestões para guardar":** novos botões **Guardar todas as antigas** e **Descartar todas as antigas**
+  (com confirmação e a contagem), só para as pendências anotadas antes da 1.0. Texto novo da IA continua um a um. Só no
+  computador (não aparece no celular).
+
+## 1.0.0 (em preparação)
+
+> Quem tem a 0.8.0 recebe pela atualização automática (ou Ajustes → Procurar atualização) e ela instala quando você
+> **sai** da Bancada (menu Bancada → Sair, ou Sair na bandeja do Windows; fechar a janela só esconde). Quem está na 0.7.x
+> instala uma vez à mão (ver `docs/INSTALAR.md`). Projetos, notas e ajustes continuam.
+
+**Atualização sem susto e ícone**
+- **Buscar atualizações** à vista: no topo dos Ajustes, no menu Bancada (Mac), no menu Ajuda e na bandeja (Windows). O
+  cartão diz em português o que está acontecendo: procurando, "você já tem a mais nova", "baixando 37%", "pronta" e o
+  que fazer em cada erro (sem internet, GitHub fora, falha de segurança, cópia que não se atualiza sozinha).
+- **Atualizar agora**: fecha, instala e abre de novo sozinha, sem esperar você sair. Com terminal aberto, pergunta antes.
+  Se você fechou a janela e a Bancada ficou na bandeja, o aviso "Atualização pronta" continua na lateral.
+- **Ícone da Bancada** (Ajustes): 6 estilos (preto, branco ou só o logo; quadrado ou redondo; com brilho) ou o padrão do
+  sistema. Vale na hora no Dock (Mac) e na barra de tarefas (Windows); o ícone do Finder/Launchpad e do instalador não muda.
+- **Voltar para a versão anterior** (Ajustes), só com a cópia que a própria Bancada guardou e conferiu.
+- Atualização em etapas (a Release pode chegar primeiro para uma parte das máquinas). Detalhes em `docs/ATUALIZACAO.md`.
+
+**Windows**
+- **Print que não chegava no terminal**: o Claude Code apaga as contrabarras de um caminho colado (`C:\Users\…` virava
+  `C:Users…`). Agora o caminho vai com barras normais e entre aspas, e a imagem também fica na área de transferência
+  (Alt+V no Claude, se precisar).
+- **Voz**: o modelo fica em `%LOCALAPPDATA%`, o computador mais fraco usa um modelo menor sozinho, os erros dizem o que
+  fazer e há o botão **Testar meu microfone**.
+- Checagem avisa do **Controle Inteligente de Aplicativos** (que bloqueia o instalador sem botão). `docs/WINDOWS.md` novo.
+
+**Segurança e permissões**
+- O que a IA escreve para lembrar (pendência, decisão, "onde parei") **só entra nas próximas conversas depois que você
+  aprova** no cartão "Guardar isto?".
+- Nível iniciante: o Claude trabalha no **modo automático**; quando ele barra algo arriscado, aparece o cartão
+  **"A IA foi barrada"** explicando o porquê. O modo aparece na faixa do terminal.
+- Pedido de aprovação não passa despercebido: selo e pulo no Dock, destaque na fila e lembrete a cada 2 min.
+- Os hooks se ajustam à versão do Claude Code instalada (versão antiga não abre aviso estranho).
+- "Abrir ao ligar o computador" virou opção nos Ajustes.
+
+**O que a IA fez**
+- Ao fim de cada turno, **"o que mudou"** em até 5 linhas; na aba Mudanças, **comentário por linha** que vai para a IA num
+  pedido só (sem Enter). **"O que a IA fez?"** em linguagem simples e **"Está certo?"**. **Glossário** nos Ajustes.
+
+**Dividir tarefa entre agentes**
+- **Dividir em tarefas**: a IA propõe de 2 a 5 partes, você edita e aprova, e cada parte vira uma Tarefa isolada com
+  terminal próprio. Aba **Dividida** com o estado e o "o que mudou" de cada parte, e **Juntar** por parte.
+
+**Retomar**
+- **Onde você parou** em 3 linhas ao abrir o projeto, aba **Decisões** (com `DECISOES.md` no projeto) e **lembretes com
+  hora** ("amanhã às 10h", "daqui 2 horas"), com aviso do sistema e no celular.
+
+**Produção** (⌘⇧D / Ctrl+Shift+D)
+- Painel com andamento por projeto, o que está travado, quanto você produziu (commits, pendências, horas de agente) e
+  quanto sobra do limite do Claude e do Codex. Tudo calculado no seu computador.
+
+<!-- v1.0 cel -->
+**Celular e primeiros passos**
+- **macOS 13 (Ventura) ou mais novo** é o mínimo (o Electron 44+ não roda no macOS 12). A Checagem avisa em português se o Mac
+  for mais antigo.
+- **Ferramentas da Apple**: a Checagem confere se as ferramentas de linha de comando (que trazem o git) estão instaladas e
+  tem o botão **Instalar ferramentas da Apple**.
+- **Celular**: selo "N esperando você" com vibração, campo **Pedir tarefa** (toque no microfone do teclado para ditar; a
+  tarefa é colada no terminal, sem Enter no nível iniciante), guia de uso fora de casa pela VPN e aviso na tela de pareamento
+  se a conexão é pelo Tailscale. Veja `docs/CELULAR.md`.
+<!-- v1.0 cel (fim) -->
+
+**Ainda não testado em máquina real** (testado só por teste automático ou no runner do GitHub)
+- Windows: o Claude aceitando o caminho com barras normais, recorte com 125/150 % e 2 monitores, voz, selo da barra de
+  tarefas, instalar por cima.
+- Celular real (iPhone): selo, Pedir tarefa por ditado, cartões.
+- Primeira atualização real 0.8.0 → 1.0.0.
+
+## 0.9.0 — 30/11/2026
+
+> Projetos, notas e ajustes continuam.
+
+**Para quem está começando**
+- Primeira abertura pergunta: **Sou iniciante** ou **Sei usar agentes de programação** (troca em Ajustes → Nível).
+  No iniciante, todo botão tem explicação (passe o mouse ou toque) e as dicas de primeira vez aparecem uma de cada vez.
+- **Conversa Simples** (＋ Nova conversa na lateral): um chat com a IA sem criar projeto nem escolher pasta, para
+  dúvida, pesquisa ou ideia sem nome. O guia da Bancada conhece seus projetos: se o assunto é de um deles, oferece levar
+  a conversa para lá; se está virando projeto, oferece criar a pasta certa (README, instruções para a IA, contexto).
+  Nada é criado sem o seu clique. Ficam as 3 últimas conversas e até 20 resumos (o que vira projeto sai do rascunho).
+- **Nuvem (GitHub) sem confusão**: no projeto, "Tudo guardado na nuvem" / "3 mudanças só neste computador", com
+  **Guardar versão**, **Mandar para a nuvem** e **Trazer novidades**. Conectar a conta pelo login oficial (a Bancada não
+  vê senha nem token), repositório novo **privado** por padrão, abrir projeto que já está no GitHub, trocar de conta.
+  Nunca manda sozinha nem força por cima da nuvem.
+
+**Imagem e voz**
+- 📷 **Recorte próprio**: a tela congela, você arrasta e a imagem cai direto no terminal em que estava (sem prévia).
+  No shell dá para Desfazer por 5 s; na IA, apague o [Image].
+  No Windows, a Ferramenta de Captura continua como opção em Ajustes.
+- 🎤 **Áudio com trava**: segure para gravar, **arraste para cima** para travar (pode soltar e falar até 5 min),
+  **arraste para a esquerda** para cancelar. Teclado: segure o atalho, ↑ trava, Esc cancela.
+
+**Atenção**
+- **Permissão por cartão**: quando o Claude pede permissão, aparece um cartão com o comando inteiro: Permitir · Negar ·
+  Sempre nesta sessão (no celular, só Permitir/Negar). O terminal continua funcionando junto.
+- **Quem precisa de mim** (⌘⇧P / Ctrl+Shift+P): uma lista só, na ordem do que mais trava você.
+- **Modo foco**: os avisos esperam a próxima pausa (exceto algo travado há mais de 15 min). Resumo às 09:00, 13:00 e
+  17:30 (editáveis). Faixa discreta com mais de 5 agentes ao mesmo tempo; "esfriando" em projeto parado há 2 dias.
+- **Já vi / Arquivar** terminais (a conversa fica guardada).
+- Estados novos: limite atingido (com a hora que zera), erro de login, erro, encerrada. O Claude abre sabendo onde
+  parou no projeto (desligável por projeto). Limite do plano do Codex no topo.
+
+**Trabalho**
+- **Tarefa isolada**: uma cópia separada do projeto para a IA trabalhar (branch `tarefa/…`), com Concluir (junta, sem
+  forçar) ou Descartar. Nunca manda para a nuvem.
+- **Projeto com várias pastas**: adicionar e remover pela tela; o terminal novo pergunta em qual pasta abre.
+
 ## 0.8.0 — 16/11/2026
 
 > **Quem tem a 0.7.x (Windows ou Mac):** a 0.7 não sabe se atualizar. Instale a 0.8.0 **por cima, uma última vez**

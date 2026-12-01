@@ -42,7 +42,7 @@ class PtyManager {
     }
   }
 
-  create({ id, projectId, name, cwd, cols = 100, rows = 30, startup = null, exec = null, oneShot = false }) {
+  create({ id, projectId, name, cwd, cols = 100, rows = 30, startup = null, exec = null, oneShot = false, extraEnv = null }) {
     if (this.terms.has(id)) return { id, reused: true };
     if (this.terms.size >= this.max) {
       const e = new Error(`Limite de ${this.max} terminais abertos. Feche algum para abrir outro.`);
@@ -53,6 +53,8 @@ class PtyManager {
     delete env.ELECTRON_RUN_AS_NODE;
     // Windows: o hook.cmd usa este caminho quando o do executável tem acento (o .cmd é só ASCII)
     if (this.win) env.BANCADA_EXE = process.execPath;
+    // v0.9 tarefa isolada: PORT própria da tarefa (só variáveis internas, nome e valor conferidos)
+    if (extraEnv) for (const [k, val] of Object.entries(extraEnv)) if (/^[A-Z][A-Z0-9_]{0,40}$/.test(k) && typeof val === 'string' && val.length < 200) env[k] = val;
     if (this.envPath) plat.setPath(env, this.envPath(plat.getPath(env, this.win)), this.win);
     // não herdar marcas de uma sessão do Claude que tenha aberto a Bancada (desligariam o histórico da conversa nova)
     for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_')) delete env[k];

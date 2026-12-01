@@ -47,6 +47,7 @@ function aggregate(readings, now = Date.now()) {
   const by = new Map();
   for (const r of readings) {
     if (!r || typeof r.at !== 'number') continue;
+    if (!r.five_hour && !r.seven_day) continue;   // v1.0 dash: leitura só com custo (sem limite) não esconde a que tem limite
     const k = typeof r.account === 'string' ? r.account.slice(0, 16) : 'padrao';
     const cur = by.get(k);
     if (!cur || r.at > cur.at) by.set(k, r);

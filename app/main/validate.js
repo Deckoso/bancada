@@ -23,7 +23,8 @@ function dir(x) {
   try { if (!fs.statSync(x).isDirectory()) throw 0; } catch { throw bad('pasta não existe'); }
   return x;
 }
-function paths(x) { if (!Array.isArray(x) || x.length > 10) throw bad('pastas inválidas'); return x.map(dir); }
+// v0.9 várias pastas: cada pasta passa por dir() (absoluta, local, existe) e repetida entra uma vez só
+function paths(x) { if (!Array.isArray(x) || x.length > 10) throw bad('pastas inválidas'); return [...new Set(x.map(dir))]; }
 function strList(x, max = 30, len = 80) {
   if (!Array.isArray(x) || x.length > max) throw bad('lista inválida');
   return x.map(s => text(s, len));
@@ -130,7 +131,36 @@ function settings(p) {
   if ('onboarded' in p) o.onboarded = !!p.onboarded;
   if ('claude_skip_default' in p) o.claude_skip_default = !!p.claude_skip_default;
   if ('mac_perm_notice_ok' in p) o.mac_perm_notice_ok = !!p.mac_perm_notice_ok;
+  if ('shot_native' in p) o.shot_native = !!p.shot_native;   // v0.9 recorte: Windows usa a Ferramenta de Captura (plano B)
+  // v1.0 perm: abrir ao ligar o computador (T3.6) e som na repetição do aviso de pedido esperando (T3.5)
+  if ('login_item' in p) o.login_item = !!p.login_item;
+  if ('alert_sound' in p) o.alert_sound = !!p.alert_sound;
+  // v0.9 nível
+  if ('level' in p) { if (!require('./level').LEVELS.includes(p.level)) throw bad('nível inválido'); o.level = p.level; }
+  if ('seen_tips' in p) {
+    if (!Array.isArray(p.seen_tips) || p.seen_tips.length > 30 || !p.seen_tips.every(t => typeof t === 'string' && require('./level').TIP_ID.test(t))) throw bad('dicas inválidas');
+    o.seen_tips = [...new Set(p.seen_tips)];
+  }
+  if ('tips_off' in p) o.tips_off = !!p.tips_off;
+  // v0.9 atenção
+  if ('focus_mode' in p) o.focus_mode = !!p.focus_mode;
+  if ('agents_max' in p) o.agents_max = int(p.agents_max, 2, 20);
+  if ('summary_extra' in p) {
+    if (!Array.isArray(p.summary_extra) || p.summary_extra.length > 2 || !p.summary_extra.every(t => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t))) throw bad('horário do resumo inválido');
+    o.summary_extra = p.summary_extra;
+  }
   return o;
 }
 
-module.exports = { paneTree, int, strList, id, idList, text, date, dir, projectCreate, projectPatch, itemCreate, itemPatch, terminal, ptyCreate, settings };
+// v0.9 tarefa isolada
+function taskCreate(o) {
+  if (!o || typeof o !== 'object') throw bad('tarefa inválida');
+  return { projectId: id(o.projectId), name: require('./worktrees').validName(o.name), copyEnv: o.copyEnv !== false,
+    installDeps: !!o.installDeps, repoIdx: o.repoIdx == null ? 0 : int(o.repoIdx, 0, 9) };
+}
+function taskConclude(o) {
+  if (o != null && typeof o !== 'object') throw bad('pedido inválido');
+  return { commitMessage: o && o.commitMessage != null ? text(o.commitMessage, 2000) : null };
+}
+
+module.exports = { taskCreate, taskConclude, paneTree, int, strList, id, idList, text, date, dir, projectCreate, projectPatch, itemCreate, itemPatch, terminal, ptyCreate, settings };

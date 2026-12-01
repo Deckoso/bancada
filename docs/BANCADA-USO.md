@@ -5,9 +5,13 @@ Guia de todas as funções, na ordem em que você encontra cada uma. Os prints u
 **Sumário:** [Primeira abertura](#primeira-abertura) · [Projetos: foco, estante, Hoje e Inbox](#projetos-foco-estante-hoje-e-inbox) · [Painel do projeto](#painel-do-projeto) · [Captura rápida (⌥Space)](#captura-rápida-space) · [Terminais e IAs](#terminais-e-ias) · [Cartões de pergunta](#cartões-de-pergunta-v04) · [Novo projeto guiado](#novo-projeto-guiado--guiado-na-barra-lateral) · [Assistentes de IA](#assistentes-de-ia-ajustes--assistentes-de-ia) · [Estado de cada Claude](#estado-de-cada-claude) · [Escritório](#escritório) · [Divisão de tela](#divisão-de-tela) · [Arquivos e Mudanças](#painel-lateral-projeto--arquivos--mudanças) · [Imagens](#imagens-para-o-claude) · [Contexto e servidor local](#contexto-e-servidor-local) · [Celular e iPad](#celular-e-ipad) · [Ajustes](#ajustes) · [Atalhos](#atalhos) · [Onde ficam os seus dados](#onde-ficam-os-seus-dados)
 
 ## Primeira abertura
+A Bancada pergunta primeiro: **Sou iniciante** ou **Sei usar agentes de programação**. O iniciante vê a mesma tela, com
+explicação em cada botão (passe o mouse ou toque) e dicas de primeira vez, uma de cada vez. Troque em **Ajustes → Nível**
+(lá também tem "Mostrar as dicas de novo"). Quem já usava a Bancada recebe essa pergunta uma vez ao abrir a 0.9.
+
 1. A Bancada procura em `~/Documentos` uma pasta `PROJETOS` (ou `Projetos` / `Projects`), inclusive uma pasta abaixo, no formato `PROJETOS/<categoria>/<projeto>` — por exemplo `PROJETOS/01-trabalho/loja-app`. Ela lista o que achou; marque os projetos que quer e use ☆ para pôr até 3 **em foco**.
 2. **Motor** (opcional): se você tem uma pasta-cérebro com `CLAUDE.md`, comandos e skills, escolha-a aqui. A Bancada sugere as pastas de `~/Documentos` que têm `.claude/` ou `CLAUDE.md`. Sem motor, cada terminal abre na pasta do próprio projeto.
-3. **"Estou começando"** cria um primeiro projeto de exemplo e leva à tela de Assistentes de IA.
+3. **"Sou iniciante"** cria um primeiro projeto de exemplo e leva à tela de Assistentes de IA.
 4. Se você usava o **PromptPad**, as notas de `~/Library/Application Support/PromptPad/notes.json` são importadas sem perda e sem duplicar; as de um projeto vão para o projeto de mesmo nome.
 
 A Bancada abre sozinha quando você liga o Mac (desligue em Ajustes do macOS → Itens de início) e fica no ícone da barra de menus: **Abrir a Bancada**, **Anotar (⌥Space)**, **Sair**. Fechar a janela não encerra o app; **Sair** encerra tudo, terminais incluídos.
@@ -167,6 +171,24 @@ A faixa e o Escritório só leem arquivos locais seus: a conversa do Claude (`~/
 
 Como funciona: o Claude é aberto com `--settings <dados>/hooks/settings.json`. Esses hooks **se somam** aos que você já tem (do projeto, do motor ou do seu usuário) e nada neles é alterado.
 
+## Atenção (v0.9)
+- **Cartão de permissão**: quando o Claude pede permissão, aparece um cartão âmbar no terminal com o comando inteiro:
+  Permitir (1) · Negar (2) · Sempre nesta sessão (3, só no computador). Responder no terminal também vale.
+- **Quem precisa de mim** (⌘⇧P): uma lista de todos os projetos, na ordem permissão → pergunta → lista → plano → erro/
+  limite → terminou e não visto, com o motivo e há quanto tempo.
+- **◐ Foco**: os avisos do sistema esperam a próxima pausa (3 min sem digitar ou troca de projeto); algo travado há
+  mais de 15 min avisa mesmo assim. **Resumo** às 09:00, 13:00 e 17:30 (Ajustes). Faixa discreta com mais de 5
+  agentes ao mesmo tempo; "esfriando" em projeto em foco parado há 2 dias.
+- **Arquivar** um terminal (menu da aba): some das abas e a conversa fica guardada; 🗄 mostra os arquivados.
+- O Claude abre sabendo o "onde parei", o próximo passo e as pendências do projeto (desligue em Ajustes do projeto).
+
+## Tarefa isolada e várias pastas
+- **＋ Tarefa isolada**: cria uma cópia separada do projeto (branch `tarefa/<nome>`) para a IA trabalhar sem mexer no
+  principal, com porta própria (3100+). **Concluir** junta na branch de origem (sem forçar; com conflito, não mexe);
+  **Descartar** apaga a cópia. Nunca manda para a nuvem.
+- **Várias pastas**: em Ajustes do projeto, adicione/remova pastas; o terminal novo pergunta em qual abre; Arquivos e
+  Mudanças têm seletor de pasta.
+
 ## Divisão de tela
 - **◫ Dividir** (ou ⌘\\) abre outro terminal à direita ou abaixo do painel em foco.
 - Arrastar uma aba para a **borda** de um painel divide a tela. Soltar no **meio** troca o terminal do painel.
@@ -183,7 +205,34 @@ Como funciona: o Claude é aberto com `--settings <dados>/hooks/settings.json`. 
 
 ![Diff na aba Mudanças](img/mudancas-diff.png)
 
+## Conversa Simples (＋ Nova conversa)
+Um chat com a IA **sem projeto e sem escolher pasta**: para tirar dúvida, pesquisar ou começar uma ideia sem nome.
+- Quem conversa é o **guia da Bancada**: ele conhece a lista dos seus projetos. Se o assunto é de um projeto, ele cita
+  o nome e oferece **levar a conversa para lá** (o projeto ganha um `docs/CONTEXTO-….md` e um terminal que já sabe do
+  assunto). Se você está começando algo novo, ele oferece **criar o projeto**: pasta com README, instruções para a IA
+  (`CLAUDE.md`/`AGENTS.md`), `docs/CONTEXTO.md` e git. **Nada acontece sem o seu clique no cartão.**
+- Com motor, a conversa roda dentro do motor (com as skills dele); sem motor, numa pasta fixa
+  `Documentos/Bancada/Conversa Simples`.
+- Ficam **as 3 últimas conversas** na lateral. Antes de uma sair, o guia guarda um **resumo** (até 20, com o assunto,
+  o que foi decidido e se é de um projeto ou avulso). O que vira projeto sai dos resumos e vai para o projeto. Pergunte
+  "do que a gente falou sobre X?" que ele procura.
+- Pela conversa ele também guarda versão e manda para o GitHub, sempre pelo cartão.
+
+## Nuvem (GitHub)
+No painel do projeto, o quadro **Nuvem** diz em português o estado ("Tudo guardado na nuvem", "3 mudanças só neste
+computador", "Tem novidade na nuvem") e tem **Guardar versão** (commit com mensagem sugerida), **Mandar para a nuvem**
+(push) e **Trazer novidades** (pull que nunca força; com conflito, ele avisa e oferece pedir ajuda à IA).
+- **Ajustes → Contas**: conectar o GitHub pelo login oficial (código + navegador; a Bancada não vê senha nem token),
+  ver a conta ativa e trocar de conta. Se faltar o programa do GitHub (`gh`), a Bancada instala.
+- **Criar repositório**: privado por padrão; público só com confirmação.
+- **Abrir projeto do GitHub** (nas boas-vindas e no ＋ Projeto): escolha da lista da sua conta e a Bancada baixa e abre.
+- Nunca manda sozinha, nunca força por cima da nuvem, nunca apaga repositório.
+
 ## Imagens para o Claude
+- 📷 no topo do terminal (⌘⇧R): a tela congela, arraste o retângulo e solte: a imagem cai **no terminal em que você
+  estava**, sem prévia e sem Enter. Esc cancela. No shell, "Desfazer" por 5 s; numa IA o caminho vira `[Image #1]` e
+  você apaga se quiser. Precisa da permissão de Gravação de Tela no Mac; no Windows, a Ferramenta de Captura continua
+  como opção em Ajustes.
 - ⌘V com um print no terminal: a imagem é salva em `anexos/` e o caminho é colado. O Claude a vê como `[Image #1]`.
 - Soltar um arquivo do Finder no terminal cola o caminho dele.
 - No celular, colar ou soltar uma foto envia a imagem, com limite de 10 MB.
@@ -231,6 +280,9 @@ Use a Bancada pelo celular como se estivesse no Mac: terminais, estados, cartõe
 | ⌘T | Novo terminal |
 | ⌘\\ | Dividir a tela |
 | ⌘K | Limpar o terminal |
+| ⌘⇧P | Quem precisa de mim (fila de atenção) |
+| ⌘⇧R | Recortar a tela para o terminal |
+| ⌘⇧M (segurar) | Falar no terminal; ↑ trava, Esc cancela |
 | ⌘↩ | Salvar uma anotação / responder um cartão com texto |
 | Clique duplo na aba | Ajustes do terminal (nome, modo com ou sem permissões, conversa nova) |
 | 1–6 | Escolher a opção de um cartão de pergunta |

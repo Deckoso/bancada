@@ -9,6 +9,7 @@
   // v0.7 Windows: Ctrl no lugar do ⌘ (com Shift onde a tecla sozinha é do terminal: Ctrl+T, Ctrl+J… o Claude usa)
   const WIN = T.win;
   const HOST = T.host;
+  const HOST_PATH_HINT = T.win ? 'C:\\caminho\\da\\pasta' : '/caminho/da/pasta';   // v0.9 várias pastas
   if (WIN) document.body.classList.add('win');
   const K = WIN ? { n: (i) => `Ctrl+${i}`, t: 'Ctrl+Shift+T', split: 'Ctrl+Shift+\\', enter: 'Ctrl+Enter', note: 'Alt+Espaço' }
     : { n: (i) => `⌘${i}`, t: '⌘T', split: '⌘\\', enter: '⌘↩', note: '⌥Space' };
@@ -26,14 +27,17 @@
   ];
   const AI_OF = { 'bancada:claude': 'claude', 'bancada:codex': 'codex', 'bancada:agy': 'google' };
   const AI_ICON = { claude: '✳︎', codex: '◎', google: '✦' };
-  const CARD_IDS = ['where', 'next', 'pending', 'prompts', 'notes', 'commands', 'sessions'];
+  // v0.9 github: o quadro 'Nuvem' vem logo depois do próximo passo
+  const CARD_IDS = ['where', 'next', 'cloud', 'pending', 'prompts', 'notes', 'commands', 'sessions'];
 
   const S = {
     projects: [], engines: [], view: 'project', activeId: null, settings: {}, aiInstalled: {},
-    layout: {}, activeTab: {}, shelfOpen: false,
+    layout: {}, activeTab: {}, shelfOpen: false, archivedN: {},   // v0.9 permissão: archivedN = quantos terminais arquivados por projeto
     tree: null, focusTerm: null, cst: {}, ctx: {}, urls: {}, panelTab: load('bancada.panelTab', 'project'),
     cardOrder: load('bancada.cardOrder', CARD_IDS), collapsed: load('bancada.collapsed', { sessions: false, commands: true }),
   };
+  // v0.9 tarefa isolada: tarefas abertas por projeto (a lista vem do banco; o chip da aba cruza pelo caminho da cópia)
+  S.tasks = {}; S.orphanSeen = {};
   function load(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v || d; } catch { return d; } }
   function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 
@@ -45,6 +49,7 @@
     if (!p || p.engine_id === 'none') return null;
     return (p.engine_id && S.engines.find(e => e.id === p.engine_id)) || defaultEngine();
   }
+  const CHAT_ID = 'conversa';   // v0.9 conversa: projeto de sistema que guarda os terminais da Conversa Simples
   const newId = () => 't' + Math.random().toString(36).slice(2, 12);
 
   // ---------------- carga ----------------
@@ -56,10 +61,32 @@
     window.Terminals.init($('#terms'), { onFocus: (id) => focusPane(id) });
     S.settings = await B.settings.get();
     applyTheme(S.settings.theme);
+    // v0.9 nível: dicas por botão e balões de primeira vez (só no nível iniciante)
+    if (window.HelpUI) { window.HelpUI.init({ save: saveSettings }); window.HelpUI.apply(S.settings); }
+    // v0.9 nível (fim)
     await Promise.all([loadProjects(), loadEngines(), refreshAiInstalled()]);
     bindChrome();
     bindLive();
+    bindChats();   // v0.9 conversa
     window.AskUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });
+    // v1.0 diff: cartão "o que mudou" ao fim do turno; "Ver mudanças" abre a aba Mudanças do projeto
+    if (window.ChangesUI) window.ChangesUI.init({ openChanges: (pid) => { if (pid && S.activeId !== pid) { S.activeId = pid; B.projects.setActive(pid).catch(() => {}); renderHead(); } S.panelTab = 'changes'; save('bancada.panelTab', 'changes'); renderPanel(); } });
+    if (window.PermUI) window.PermUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v0.9 permissão
+    if (window.RetomarUI) window.RetomarUI.init();   // v1.0 retomar
+    if (window.PendingUI) window.PendingUI.init();   // v1.0 perm: destaque da fila quando a IA espera você
+    if (window.DenialsUI) window.DenialsUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v1.0 perm: IA barrada
+    if (window.ApprovalsUI) window.ApprovalsUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v1.0 perm: sugestões da IA para guardar
+    if (window.ProductionUI) window.ProductionUI.init({ goProject: (pid) => go('project', pid) });   // v1.0 dash
+    if (window.AcabouUI && window.AcabouUI.init) window.AcabouUI.init({ state: (id) => S.cst[id] || null, hhmm });   // v1.0 cel T10.4
+    if (window.CelUI) window.CelUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v1.0 cel: selo e "Pedir tarefa" (só no celular)
+    // v1.0 orq: Tarefa dividida (aba "Dividida", botão "Dividir em tarefas"; as tarefas de cada parte são as Tarefas isoladas de sempre)
+    if (window.OrqUI) window.OrqUI.init({ activeProject: () => S.activeId, goTerm: (pid, tid) => goTerminal(pid, tid),
+      onTabsChange: () => { if (S.view === 'project') { if (S.panelTab === 'split' && !window.OrqUI.hasFor(S.activeId)) { S.panelTab = 'project'; save('bancada.panelTab', 'project'); } renderPanel(); } },
+      onOpen: async ({ projectId, termIds }) => { await loadProjects(); delete S.layout[projectId]; S.panelTab = 'split'; save('bancada.panelTab', 'split'); await goTerminal(projectId, (termIds || [])[0]); },
+      reopenTerm: async (pid, task, name) => { const p = proj(pid); if (!p) return; await openTaskClaude(p, task, name); await goTerminal(pid, S.activeTab[pid]); },
+      concludeTask: (task) => concludeModal(task), discardTask: (task) => discardTask(task) });
+    // v0.9 atenção: painel "Quem precisa de mim", Modo foco, resumo em lote, agentes demais e "esfriando"
+    if (window.AttentionUI) window.AttentionUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid), goProject: (pid) => go('project', pid), onCooling: () => renderSide() });
     // v0.8: 🎤 no cabeçalho do painel (o texto cai no terminal sem Enter)
     if (window.CameraUI) window.CameraUI.init({ currentTerm: () => S.focusTerm, termName: (id) => { const m = meta(id); return m ? `${shortName(m.p.name)} · ${m.t.name}` : null; } });
     if (window.UpdateUI) window.UpdateUI.init();
@@ -71,9 +98,9 @@
         c.classList.add('xwide');
         const kb = doc.size > 1048576 ? `${(doc.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(doc.size / 1024))} KB`;
         const actions = h('div', { class: 'row wrap' },
-          window.MdView.canBack() ? h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: () => { close(); window.MdView.back(); } }, '← Voltar') : null,
-          L.reveal ? h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: () => L.reveal(doc.path).catch(e => toast(e.message)) }, T.reveal) : null,
-          h('button', { class: 'aurora-btn aurora-btn--glass sm', title: 'Cola o caminho no terminal em foco', onclick: async () => { if (await pasteToTerminal(window.Terminals.quote(doc.path) + ' ')) close(); } }, 'Colar caminho no terminal'),
+          window.MdView.canBack() ? h('button', { 'data-help': 'voltar', class: 'aurora-btn aurora-btn--glass sm', onclick: () => { close(); window.MdView.back(); } }, '← Voltar') : null,
+          L.reveal ? h('button', { 'data-help': 'arquivo-revelar', class: 'aurora-btn aurora-btn--glass sm', onclick: () => L.reveal(doc.path).catch(e => toast(e.message)) }, T.reveal) : null,
+          h('button', { 'data-help': 'arquivo-colar', class: 'aurora-btn aurora-btn--glass sm', title: 'Cola o caminho no terminal em foco', onclick: async () => { if (await pasteToTerminal(window.Terminals.quote(doc.path) + ' ')) close(); } }, 'Colar caminho no terminal'),
           h('button', { class: 'aurora-btn aurora-btn--text sm', onclick: close }, 'Fechar'));
         body = h('div', { class: 'md-body md-modal' });
         c.append(h('div', { class: 'fp-head' }, h('h2', { class: 'mono', title: doc.path, text: doc.name }), h('span', { class: 'muted small', text: `${doc.dir.replace(/^\/Users\/[^/]+/, '~')} · ${kb}` })), actions, body);
@@ -88,6 +115,8 @@
     await loadLive();
     await restoreTree().catch(() => {});
     B.onDataChanged(async (ev) => {
+      // v0.9 tarefa isolada: tarefa criada/juntada/descartada (aqui ou em outro aparelho)
+      if (ev.kind === 'tasks' && ev.project_id) { await afterTaskChange(ev.project_id).catch(() => {}); return; }
       if (ev.kind === 'project' || ev.kind === 'items') {
         await loadProjects(); renderSide();
         if (S.view === 'project' && (!ev.project_id || ev.project_id === S.activeId)) { renderHead(); renderPanel(); }
@@ -100,6 +129,9 @@
     B.onMorning(() => go('today'));
 
     if (!S.settings.onboarded) { renderSide(); go('today'); welcome(); return; }
+    // v0.9 nível: quem já usava a Bancada responde uma vez qual é o nível (o celular só segue o que o computador escolheu)
+    if (S.settings.level_ask && !window.__REMOTE) setTimeout(levelAsk, 600);
+    // v0.9 nível (fim)
     const bad = S.engines.filter(e => e.status && !e.status.ok);
     if (bad.length) toast(`Motor "${bad[0].name}" não encontrado em ${bad[0].path}. Confira em Ajustes.`, 7000);
     const fromTree = S.focusTerm && meta(S.focusTerm);
@@ -114,18 +146,70 @@
     else delete document.documentElement.dataset.theme;
   }
 
+  // ---------------- v0.9 conversa: Conversa Simples ----------------
+  // Cada conversa é um terminal do projeto de sistema CHAT_ID; a lateral lista as 3 últimas.
+  async function openChat(id) {
+    await loadProjects();
+    const p = proj(CHAT_ID); if (!p) return;
+    S.layout[p.id] = await B.terminals.list(p.id);
+    if (!S.layout[p.id].some(t => t.id === id)) { toast('Essa conversa não está mais aqui.'); if (window.ChatUI) window.ChatUI.refresh(); return; }
+    S.activeTab[p.id] = id;
+    await go('project', p.id, { fromTab: true });
+  }
+  let creatingChat = false;
+  async function newChat() {
+    if (window.__REMOTE || !B.chats || !B.chats.create || creatingChat) return;
+    creatingChat = true;   // um clique por vez: a conversa nova abre antes de aceitar outro pedido
+    try {
+      const r = await B.chats.create({});
+      if (window.ChatUI) await window.ChatUI.refresh();
+      await openChat(r.chat.id);
+    } catch (e) { toast(String(e.message || e).replace(/^\[[A-Z_]+\]\s*/, '')); }
+    finally { creatingChat = false; }
+  }
+  // a rotação tirou conversas da lista: some o terminal delas da tela
+  async function onChatsChanged(ev) {
+    for (const id of (ev && ev.removed) || []) await forgetTerminal(CHAT_ID, { id }).catch(() => {});
+    if (window.ChatUI) await window.ChatUI.refresh();
+    if (ev && ev.removed && ev.removed.length && S.activeId === CHAT_ID) { S.layout[CHAT_ID] = await B.terminals.list(CHAT_ID).catch(() => S.layout[CHAT_ID] || []); await renderPanes(); renderTabs(); }
+    renderSide();
+  }
+  // levar/criar projeto: abre o terminal novo no projeto de destino
+  async function onChatOpen({ projectId, termId }) {
+    await loadProjects(); delete S.layout[projectId];
+    await goTerminal(projectId, termId);
+  }
+  function bindChats() {
+    if (!window.ChatUI) return;
+    window.ChatUI.init({ open: (id) => openChat(id), create: () => newChat(), isOn: (id) => S.view === 'project' && S.activeId === CHAT_ID && S.focusTerm === id, dot: (id) => dotFor(id) });
+    window.ChatUI.bindButton();
+    const kbd = document.getElementById('chat-kbd'); if (kbd && !window.__REMOTE) kbd.textContent = WIN ? 'Ctrl+Shift+N' : '⌘N';
+    if (B.chats) {
+      B.chats.onChanged((ev) => onChatsChanged(ev).catch(() => {}));
+      B.chats.onWarn((ev) => toast((ev && ev.message) || 'Não consegui arrumar a lista de conversas.', 8000));
+      B.chats.onOpen((ev) => onChatOpen(ev).catch(() => {}));
+    }
+    window.ChatUI.refresh();
+  }
+  // v0.9 conversa (fim)
+
   // ---------------- navegação ----------------
   async function go(view, projectId, opts) {
     S.view = view;
     document.body.classList.remove('m-side-open');
     if (projectId) { S.activeId = projectId; B.projects.setActive(projectId).catch(() => {}); }
     for (const v of ['project', 'today', 'inbox']) $(`#view-${v}`).classList.toggle('hidden', v !== view);
+    $('#view-prod').classList.toggle('hidden', view !== 'prod');   // v1.0 dash
+    if (view !== 'prod' && window.ProductionUI) window.ProductionUI.unmount();   // v1.0 dash
     $('#panel').classList.toggle('hidden', view !== 'project');
     renderSide();
+    if (window.RetomarUI) { if (view === 'project' && projectId !== CHAT_ID) window.RetomarUI.mountOnde(S.activeId); else window.RetomarUI.unmountOnde(); }   // v1.0 retomar: "onde parei em 3 linhas"
     if (view === 'project') { renderHead(); renderPanel(); await showTerminals(opts); }
-    else { clear($('#proj-head')).appendChild(h('div', { class: 'head-title' }, h('h1', { text: view === 'today' ? 'Hoje' : 'Inbox' }))); }
+    else { clear($('#proj-head')).appendChild(h('div', { class: 'head-title' }, h('h1', { text: view === 'today' ? 'Hoje' : view === 'prod' ? 'Produção' : 'Inbox' }))); }
+    if (view === 'prod' && window.ProductionUI) window.ProductionUI.mount($('#view-prod'));   // v1.0 dash
     if (view === 'today') renderToday();
     if (view === 'inbox') renderInbox();
+    if (window.HelpUI) window.HelpUI.tick();   // v0.9 nível: talvez seja hora de um balão de primeira vez
   }
 
   // celular/iPad: gavetas e barra de teclas do terminal
@@ -148,6 +232,8 @@
     bindMobile();
     $('#nav-today').addEventListener('click', () => go('today'));
     $('#nav-inbox').addEventListener('click', () => go('inbox'));
+    $('#nav-prod').addEventListener('click', () => go('prod'));   // v1.0 dash
+    { const pk = document.getElementById('prod-kbd'); if (pk && !window.__REMOTE) pk.textContent = T.prodKey; }   // v1.0 dash
     $('#shelf-toggle').addEventListener('click', () => { S.shelfOpen = !S.shelfOpen; renderSide(); });
     $('#btn-new-project').addEventListener('click', () => newProjectModal());
     $('#btn-guided').addEventListener('click', () => guidedModal());
@@ -159,6 +245,9 @@
       if (!(WIN && e.shiftKey) && ['1', '2', '3', '4', '5'].includes(k)) { const p = focusProjects()[Number(k) - 1]; if (p) { e.preventDefault(); go('project', p.id); } }
       if (sh && k === 't' && S.view === 'project') { e.preventDefault(); newTerminalModal(); }
       if (sh && k === 'j') { e.preventDefault(); go('today'); }
+      if (sh && k === 'd' && e.shiftKey) { e.preventDefault(); go('prod'); }   // v1.0 dash: Produção (⌘⇧D)
+      if (sh && k === 'l' && window.RetomarUI) { e.preventDefault(); window.RetomarUI.openLembretes(S.view === 'project' ? proj(S.activeId) : null); }   // v1.0 retomar
+      if (sh && k === 'n' && !window.__REMOTE) { e.preventDefault(); newChat(); }   // v0.9 conversa
       if (sh && (k === '\\' || (WIN && k === '|')) && S.view === 'project') { e.preventDefault(); splitMenu(); }
     });
 
@@ -209,7 +298,9 @@
     $('#shelf-toggle').classList.toggle('open', S.shelfOpen);
     for (const p of shelfProjects()) sl.appendChild(projectNav(p));
     if (!shelfProjects().length) sl.appendChild(h('div', { class: 'nav-empty', text: 'Estante vazia.' }));
+    if (window.ChatUI) window.ChatUI.paint();   // v0.9 conversa
     $('#nav-today').classList.toggle('on', S.view === 'today');
+    $('#nav-prod').classList.toggle('on', S.view === 'prod');   // v1.0 dash
     $('#nav-inbox').classList.toggle('on', S.view === 'inbox');
     B.items.list('inbox').then(items => { $('#inbox-count').textContent = items.length || ''; }).catch(() => {});
     B.items.today(today()).then(items => { const open = items.filter(i => i.state !== 'done').length; $('#today-count').textContent = items.length ? `${items.length - open}/${items.length}` : ''; }).catch(() => {});
@@ -218,11 +309,13 @@
   function projectNav(p, kbd) {
     const live = window.Terminals.liveCount(p.id);
     const st = projectState(p.id);
-    const el = h('button', { class: `nav-proj ${S.view === 'project' && S.activeId === p.id ? 'on' : ''}`, dataset: { id: p.id }, onclick: () => go('project', p.id) },
+    const el = h('button', { 'data-help': 'projeto-item', class: `nav-proj ${S.view === 'project' && S.activeId === p.id ? 'on' : ''}`, dataset: { id: p.id }, onclick: () => go('project', p.id) },
       h('div', { class: 'np-row' },
         h('span', { class: `dot ${st ? 'st-' + st : live ? 'live' : ''}`, title: st ? `Claude: ${STATE_LABEL[st]}` : live ? `${live} terminal(is) aberto(s)` : '' }),
         h('span', { class: 'np-name', text: p.name }),
         kbd ? h('span', { class: 'kbd', text: kbd }) : h('span', { class: 'np-when', text: ago(p.last_touched_at) })),
+      // v0.9 atenção: "esfriando há 2 dias" (cinza, sem contador, sem cor de alarme)
+      p.status === 'focus' && window.AttentionUI && window.AttentionUI.coolingOf(p.id) ? h('div', { class: 'np-cool', text: window.AttentionUI.coolingOf(p.id).text }) : null,
       p.status === 'focus' && p.next_step ? h('div', { class: 'np-next', text: '→ ' + p.next_step }) : null);
     draggable(el, { kind: 'project', id: p.id, text: p.name });
     dropTarget(el, { accepts: (d) => d.kind === 'item', onDrop: (d) => moveItem(d.id, p.id) });
@@ -233,20 +326,31 @@
   function renderHead() {
     const p = proj(S.activeId); const head = clear($('#proj-head'));
     if (!p) return;
+    // v0.9 conversa: a Conversa Simples não é um projeto: só o título
+    if (p.id === CHAT_ID) { head.appendChild(h('div', { class: 'head-title' }, h('h1', { text: 'Conversa Simples' }), h('span', { class: 'muted small', text: 'sem projeto, sem pasta para escolher' }))); return; }
     const dir = (p.paths || [])[0];
     const eng = engineFor(p);
     const engChip = eng
-      ? h('button', { class: `chip engine ${eng.status && !eng.status.ok ? 'bad' : ''}`, title: eng.status && eng.status.ok ? `Motor: ${eng.path}\n${eng.status.commands} comandos · ${eng.status.skills} skills` : `Motor não encontrado: ${eng.path}`, onclick: () => commandsModal(p) },
+      ? h('button', { 'data-help': 'motor', class: `chip engine ${eng.status && !eng.status.ok ? 'bad' : ''}`, title: eng.status && eng.status.ok ? `Motor: ${eng.path}\n${eng.status.commands} comandos · ${eng.status.skills} skills` : `Motor não encontrado: ${eng.path}`, onclick: () => commandsModal(p) },
         `◆ ${eng.name}${eng.status && eng.status.version ? ' ' + eng.status.version : ''}`)
       : h('span', { class: 'chip', title: 'Sem motor: terminais abrem na pasta do projeto', text: 'sem motor' });
     head.appendChild(h('div', { class: 'head-title' },
       h('h1', { text: p.name }), h('span', { class: 'chip', text: KIND_LABEL[p.kind] || p.kind }), engChip,
       dir ? h('span', { class: 'path', title: dir, text: dir.replace(/^\/Users\/[^/]+/, '~') }) : null));
     const actions = h('div', { class: 'head-actions no-drag' });
-    if (p.status === 'focus') actions.appendChild(h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: () => park(p) }, 'Estacionar'));
-    else actions.appendChild(h('button', { class: 'aurora-btn aurora-btn--primary sm', onclick: () => bringToFocus(p) }, 'Trazer para o foco'));
-    if (dir && !window.__REMOTE) actions.appendChild(h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: () => B.app.openInCursor(dir).catch(e => toast(e.message)) }, 'Abrir no Cursor'));
-    actions.appendChild(h('button', { class: 'aurora-btn aurora-btn--glass sm icon', title: 'Ajustes do projeto', onclick: () => projectSettingsModal(p) }, '⋯'));
+    if (p.status === 'focus') actions.appendChild(h('button', { 'data-help': 'estacionar', class: 'aurora-btn aurora-btn--glass sm', onclick: () => park(p) }, 'Estacionar'));
+    else actions.appendChild(h('button', { 'data-help': 'trazer-foco', class: 'aurora-btn aurora-btn--primary sm', onclick: () => bringToFocus(p) }, 'Trazer para o foco'));
+    // v0.9 tarefa isolada: sempre à vista, com a explicação (data-help) — nunca escondido para quem está começando
+    if (dir && !window.__REMOTE) actions.appendChild(h('button', { class: 'aurora-btn aurora-btn--glass sm', 'data-help': TASK_HELP, title: TASK_HELP, onclick: () => newTaskModal(p) }, '+ Tarefa isolada'));
+    const myTasks = S.tasks[p.id] || [];
+    if (myTasks.length) {
+      const orph = myTasks.filter(k => k.status === 'orphan').length;
+      actions.appendChild(h('button', { 'data-help': 'tarefas-abertas', class: `aurora-btn aurora-btn--glass sm ${orph ? 'task-warn' : ''}`, title: 'Tarefas isoladas deste projeto', onclick: () => tasksModal(p) }, `Tarefas · ${myTasks.length}${orph ? ` (${orph} sem pasta)` : ''}`));
+    }
+    if (dir && !window.__REMOTE) actions.appendChild(h('button', { 'data-help': 'abrir-cursor', class: 'aurora-btn aurora-btn--glass sm', onclick: () => B.app.openInCursor(dir).catch(e => toast(e.message)) }, 'Abrir no Cursor'));
+    if (window.OrqUI && dir) { const bd = window.OrqUI.dividirButton(p); if (bd) actions.appendChild(bd); }   // v1.0 orq
+    if (window.RetomarUI) actions.appendChild(window.RetomarUI.lembrarButton(p));   // v1.0 retomar
+    actions.appendChild(h('button', { 'data-help': 'ajustes-projeto', class: 'aurora-btn aurora-btn--glass sm icon', title: 'Ajustes do projeto', onclick: () => projectSettingsModal(p) }, '⋯'));
     head.appendChild(actions);
   }
 
@@ -255,12 +359,15 @@
   // mostra os terminais do projeto do painel em foco. Clicar numa aba troca o terminal do painel em foco; arrastar a
   // aba para a borda de um painel divide a tela. Cada aba/painel/projeto mostra o estado do Claude (E1).
   const L = window.Layout;
-  const STATE_LABEL = { working: 'trabalhando', waiting: 'esperando você', background: 'acompanhando o que roda em segundo plano', done: 'terminou', unknown: 'sem notícia há 10 min (talvez interrompido)', idle: 'parado' };
-  const STATE_RANK = { waiting: 5, working: 4, background: 3, done: 2, unknown: 1 };
+  // v0.9 sinais: + limite, login, erro e encerrada (StopFailure/SessionEnd)
+  const STATE_LABEL = { working: 'trabalhando', waiting: 'esperando você', background: 'acompanhando o que roda em segundo plano', done: 'terminou', unknown: 'sem notícia há 10 min (talvez interrompido)', idle: 'parado',
+    limit: 'limite de uso atingido', auth: 'precisa entrar de novo (login)', error: 'erro na resposta', ended: 'conversa encerrada' };
+  const STATE_RANK = { waiting: 6, auth: 5, limit: 5, error: 5, working: 4, background: 3, done: 2, unknown: 1, ended: 0.5 };
 
   function defaultTerminal(p) {
+    if (p.id === CHAT_ID) return null;   // v0.9 conversa: conversa nasce pelo botão Nova conversa
     const eng = engineFor(p);
-    if (eng) return { id: newId(), project_id: p.id, name: 'claude', cwd: null, startup: 'bancada:claude', skip_perms: !!S.settings.claude_skip_default };
+    if (eng) return { id: newId(), project_id: p.id, name: 'claude', cwd: null, startup: 'bancada:claude', skip_perms: !!S.settings.claude_skip_default && !isBeginner() };
     // sem nenhum motor (quem está começando): o primeiro terminal já é a IA, na pasta do projeto
     if ((p.paths || [])[0] && !S.engines.length) {
       const tok = S.aiInstalled.claude || (!S.aiInstalled.codex && !S.aiInstalled.google) ? 'bancada:claude' : S.aiInstalled.codex ? 'bancada:codex' : 'bancada:agy';
@@ -279,14 +386,42 @@
   }
 
   async function ensureLayout(p) {
+    if (!S.tasks[p.id]) await loadTasks(p.id);   // v0.9 tarefa isolada
     if (!S.layout[p.id]) {
       S.layout[p.id] = await B.terminals.list(p.id);
+      refreshArchived(p.id);   // v0.9 permissão
       if (!S.layout[p.id].length) {
         const t = defaultTerminal(p);
         if (t) { await B.terminals.save(t); S.layout[p.id] = [t]; }
       }
     }
     return S.layout[p.id];
+  }
+
+  // v0.9 permissão (B3): terminais arquivados (somem das abas, a conversa fica guardada)
+  function refreshArchived(pid) {
+    if (!B.terminals.archived) return Promise.resolve();
+    return B.terminals.archived(pid).then((l) => { const n = (l || []).length; if (S.archivedN[pid] !== n) { S.archivedN[pid] = n; if (S.activeId === pid) renderTabs(); } }).catch(() => {});
+  }
+  function archivedModal(p) {
+    modal((c, close) => {
+      const list = h('div', { class: 'park-list' });
+      const fill = async () => {
+        clear(list);
+        const rows = await B.terminals.archived(p.id).catch(() => []);
+        if (!rows.length) list.appendChild(h('div', { class: 'muted small', text: 'Nenhum terminal arquivado.' }));
+        for (const t of rows) {
+          list.appendChild(h('div', { class: 'row between' }, h('span', { text: `${t.name}${t.archived_at ? ' · arquivado ' + ago(t.archived_at) : ''}` }),
+            h('button', { 'data-help': 'Volta este terminal para as abas, com a mesma conversa.', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
+              try { await B.terminals.unarchive(t.id); S.layout[p.id] = await B.terminals.list(p.id); await refreshArchived(p.id); renderTabs(); await renderPanes(); await fill(); toast(`"${t.name}" voltou para as abas.`); }
+              catch (e) { toast(e.message); }
+            } }, 'Desarquivar')));
+        }
+      };
+      c.append(h('h2', { text: 'Terminais arquivados' }), h('p', { class: 'muted small', text: 'Arquivar esconde o terminal das abas e fecha o processo; a conversa do Claude fica guardada e continua de onde parou ao desarquivar.' }), list,
+        h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Fechar')));
+      fill();
+    });
   }
 
   function saveTree() { if (!window.__REMOTE) B.ui.layoutSet(S.tree).catch(() => {}); }
@@ -311,7 +446,7 @@
       empty.classList.remove('hidden');
       clear(empty).appendChild(h('div', {},
         h('p', { text: 'Este projeto ainda não tem terminal.' }),
-        h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: () => newTerminalModal() }, '+ Abrir um terminal')));
+        h('button', { 'data-help': 'abrir-terminal', class: 'aurora-btn aurora-btn--glass sm', onclick: () => newTerminalModal() }, '+ Abrir um terminal')));
       return;
     }
     empty.classList.add('hidden');
@@ -332,10 +467,17 @@
   }
 
   function stateOf(id) { const s = S.cst[id]; return s && s.state !== 'idle' && s.state !== 'off' ? s.state : null; }
+  // v0.9 sinais: o texto do estado deste terminal ("compactando", "limite atingido · zera às 17:40")
+  function stateLabel(id) {
+    const s = S.cst[id]; const st = stateOf(id); if (!st) return '';
+    if (st === 'working' && s.compacting) return 'compactando a conversa';
+    if (st === 'limit') { const at = s.resetsAt ? hhmm(s.resetsAt) : s.reset; return `limite atingido${at ? ` · zera às ${at}` : ''}`; }
+    return STATE_LABEL[st] || st;
+  }
   function dotFor(id) {
     const st = stateOf(id);
     const alive = window.Terminals.isAlive(id);
-    return h('span', { class: `dot ${st ? 'st-' + st : alive ? 'live' : ''}`, title: st ? `Claude: ${STATE_LABEL[st]}` : alive ? 'rodando' : 'parado' });
+    return h('span', { class: `dot ${st ? 'st-' + st : alive ? 'live' : ''}`, title: st ? `Claude: ${stateLabel(id)}` : alive ? 'rodando' : 'parado' });
   }
   function projectState(pid) {
     let best = null;
@@ -353,9 +495,23 @@
     return h('span', { class: `ctx ${level}`, title: `Contexto da conversa: ${k(c.tokens)} de ${k(c.window)} tokens${c.pct >= 75 ? '\nQuase cheio: rode /compact ou comece uma conversa nova (duplo clique na aba).' : ''}` }, `${c.pct}%`);
   }
 
+  // v1.0 perm (T3.2, D-3): o botão ⚡ "sem permissões" some no nível iniciante e pede confirmação no intermediário
+  const isBeginner = () => (S.settings && S.settings.level) !== 'intermediario';
+  const confirmSkip = () => confirm('⚡ Sem permissões\n\nO Claude vai fazer tudo sem pedir confirmação: apagar arquivos, rodar comandos, mexer no que quiser. Só use em pasta que você tem cópia.\n\nContinuar?');
+  // v1.0 perm (T3.2): modo de permissão do Claude neste terminal, na faixa (o que o próprio Claude informa; antes do 1º evento, o que a Bancada pediu ao abrir)
+  const MODE_LABEL = { auto: ['🤖 automático', 'Modo automático: o Claude trabalha sem pedir a cada passo e uma segunda IA barra o que parece perigoso.'],
+    default: ['🔐 pergunta antes', 'O Claude pergunta antes de mexer em arquivos ou rodar comandos.'], manual: ['🔐 pergunta antes', 'O Claude pergunta antes de mexer em arquivos ou rodar comandos.'],
+    acceptEdits: ['✏️ edições liberadas', 'O Claude pode editar arquivos sem perguntar; comandos ainda pedem permissão.'], plan: ['🗺 só planejando', 'O Claude só lê e propõe um plano: não muda nada até você aprovar.'],
+    dontAsk: ['🚫 só o liberado', 'Só roda o que já foi liberado antes; o resto é negado sem perguntar.'], bypassPermissions: ['⚡ sem permissões', 'O Claude faz tudo sem pedir confirmação.'] };
+  function modeChip(id) {
+    const m = meta(id); if (!m || m.t.startup !== 'bancada:claude') return null;
+    const mode = (S.cst[id] && S.cst[id].mode) || (S.modeHint || {})[id]; const d = MODE_LABEL[mode]; if (!d) return null;
+    return h('span', { class: `mode-chip ${mode}`, title: d[1] }, d[0]);
+  }
+
   function urlChips(id) {
     if (window.__REMOTE || !B.preview) return [];
-    return (S.urls[id] || []).map(u => h('button', { class: 'urlchip', title: `Abrir prévia de ${u.url}`, onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); B.preview.open(u.url).catch(er => toast(er.message)); } }, `▶ :${u.port}`));
+    return (S.urls[id] || []).map(u => h('button', { 'data-help': 'previa', class: 'urlchip', title: `Abrir prévia de ${u.url}`, onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); B.preview.open(u.url).catch(er => toast(er.message)); } }, `▶ :${u.port}`));
   }
 
   function paneHead(id) {
@@ -363,10 +519,12 @@
     const n = L.count(S.tree);
     return h('div', { class: 'pane-head' },
       dotFor(id),
-      h('span', { class: 'pane-title', text: m ? `${shortName(m.p.name)} · ${m.t.name}` : id }),
-      stateOf(id) ? h('span', { class: `pane-state st-${stateOf(id)}`, text: STATE_LABEL[stateOf(id)] }) : null,
-      h('span', { class: 'pane-extras' }, urlChips(id), ctxChip(id), window.CameraUI ? window.CameraUI.button(id) : null, window.VoiceUI ? window.VoiceUI.button(id) : null,
-        n > 1 ? h('button', { class: 'pane-x', title: 'Fechar painel (o terminal continua rodando na aba)', onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); closePane(id); } }, '×') : null));
+      h('span', { class: 'pane-title', text: m ? (m.p.id === CHAT_ID && window.ChatUI && window.ChatUI.titleOf(id) ? shortName(window.ChatUI.titleOf(id)) : `${shortName(m.p.name)} · ${m.t.name}`) : id }),
+      stateOf(id) ? h('span', { class: `pane-state st-${stateOf(id)}`, text: stateLabel(id) }) : null,
+      m && taskOf(m.t) ? taskChip(taskOf(m.t)) : null,   // v0.9 tarefa isolada
+      modeChip(id),   // v1.0 perm
+      h('span', { class: 'pane-extras' }, urlChips(id), ctxChip(id), window.AcabouUI && window.AcabouUI.button ? window.AcabouUI.button(id) : null, window.CameraUI ? window.CameraUI.button(id) : null, window.VoiceUI ? window.VoiceUI.button(id) : null,
+        n > 1 ? h('button', { 'data-help': 'fechar-painel', class: 'pane-x', title: 'Fechar painel (o terminal continua rodando na aba)', onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); closePane(id); } }, '×') : null));
   }
 
   function paintPaneHeads() {
@@ -414,10 +572,15 @@
       const { t, p } = meta(id);
       const r = await window.Terminals.open({ id: t.id, projectId: p.id, name: t.name, cwd: t.cwd, startup: t.startup, container: bodies[id] });
       if (r && r.warning) toast(r.warning, 6000);
+      if (r && r.permissionMode) (S.modeHint = S.modeHint || {})[t.id] = r.permissionMode;   // v1.0 perm
     }
     window.Terminals.focus(S.focusTerm);
     paintPaneHeads();
     window.AskUI.paint();
+    if (window.PermUI) window.PermUI.paint();   // v0.9 permissão
+    if (window.ChangesUI) window.ChangesUI.paint();   // v1.0 diff
+    if (window.ApprovalsUI) window.ApprovalsUI.paint();   // v1.0 perm
+    if (window.DenialsUI) window.DenialsUI.paint();
   }
 
   function bindDivider(div, box, a, b, d, pathStr) {
@@ -494,6 +657,7 @@
 
   function tabLabel(p, t) {
     const icon = t.startup === 'bancada:claude' ? (t.skip_perms ? '⚡ ' : '✳︎ ') : t.startup === 'bancada:engine' ? '◆ ' : '';
+    if (p.id === CHAT_ID && window.ChatUI) return `${icon}${shortName(window.ChatUI.titleOf(t.id) || 'Conversa')}`;   // v0.9 conversa
     return `${icon}${shortName(p.name)} · ${t.name}`;
   }
 
@@ -510,17 +674,23 @@
         oncontextmenu: (e) => { e.preventDefault(); tabMenu(t); } },
         dotFor(t.id),
         h('span', { text: tabLabel(p, t) }),
-        h('button', { class: 'tab-x', title: 'Fechar terminal', onclick: (e) => { e.stopPropagation(); closeTerminal(t); } }, '×'));
+        taskOf(t) ? taskChip(taskOf(t)) : null,   // v0.9 tarefa isolada
+        h('button', { 'data-help': 'fechar-terminal', class: 'tab-x', title: 'Fechar terminal', onclick: (e) => { e.stopPropagation(); closeTerminal(t); } }, '×'));
       draggable(el, { kind: 'tab', id: t.id, text: t.name });
       tabs.appendChild(el);
     }
+    if (p.id === CHAT_ID) {   // v0.9 conversa: aqui só se abre conversa nova (pelo botão da lateral)
+      if (!window.__REMOTE) tabs.appendChild(h('button', { class: 'tab add', title: 'Nova conversa', 'data-help': 'conversa-nova', onclick: () => newChat() }, '+ Nova conversa'));
+      return;
+    }
     if (canClaude(p)) {
       const where = engineFor(p) ? 'no motor' : 'na pasta do projeto';
-      tabs.appendChild(h('button', { class: 'tab add claude', title: `Novo Claude ${where}, com permissões normais (pede confirmação)`, onclick: () => quickClaude(false) }, '+ ✳︎ Claude'));
-      tabs.appendChild(h('button', { class: 'tab add claude skip', title: `Novo Claude ${where} com --dangerously-skip-permissions (não pede confirmação de nada)`, onclick: () => quickClaude(true) }, '+ ⚡ sem permissões'));
+      tabs.appendChild(h('button', { 'data-help': 'novo-claude', class: 'tab add claude', title: `Novo Claude ${where}, com permissões normais (pede confirmação)`, onclick: () => quickClaude(false) }, '+ ✳︎ Claude'));
+      if (!isBeginner()) tabs.appendChild(h('button', { 'data-help': 'novo-claude-livre', class: 'tab add claude skip', title: `Novo Claude ${where} com --dangerously-skip-permissions (não pede confirmação de nada)`, onclick: () => quickClaude(true) }, '+ ⚡ sem permissões'));
     }
-    tabs.appendChild(h('button', { class: 'tab add', title: `Novo terminal (${K.t})`, onclick: () => newTerminalModal() }, '+'));
-    if (!window.__REMOTE) tabs.appendChild(h('button', { class: 'tab add split-btn', title: `Dividir a tela: abrir outro terminal ao lado (${K.split}). Também dá para arrastar uma aba para a borda do painel.`, onclick: () => splitMenu() }, '◫ Dividir'));
+    tabs.appendChild(h('button', { 'data-help': 'novo-terminal', class: 'tab add', title: `Novo terminal (${K.t})`, onclick: () => newTerminalModal() }, '+'));
+    if (S.archivedN[p.id] > 0 && !window.__REMOTE) tabs.appendChild(h('button', { 'data-help': 'Terminais arquivados: somem das abas, mas a conversa fica guardada. Clique para ver e reabrir.', class: 'tab add', title: 'Terminais arquivados', onclick: () => archivedModal(p) }, `🗄 ${S.archivedN[p.id]}`));   // v0.9 permissão
+    if (!window.__REMOTE) tabs.appendChild(h('button', { 'data-help': 'dividir', class: 'tab add split-btn', title: `Dividir a tela: abrir outro terminal ao lado (${K.split}). Também dá para arrastar uma aba para a borda do painel.`, onclick: () => splitMenu() }, '◫ Dividir'));
   }
   function shortName(n) { return n.length > 14 ? n.slice(0, 13) + '…' : n; }
 
@@ -532,7 +702,10 @@
     const others = (S.layout[p.id] || []).filter(t => !visible.has(t.id));
     modal((c, close) => {
       const pick = (id, zone = 'right') => { close(); placeTab(id, S.focusTerm, zone); };
-      const add = async (t, zone) => { try { await B.terminals.save(t); } catch (e) { toast(e.message); return; } S.layout[p.id] = [...(S.layout[p.id] || []), t]; pick(t.id, zone); };
+      const add = async (t, zone) => {
+        // v0.9 várias pastas: terminal novo da divisão também pergunta a pasta
+        if ((p.paths || []).length > 1 && (/^bancada:(claude|codex|agy)$/.test(t.startup || '') || t.cwd === p.paths[0])) { const f = await pickProjectFolder(p); if (f === undefined) return; if (f) t.cwd = f; }
+        try { await B.terminals.save(t); } catch (e) { toast(e.message); return; } S.layout[p.id] = [...(S.layout[p.id] || []), t]; pick(t.id, zone); };
       const newClaude = (skip) => ({ id: newId(), project_id: p.id, name: skip ? 'claude ⚡' : 'claude', cwd: null, startup: 'bancada:claude', skip_perms: !!skip });
       const zone = h('select', { class: 'aurora-input sm' }, h('option', { value: 'right', text: 'à direita' }), h('option', { value: 'bottom', text: 'abaixo' }));
       c.append(h('h2', { text: 'Dividir a tela' }),
@@ -540,7 +713,7 @@
         h('div', { class: 'park-list' },
           others.map(t => h('button', { class: 'park-opt', onclick: () => pick(t.id, zone.value) }, h('strong', { text: tabLabel(p, t) }), h('span', { class: 'muted small', text: 'terminal deste projeto que não está à vista' }))),
           canClaude(p) ? h('button', { class: 'park-opt', onclick: () => add(newClaude(false), zone.value) }, h('strong', { text: '+ ✳︎ Claude novo' }), h('span', { class: 'muted small', text: 'permissões normais' })) : null,
-          canClaude(p) ? h('button', { class: 'park-opt', onclick: () => add(newClaude(true), zone.value) }, h('strong', { text: '+ ⚡ Claude sem permissões' }), h('span', { class: 'muted small', text: '--dangerously-skip-permissions' })) : null,
+          canClaude(p) && !isBeginner() ? h('button', { class: 'park-opt', onclick: () => { if (confirmSkip()) add(newClaude(true), zone.value); } }, h('strong', { text: '+ ⚡ Claude sem permissões' }), h('span', { class: 'muted small', text: '--dangerously-skip-permissions' })) : null,
           (p.paths || [])[0] && S.aiInstalled.codex ? h('button', { class: 'park-opt', onclick: () => add({ id: newId(), project_id: p.id, name: 'codex', cwd: null, startup: 'bancada:codex' }, zone.value) }, h('strong', { text: '+ ◎ Codex' }), h('span', { class: 'muted small', text: 'ChatGPT, na pasta do projeto' })) : null,
           (p.paths || [])[0] && S.aiInstalled.google ? h('button', { class: 'park-opt', onclick: () => add({ id: newId(), project_id: p.id, name: 'google', cwd: null, startup: 'bancada:agy' }, zone.value) }, h('strong', { text: '+ ✦ Google' }), h('span', { class: 'muted small', text: 'Antigravity, na pasta do projeto' })) : null,
           (p.paths || [])[0] ? h('button', { class: 'park-opt', onclick: () => add({ id: newId(), project_id: p.id, name: 'terminal', cwd: p.paths[0], startup: null }, zone.value) }, h('strong', { text: '+ Terminal na pasta do projeto' })) : null),
@@ -558,15 +731,23 @@
         t.id !== S.focusTerm ? h('button', { class: 'park-opt', onclick: () => go2('right') }, h('strong', { text: 'Abrir à direita do painel em foco' })) : null,
         t.id !== S.focusTerm ? h('button', { class: 'park-opt', onclick: () => go2('bottom') }, h('strong', { text: 'Abrir abaixo do painel em foco' })) : null,
         shown && L.count(S.tree) > 1 ? h('button', { class: 'park-opt', onclick: () => { close(); closePane(t.id); } }, h('strong', { text: 'Fechar o painel (o terminal continua na aba)' })) : null,
-        h('button', { class: 'park-opt', onclick: () => { close(); terminalModal(t); } }, h('strong', { text: 'Ajustes do terminal…' }))),
+        // v0.9 tarefa isolada
+        !window.__REMOTE && taskOf(t) ? h('button', { class: 'park-opt', onclick: () => { close(); concludeModal(taskOf(t)); } }, h('strong', { text: 'Concluir a tarefa…' }), h('span', { class: 'muted small', text: `junta ${taskOf(t).branch} na ${taskOf(t).base_branch}` })) : null,
+        !window.__REMOTE && taskOf(t) ? h('button', { class: 'park-opt', onclick: () => { close(); discardTask(taskOf(t)); } }, h('strong', { text: 'Descartar a tarefa…' }), h('span', { class: 'muted small', text: 'apaga a cópia e a branch' })) : null,
+        h('button', { class: 'park-opt', onclick: () => { close(); terminalModal(t); } }, h('strong', { text: 'Ajustes do terminal…' })),
+        // v0.9 permissão: arquivar = some das abas, a conversa fica guardada
+        h('button', { class: 'park-opt', onclick: () => { close(); closeTerminal(t, { archive: true }); } }, h('strong', { text: 'Arquivar (some das abas; a conversa fica guardada)' }))),
         h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar')));
     });
   }
 
   async function quickClaude(skip) {
     const p = proj(S.activeId); if (!p) return;
+    if (skip && (isBeginner() || !confirmSkip())) return;   // v1.0 perm (D-3)
+    const folder = await pickProjectFolder(p);   // v0.9 várias pastas: pergunta quando há mais de uma
+    if (folder === undefined) return;
     const n = (S.layout[p.id] || []).filter(t => t.startup === 'bancada:claude' && !!t.skip_perms === !!skip).length;
-    const t = { id: newId(), project_id: p.id, name: skip ? `claude ⚡${n ? ' ' + (n + 1) : ''}` : `claude${n ? ' ' + (n + 1) : ''}`, cwd: null, startup: 'bancada:claude', skip_perms: !!skip };
+    const t = { id: newId(), project_id: p.id, name: skip ? `claude ⚡${n ? ' ' + (n + 1) : ''}` : `claude${n ? ' ' + (n + 1) : ''}`, cwd: folder || null, startup: 'bancada:claude', skip_perms: !!skip };
     try { await B.terminals.save(t); } catch (e) { toast(e.message); return; }
     S.layout[p.id] = [...(S.layout[p.id] || []), t]; S.activeTab[p.id] = t.id; showTerminals({ fromTab: true });
   }
@@ -579,15 +760,19 @@
       const hasDir = !!(p.paths || [])[0];
       const allowed = ([v]) => v === 'bancada:engine' ? !!eng : v === 'bancada:claude' ? canClaude(p) : AI_OF[v] ? hasDir : true;
       const sel = h('select', { class: 'aurora-input' }, STARTUPS.filter(allowed).map(([v, l]) => h('option', { value: v, text: AI_OF[v] && !S.aiInstalled[AI_OF[v]] ? `${l} — não instalado` : l })));
-      const cwd = h('input', { class: 'aurora-input', value: (p.paths || [])[0] || '', placeholder: '/caminho/da/pasta' });
-      const cwdField = field('Pasta', cwd);
+      // v0.9 várias pastas: com mais de uma pasta no projeto, a pessoa escolhe em qual o terminal abre
+      const multi = (p.paths || []).length > 1;
+      const cwd = multi
+        ? h('select', { class: 'aurora-input' }, p.paths.map((d, i) => h('option', { value: d, text: `${folderName(d)}${i === 0 ? ' (principal)' : ''} — ${shortPath(d)}` })))
+        : h('input', { class: 'aurora-input', value: (p.paths || [])[0] || '', placeholder: '/caminho/da/pasta' });
+      const cwdField = field(multi ? 'Em qual pasta do projeto abrir?' : 'Pasta', cwd);
       const skip = h('input', { type: 'checkbox', checked: !!S.settings.claude_skip_default });
       const skipField = h('label', { class: 'field check' }, skip, h('span', { text: 'Sem permissões (--dangerously-skip-permissions): o Claude não pede confirmação de nada' }));
       const hint = h('p', { class: 'muted small' });
       const sync = () => {
         const tok = sel.value.startsWith('bancada:');
-        cwdField.classList.toggle('hidden', tok);
-        skipField.classList.toggle('hidden', sel.value !== 'bancada:claude');
+        cwdField.classList.toggle('hidden', multi ? sel.value === 'bancada:engine' : tok);
+        skipField.classList.toggle('hidden', sel.value !== 'bancada:claude' || isBeginner());   // v1.0 perm (D-3)
         const ai = AI_OF[sel.value];
         hint.textContent = ai && !S.aiInstalled[ai] ? 'Esta IA ainda não está instalada: abra Ajustes → Assistentes de IA e clique em Instalar.'
           : sel.value === 'bancada:claude' ? (eng ? `Abre o claude em ${eng.path.replace(/^\/Users\/[^/]+/, '~')} com acesso à pasta do projeto e avisado de que o foco é ${p.name}. Reabrir o app retoma a mesma conversa.`
@@ -600,7 +785,8 @@
       };
       sel.addEventListener('change', sync); sync();
       const ok = async () => {
-        const t = { id: newId(), project_id: p.id, name: name.value.trim() || 'terminal', cwd: sel.value.startsWith('bancada:') ? null : (cwd.value.trim() || null), startup: sel.value || null, skip_perms: sel.value === 'bancada:claude' && skip.checked };
+        if (sel.value === 'bancada:claude' && skip.checked && !isBeginner() && !confirmSkip()) return;   // v1.0 perm (D-3)
+        const t = { id: newId(), project_id: p.id, name: name.value.trim() || 'terminal', cwd: sel.value === 'bancada:engine' || (!multi && sel.value.startsWith('bancada:')) ? null : (cwd.value.trim() || null), startup: sel.value || null, skip_perms: sel.value === 'bancada:claude' && skip.checked && !isBeginner() };
         try { await B.terminals.save(t); } catch (e) { toast(e.message); return; }
         S.layout[p.id] = [...(S.layout[p.id] || []), t]; S.activeTab[p.id] = t.id; close(); showTerminals({ fromTab: true });
       };
@@ -619,15 +805,16 @@
       if (t.startup === 'bancada:claude') {
         card.append(h('div', { class: 'row wrap' },
           h('span', { class: `chip ${t.skip_perms ? 'warn' : ''}`, text: t.skip_perms ? '⚡ sem permissões' : '✳︎ permissões normais' }),
-          h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
+          (t.skip_perms || !isBeginner()) ? h('button', { 'data-help': 'terminal-sem-permissoes', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
+            if (!t.skip_perms && !confirmSkip()) return;   // v1.0 perm (D-3)
             t.skip_perms = !t.skip_perms;
             await B.terminals.save(t).catch(e => toast(e.message));
             close(); renderTabs();
             await window.Terminals.restart(t.id);      // reabre o claude no modo novo, mesma conversa
             toast(t.skip_perms ? 'Claude reaberto sem permissões (mesma conversa)' : 'Claude reaberto com permissões normais (mesma conversa)');
-          } }, t.skip_perms ? 'Voltar para permissões normais' : 'Reabrir sem permissões')));
+          } }, t.skip_perms ? 'Voltar para permissões normais' : 'Reabrir sem permissões') : null));
         card.append(h('p', { class: 'muted small', text: 'Este terminal guarda a conversa do Claude: fechar e reabrir o app continua de onde parou.' }),
-          h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
+          h('button', { 'data-help': 'terminal-conversa-nova', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
             if (!confirm('Começar uma conversa nova neste terminal? A atual continua salva no histórico do Claude (/resume).')) return;
             await B.terminals.newConversation(t.id); delete S.ctx[t.id]; await window.Terminals.close(t.id); close(); renderPanes();
           } }, 'Começar conversa nova'));
@@ -636,11 +823,11 @@
     });
   }
 
-  async function closeTerminal(t) {
+  async function closeTerminal(t, { archive = false } = {}) {
     const m = meta(t.id); if (!m) return;
-    if (window.Terminals.isAlive(t.id) && !confirm(`Fechar o terminal "${t.name}"? O processo dentro dele será encerrado.`)) return;
+    if (window.Terminals.isAlive(t.id) && !confirm(archive ? `Arquivar o terminal "${t.name}"? O processo dentro dele será encerrado; a conversa fica guardada e volta ao desarquivar.` : `Fechar o terminal "${t.name}"? O processo dentro dele será encerrado.`)) return;
     await window.Terminals.close(t.id);
-    await B.terminals.remove(t.id);
+    if (archive) { await B.terminals.archive(t.id); S.archivedN[m.p.id] = (S.archivedN[m.p.id] || 0) + 1; } else await B.terminals.remove(t.id);   // v0.9 permissão
     S.layout[m.p.id] = S.layout[m.p.id].filter(x => x.id !== t.id);
     delete S.cst[t.id]; delete S.ctx[t.id]; delete S.urls[t.id];
     if (L.has(S.tree, t.id)) {
@@ -675,6 +862,7 @@
   function bindLive() {
     if (B.ui.onReport) B.ui.onReport(() => reportModal());
     if (B.limits) { B.limits.onChanged(renderLimits); B.limits.get().then(renderLimits).catch(() => {}); }
+    if (B.codex) { B.codex.onChanged(renderCodex); B.codex.state().then(renderCodex).catch(() => {}); }   // v0.9 codex
     if (B.feedback) { B.feedback.onCard((c) => feedbackCard(c)); B.feedback.current().then(feedbackCard).catch(() => {}); }
     B.claude.onState((e) => {
       if (e.state === 'off') delete S.cst[e.id]; else S.cst[e.id] = e;
@@ -703,12 +891,15 @@
       // projeto em foco que ainda não foi aberto: busca os terminais salvos (sem criar nenhum) e redesenha a sala
       if (!S.layout[pid] && !officeLoading.has(pid)) {
         officeLoading.add(pid);
+        if (!S.tasks[pid]) loadTasks(pid).then(() => { if (window.ActivityUI) window.ActivityUI.Office.sync(); });
         B.terminals.list(pid).then((l) => { if (!S.layout[pid] && l && l.length) S.layout[pid] = l; if (window.ActivityUI) window.ActivityUI.Office.sync(); }).catch(() => {});   // uma vez por projeto: sem isso, projeto sem terminal buscaria em laço
       }
       for (const t of S.layout[pid] || []) {
         const st = S.cst[t.id] && S.cst[t.id].state;
         if (!st && !/^bancada:/.test(t.startup || '')) continue;
-        out.push({ id: t.id, name: t.name, projectId: p.id, projectName: shortName(p.name), state: st && st !== 'off' ? st : null });
+        const tk = taskOf(t);   // v0.9 tarefa isolada: plaquinha da branch na mesa do Escritório
+        const cs = S.cst[t.id] || {};   // v0.9 sinais: hora em que o limite zera, para o boneco do Escritório
+        out.push({ id: t.id, name: t.name, projectId: p.id, projectName: shortName(p.name), state: st && st !== 'off' ? st : null, branch: tk ? tk.branch : null, reset: cs.resetsAt ? hhmm(cs.resetsAt) : cs.reset || null });
       }
     }
     return out.slice(0, 16);
@@ -731,10 +922,11 @@
   }
   // no celular não há notificação do sistema (Safari exige HTTPS): aviso na própria página
   function remoteNotice(e) {
-    if (!(e.state === 'waiting' || (e.state === 'done' && e.workedMs >= 20000))) return;
+    // v0.9 sinais: limite e login também avisam
+    if (!(e.state === 'waiting' || e.state === 'limit' || e.state === 'auth' || (e.state === 'done' && e.workedMs >= 20000))) return;
     if (e.id === S.focusTerm && document.hasFocus()) return;
     const m = meta(e.id); const where = m ? `${m.p.name} · ${m.t.name}` : 'Claude';
-    toast(e.state === 'waiting' ? `⏳ ${where}: esperando você` : `✓ ${where}: terminou`, 8000);
+    toast(e.state === 'waiting' ? `⏳ ${where}: esperando você` : e.state === 'limit' || e.state === 'auth' ? `⏸ ${where}: ${stateLabel(e.id)}` : `✓ ${where}: terminou`, 8000);
     try { if (navigator.vibrate) navigator.vibrate(e.state === 'waiting' ? [80, 60, 80] : 60); } catch {}
   }
 
@@ -742,11 +934,35 @@
   async function renderPanel() {
     const p = proj(S.activeId); const panel = clear($('#panel'));
     if (!p) return;
+    // v0.9 conversa: painel simples (nada de cartões de projeto)
+    if (p.id === CHAT_ID) {
+      if (window.ActivityUI) window.ActivityUI.Office.unmount(); if (window.FilesPanel) window.FilesPanel.stop();
+      panel.appendChild(h('section', { class: 'card aurora-glass' }, h('div', { class: 'card-head' }, h('span', { class: 'card-title', text: 'Como funciona' })),
+        h('div', { class: 'card-body' }, h('p', { text: 'Pergunte, pesquise ou comece uma ideia. Se o assunto for de um projeto seu, o guia oferece levar a conversa para lá. Se virar projeto, ele prepara a pasta e você confirma.' }),
+          h('p', { class: 'muted small', text: 'Ficam as 3 últimas conversas; a mais antiga sai (o resumo dela fica guardado).' }))));
+      return;
+    }
     // abas do painel: Projeto (cartões) · Arquivos · Mudanças (E2)
     const seg = h('div', { class: 'panel-seg' });
-    const tabsDef = [['project', 'Projeto'], ['files', 'Arquivos'], ['changes', 'Mudanças'], ['office', 'Escritório']];
-    for (const [k, l] of tabsDef) seg.appendChild(h('button', { class: `seg-btn ${S.panelTab === k ? 'on' : ''}`, dataset: { k }, onclick: () => { S.panelTab = k; save('bancada.panelTab', k); renderPanel(); } }, l));
+    const tabsDef = [['project', 'Projeto'], ['files', 'Arquivos'], ['changes', 'Mudanças'], ['office', 'Escritório'], ['decisions', 'Decisões']];   // v1.0 retomar: + Decisões
+    if (window.OrqUI && window.OrqUI.hasFor(p.id)) tabsDef.push(['split', 'Dividida']);   // v1.0 orq: só enquanto o projeto tem tarefa dividida aberta
+    else if (S.panelTab === 'split') S.panelTab = 'project';
+    for (const [k, l] of tabsDef) seg.appendChild(h('button', { 'data-help': 'aba-' + k, class: `seg-btn ${S.panelTab === k ? 'on' : ''}`, dataset: { k }, onclick: () => { S.panelTab = k; save('bancada.panelTab', k); renderPanel(); } }, l));
     panel.appendChild(seg);
+    if (S.panelTab === 'split' && window.OrqUI) {   // v1.0 orq
+      if (window.ActivityUI) window.ActivityUI.Office.unmount(); if (window.FilesPanel) window.FilesPanel.stop();
+      const host = h('div', { class: 'orq-host' });
+      panel.appendChild(host);
+      window.OrqUI.renderPanel(host, p);
+      return;
+    }
+    if (S.panelTab === 'decisions' && window.RetomarUI) {   // v1.0 retomar
+      if (window.ActivityUI) window.ActivityUI.Office.unmount(); if (window.FilesPanel) window.FilesPanel.stop();
+      const host = h('div', { class: 'dec-host' });
+      panel.appendChild(host);
+      window.RetomarUI.renderDecisoes(host, p);
+      return;
+    }
     if (S.panelTab === 'office' && window.ActivityUI) {
       if (window.FilesPanel) window.FilesPanel.stop();
       const host = h('div', { class: 'office-host' });
@@ -767,6 +983,13 @@
     const builders = {
       where: () => cardWhere(p), next: () => cardNext(p), pending: () => cardPending(p, items), prompts: () => cardPrompts(p, items),
       notes: () => cardNotes(p, items), commands: () => cardCommands(p), sessions: () => cardSessions(p, sessions),
+      // v0.9 github: quadro Nuvem (só projeto com pasta; no celular só mostra o estado)
+      cloud: () => {
+        if (!window.GitHubUI || !(p.paths || [])[0] || !B.github) return null;
+        const c = window.GitHubUI.cloudCard(p, { level: () => S.settings && S.settings.level, paste: pasteToTerminal, afterChange: () => {} });
+        return card('cloud', 'Nuvem', c.extras, c.body);
+      },
+      // v0.9 github (fim)
     };
     const order = S.cardOrder.filter(id => builders[id]);
     // cartão novo (ex.: Pendências, v0.4) entra no lugar dele na ordem padrão, não no fim
@@ -779,7 +1002,7 @@
     const el = h('section', { class: `card aurora-glass ${collapsed ? 'collapsed' : ''}`, dataset: { id } },
       h('div', { class: 'card-head' },
         h('span', { class: 'grip', title: 'Arraste para reorganizar', text: '⠿' }),
-        h('button', { class: 'card-title', title: collapsed ? 'Abrir' : 'Recolher', onclick: () => { S.collapsed[id] = !collapsed; save('bancada.collapsed', S.collapsed); renderPanel(); } }, title),
+        h('button', { 'data-help': 'cartao-titulo', class: 'card-title', title: collapsed ? 'Abrir' : 'Recolher', onclick: () => { S.collapsed[id] = !collapsed; save('bancada.collapsed', S.collapsed); renderPanel(); } }, title),
         h('span', { class: 'card-extras' }, collapsed ? [] : extras)),
       collapsed ? null : body);
     draggable(el, { kind: 'card', id }, { handle: '.card-head' });
@@ -792,7 +1015,7 @@
     return card('where', 'Onde parei', [
       p.where_stopped_src ? h('span', { class: `src src-${p.where_stopped_src}`, text: SRC_LABEL[p.where_stopped_src] }) : null,
       p.where_stopped_at ? h('span', { class: 'when', text: ago(p.where_stopped_at) }) : null,
-      h('button', { class: 'mini', title: 'Atualizar com a última sessão', onclick: async (e) => { e.target.disabled = true; try { await B.summary.refresh(p.id); toast('Atualizando a partir da última sessão…'); } catch (er) { toast(er.message); } } }, '↻'),
+      h('button', { 'data-help': 'resumo-atualizar', class: 'mini', title: 'Atualizar com a última sessão', onclick: async (e) => { e.target.disabled = true; try { await B.summary.refresh(p.id); toast('Atualizando a partir da última sessão…'); } catch (er) { toast(er.message); } } }, '↻'),
     ], ws);
   }
 
@@ -801,9 +1024,9 @@
     editable(ns, p.next_step, async (val) => { await B.projects.update(p.id, { next_step: val || null }); await loadProjects(); renderPanel(); renderSide(); }, { multiline: false, placeholder: 'Verbo + coisa. Ex.: testar o login no tablet' });
     return card('next', 'Próximo passo', [
       p.next_step_src ? h('span', { class: `src src-${p.next_step_src}`, text: SRC_LABEL[p.next_step_src] }) : null,
-      p.next_step ? h('button', { class: 'mini', title: 'Mandar para o terminal', onclick: () => pasteToTerminal(p.next_step) }, '⚡') : null,
-      p.next_step ? h('button', { class: 'mini ok', title: 'Feito! Qual é o próximo?', onclick: () => stepDone(p) }, '✓') : null,
-      p.next_step ? h('button', { class: 'mini', title: 'Pôr no Hoje', onclick: () => addStepToToday(p) }, '☀︎') : null,
+      p.next_step ? h('button', { 'data-help': 'colar-terminal', class: 'mini', title: 'Mandar para o terminal', onclick: () => pasteToTerminal(p.next_step) }, '⚡') : null,
+      p.next_step ? h('button', { 'data-help': 'passo-feito', class: 'mini ok', title: 'Feito! Qual é o próximo?', onclick: () => stepDone(p) }, '✓') : null,
+      p.next_step ? h('button', { 'data-help': 'por-hoje', class: 'mini', title: 'Pôr no Hoje', onclick: () => addStepToToday(p) }, '☀︎') : null,
     ], ns);
   }
 
@@ -830,13 +1053,13 @@
     const list = items.filter(i => i.type === 'pending' && i.state === 'active');
     if (!list.length) return null;
     const row = (it) => h('div', { class: 'item pend', dataset: { id: it.id } },
-      h('button', { class: 'mini ok', title: 'Feito', onclick: async () => { await B.items.update(it.id, { state: 'done' }).catch(e => toast(e.message)); renderPanel(); } }, '✓'),
+      h('button', { 'data-help': 'item-feito', class: 'mini ok', title: 'Feito', onclick: async () => { await B.items.update(it.id, { state: 'done' }).catch(e => toast(e.message)); renderPanel(); } }, '✓'),
       h('span', { class: 'item-text', text: it.text }),
       h('span', { class: 'when', text: ago(it.created_at) }),
-      h('button', { class: 'mini', title: 'Mandar para o terminal', onclick: () => pasteToTerminal(it.text) }, '⚡'),
-      h('button', { class: 'mini', title: 'Apagar', onclick: async () => { await B.items.remove(it.id).catch(e => toast(e.message)); renderPanel(); } }, '✕'));
+      h('button', { 'data-help': 'colar-terminal', class: 'mini', title: 'Mandar para o terminal', onclick: () => pasteToTerminal(it.text) }, '⚡'),
+      h('button', { 'data-help': 'apagar', class: 'mini', title: 'Apagar', onclick: async () => { await B.items.remove(it.id).catch(e => toast(e.message)); renderPanel(); } }, '✕'));
     return card('pending', `Pendências · ${list.length}`, [
-      h('button', { class: 'mini', title: 'Pedir ao Claude para mostrar o que resta em lista (Já fiz / Adiar / Fazer agora)', onclick: () => pasteToTerminal('o que resta? mostre em lista para eu marcar') }, '☰'),
+      h('button', { 'data-help': 'o-que-resta', class: 'mini', title: 'Pedir ao Claude para mostrar o que resta em lista (Já fiz / Adiar / Fazer agora)', onclick: () => pasteToTerminal('o que resta? mostre em lista para eu marcar') }, '☰'),
     ], h('div', { class: 'card-body list' }, itemList(list, row)));
   }
 
@@ -874,7 +1097,7 @@
     return card('sessions', 'Sessões recentes', [], h('div', { class: 'card-body list sessions' }, sessions.map(s =>
       h('div', { class: 'sess' },
         h('div', { class: 'sess-top' }, h('span', { class: 'chip', text: s.source === 'codex' ? 'Codex' : 'Claude' }), h('span', { class: 'when', text: ago(s.last_at) }),
-          h('button', { class: 'mini', title: 'Esta sessão não é deste projeto', onclick: async () => { await B.sessions.assign(s.source, s.session_id, null); toast('Sessão tirada deste projeto'); renderPanel(); } }, '✕')),
+          h('button', { 'data-help': 'sessao-tirar', class: 'mini', title: 'Esta sessão não é deste projeto', onclick: async () => { await B.sessions.assign(s.source, s.session_id, null); toast('Sessão tirada deste projeto'); renderPanel(); } }, '✕')),
         h('div', { class: 'sess-title', text: s.title || s.last_prompt || '(sem título)' })))));
   }
 
@@ -891,7 +1114,7 @@
       const qv = search.value.trim().toLowerCase();
       clear(out);
       const list = all.filter(c => !qv || c.name.toLowerCase().includes(qv) || (c.description || '').toLowerCase().includes(qv)).slice(0, qv ? 30 : 12);
-      for (const c of list) out.appendChild(h('button', { class: 'cmd', title: c.description || '', onclick: () => pasteToTerminal(c.kind === 'skill' ? `use a skill ${c.name}: ` : c.name + ' ') },
+      for (const c of list) out.appendChild(h('button', { 'data-help': 'comando', class: 'cmd', title: c.description || '', onclick: () => pasteToTerminal(c.kind === 'skill' ? `use a skill ${c.name}: ` : c.name + ' ') },
         h('span', { class: `cmd-name ${c.kind}`, text: c.name }), h('span', { class: 'cmd-desc', text: (c.description || '').slice(0, 90) })));
       if (!list.length) out.appendChild(h('div', { class: 'muted small', text: 'Nada encontrado.' }));
     };
@@ -902,7 +1125,7 @@
         paint();
       }).catch(e => { out.textContent = e.message; });
     }
-    return card('commands', `Comandos do motor · ${eng.name}`, [h('button', { class: 'mini', title: 'Ver todos', onclick: () => commandsModal(p) }, '⤢')], body);
+    return card('commands', `Comandos do motor · ${eng.name}`, [h('button', { 'data-help': 'comandos-todos', class: 'mini', title: 'Ver todos', onclick: () => commandsModal(p) }, '⤢')], body);
   }
 
   function commandsModal(p) {
@@ -919,7 +1142,7 @@
       const paint = () => {
         const qv = search.value.trim().toLowerCase(); clear(list);
         for (const x of all.filter(v => !qv || v.name.toLowerCase().includes(qv) || (v.description || '').toLowerCase().includes(qv))) {
-          list.appendChild(h('button', { class: 'cmd', title: x.description || '', onclick: async () => { if (await pasteToTerminal(x.kind === 'skill' ? `use a skill ${x.name}: ` : x.name + ' ')) close(); } },
+          list.appendChild(h('button', { 'data-help': 'comando', class: 'cmd', title: x.description || '', onclick: async () => { if (await pasteToTerminal(x.kind === 'skill' ? `use a skill ${x.name}: ` : x.name + ' ')) close(); } },
             h('span', { class: `cmd-name ${x.kind}`, text: x.name }), h('span', { class: 'cmd-desc', text: (x.description || '').slice(0, 160) })));
         }
       };
@@ -932,11 +1155,11 @@
     const el = h('div', { class: 'item prompt', dataset: { id: it.id } },
       h('div', { class: 'item-text', text: it.text }),
       h('div', { class: 'item-actions' },
-        h('button', { class: 'mini neon', title: 'Colar no terminal ativo (você confere e aperta Enter)', onclick: async () => {
+        h('button', { 'data-help': 'colar-terminal', class: 'mini neon', title: 'Colar no terminal ativo (você confere e aperta Enter)', onclick: async () => {
           if (await pasteToTerminal(it.text)) { await B.items.update(it.id, { state: 'sent' }); renderPanel(); }
         } }, '⚡ enviar'),
-        h('button', { class: 'mini', title: 'Copiar', onclick: () => { navigator.clipboard.writeText(it.text); toast('Copiado'); } }, '⧉'),
-        h('button', { class: 'mini', title: 'Arquivar', onclick: async () => { await B.items.update(it.id, { state: 'archived' }); renderPanel(); } }, '✕')));
+        h('button', { 'data-help': 'copiar', class: 'mini', title: 'Copiar', onclick: () => { navigator.clipboard.writeText(it.text); toast('Copiado'); } }, '⧉'),
+        h('button', { 'data-help': 'arquivar', class: 'mini', title: 'Arquivar', onclick: async () => { await B.items.update(it.id, { state: 'archived' }); renderPanel(); } }, '✕')));
     draggable(el, { kind: 'item', id: it.id, text: it.text });
     return el;
   }
@@ -948,9 +1171,9 @@
       h('span', { class: 'type-dot', title: TYPE_LABEL[it.type] }), txt,
       h('div', { class: 'item-actions' },
         it.remind_at ? h('span', { class: 'when', text: new Date(it.remind_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) }) : null,
-        h('button', { class: 'mini', title: 'Virar prompt', onclick: async () => { await B.items.update(it.id, { type: 'prompt' }); renderPanel(); } }, '↑⚡'),
-        h('button', { class: 'mini', title: 'Pôr no Hoje', onclick: () => addItemToToday(it.id) }, '☀︎'),
-        h('button', { class: 'mini', title: 'Arquivar', onclick: async () => { await B.items.update(it.id, { state: 'archived' }); renderPanel(); } }, '✕')));
+        h('button', { 'data-help': 'virar-prompt', class: 'mini', title: 'Virar prompt', onclick: async () => { await B.items.update(it.id, { type: 'prompt' }); renderPanel(); } }, '↑⚡'),
+        h('button', { 'data-help': 'por-hoje', class: 'mini', title: 'Pôr no Hoje', onclick: () => addItemToToday(it.id) }, '☀︎'),
+        h('button', { 'data-help': 'arquivar', class: 'mini', title: 'Arquivar', onclick: async () => { await B.items.update(it.id, { state: 'archived' }); renderPanel(); } }, '✕')));
     draggable(el, { kind: 'item', id: it.id, text: it.text });
     return el;
   }
@@ -1036,9 +1259,9 @@
       if (it) {
         const done = it.state === 'done';
         const el = h('div', { class: `slot aurora-glass ${done ? 'done' : ''}`, dataset: { id: it.id } },
-          h('button', { class: `check ${done ? 'on' : ''}`, title: done ? 'Desfazer' : 'Feito', onclick: async () => { await B.items.update(it.id, { state: done ? 'active' : 'done' }); renderToday(); renderSide(); } }, done ? '✓' : ''),
-          h('div', { class: 'slot-body' }, h('div', { class: 'slot-text', text: it.text }), h('button', { class: 'slot-proj', text: it.project_name, onclick: () => go('project', it.project_id) })),
-          h('button', { class: 'mini', title: 'Tirar do Hoje (volta para o projeto)', onclick: async () => { await B.today.set(chosen.filter(x => x.id !== it.id).map(x => x.id)); renderToday(); renderSide(); } }, '✕'));
+          h('button', { 'data-help': 'hoje-feito', class: `check ${done ? 'on' : ''}`, title: done ? 'Desfazer' : 'Feito', onclick: async () => { await B.items.update(it.id, { state: done ? 'active' : 'done' }); renderToday(); renderSide(); } }, done ? '✓' : ''),
+          h('div', { class: 'slot-body' }, h('div', { class: 'slot-text', text: it.text }), h('button', { 'data-help': 'hoje-projeto', class: 'slot-proj', text: it.project_name, onclick: () => go('project', it.project_id) })),
+          h('button', { 'data-help': 'hoje-tirar', class: 'mini', title: 'Tirar do Hoje (volta para o projeto)', onclick: async () => { await B.today.set(chosen.filter(x => x.id !== it.id).map(x => x.id)); renderToday(); renderSide(); } }, '✕'));
         draggable(el, { kind: 'today', id: it.id, text: it.text });
         slots.appendChild(el);
       } else slots.appendChild(h('div', { class: 'slot empty-slot', text: `${i + 1}` }));
@@ -1050,7 +1273,7 @@
     const sugg = s.suggestions.filter(x => !chosen.some(c => c.text === x.text));
     if (free > 0 && sugg.length) {
       wrap.appendChild(h('h3', { text: 'Sugestões dos seus projetos em foco' }));
-      wrap.appendChild(h('div', { class: 'sugg' }, sugg.map(x => h('button', { class: 'sugg-item aurora-glass', onclick: async () => {
+      wrap.appendChild(h('div', { class: 'sugg' }, sugg.map(x => h('button', { 'data-help': 'hoje-sugestao', class: 'sugg-item aurora-glass', onclick: async () => {
         let id = x.item_id;
         if (!id) id = (await B.items.create({ project_id: x.project_id, text: x.text, type: 'step' })).id;
         await B.today.set([...chosen.map(c => c.id), id]); renderToday(); renderSide();
@@ -1079,8 +1302,8 @@
       editable(txt, it.text, async (val) => { if (val) await B.items.update(it.id, { text: val }); renderInbox(); });
       const el = h('div', { class: `item big t-${it.type}`, dataset: { id: it.id } }, h('span', { class: 'type-dot' }), txt,
         h('div', { class: 'item-actions' }, h('span', { class: 'when', text: ago(it.created_at) }), type, sel,
-          h('button', { class: 'mini', title: 'Pôr no Hoje', onclick: () => addItemToToday(it.id) }, '☀︎'),
-          h('button', { class: 'mini', title: 'Arquivar', onclick: async () => { await B.items.update(it.id, { state: 'archived' }); renderInbox(); renderSide(); } }, '✕')));
+          h('button', { 'data-help': 'por-hoje', class: 'mini', title: 'Pôr no Hoje', onclick: () => addItemToToday(it.id) }, '☀︎'),
+          h('button', { 'data-help': 'arquivar', class: 'mini', title: 'Arquivar', onclick: async () => { await B.items.update(it.id, { state: 'archived' }); renderInbox(); renderSide(); } }, '✕')));
       draggable(el, { kind: 'item', id: it.id, text: it.text });
       list.appendChild(el);
     }
@@ -1106,7 +1329,7 @@
       const kind = h('select', { class: 'aurora-input' }, Object.entries(KIND_LABEL).map(([k, l]) => h('option', { value: k, text: l })));
       const dir = h('input', { class: 'aurora-input', placeholder: 'Pasta (opcional para live/música)' });
       const eng = engineSelect(null);
-      const pick = h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: async () => { const d = await B.app.pickFolder(); if (d) { dir.value = d; if (!name.value) name.value = d.split('/').pop(); } } }, 'Escolher…');
+      const pick = h('button', { 'data-help': 'pasta-escolher', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => { const d = await B.app.pickFolder(); if (d) { dir.value = d; if (!name.value) name.value = d.split('/').pop(); } } }, 'Escolher…');
       const ok = async () => {
         try {
           const p = await B.projects.create({ name: name.value, kind: kind.value, paths: dir.value.trim() ? [dir.value.trim()] : [] });
@@ -1114,27 +1337,267 @@
           close(); await loadProjects(); go('project', p.id);
         } catch (e) { toast(e.message); }
       };
-      c.append(h('h2', { text: 'Novo projeto' }), field('Nome', name), field('Tipo', kind), field('Pasta do projeto', h('div', { class: 'row' }, dir, pick)), field('Motor', eng),
+      // v0.9 github: atalho para quem já tem o projeto no GitHub
+      const fromGh = window.GitHubUI && !window.__REMOTE ? h('button', { class: 'aurora-btn aurora-btn--glass sm', 'data-help': 'Baixa para este computador um projeto que já está na sua conta do GitHub e abre aqui.', onclick: () => { close(); openGitHubProject(false); } }, 'Abrir projeto do GitHub…') : null;
+      // v0.9 github (fim)
+      c.append(h('h2', { text: 'Novo projeto' }), fromGh, field('Nome', name), field('Tipo', kind), field('Pasta do projeto', h('div', { class: 'row' }, dir, pick)), field('Motor', eng),
         h('p', { class: 'muted small', text: 'Entra na estante. Arraste para "Em foco" quando for trabalhar nele.' }),
         h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar'), h('button', { class: 'aurora-btn aurora-btn--primary', onclick: ok }, 'Criar')));
     });
+  }
+
+  // ================= v0.9 várias pastas =================
+  const shortPath = (d) => String(d).replace(/^(\/Users\/|[A-Za-z]:\\Users\\)[^/\\]+/, '~');
+  const folderName = (d) => String(d).split(/[\\/]/).filter(Boolean).pop() || String(d);
+
+  // pergunta em qual pasta abrir; com 0 ou 1 pasta não pergunta. Devolve o caminho, null (sem pasta) ou undefined (cancelou)
+  function pickProjectFolder(p) {
+    const paths = p.paths || [];
+    if (paths.length < 2) return Promise.resolve(paths[0] || null);
+    return new Promise((resolve) => {
+      let chosen; // undefined = cancelou
+      modal((c, close) => {
+        c.append(h('h2', { text: 'Em qual pasta abrir?' }), h('p', { class: 'muted small', text: `${p.name} tem ${paths.length} pastas.` }),
+          h('div', { class: 'park-list' }, paths.map((d, i) => h('button', { class: 'park-opt', onclick: () => { chosen = d; close(); } },
+            h('strong', { text: `${folderName(d)}${i === 0 ? ' (principal)' : ''}` }), h('span', { class: 'muted small', text: shortPath(d) })))),
+          h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar')));
+      }, { onClose: () => resolve(chosen) });
+    });
+  }
+
+  // editor das pastas do projeto: cada mudança é gravada na hora e validada no processo principal (pasta local que existe,
+  // nunca de rede). A 1ª é a principal (onde os terminais abrem por padrão).
+  function foldersEditor(p0) {
+    const box = h('div', { class: 'folders' });
+    const typed = h('input', { class: 'aurora-input', placeholder: HOST_PATH_HINT });
+    const apply = async (next) => {
+      try { await B.projects.update(p0.id, { paths: next }); }
+      catch (e) { toast(e.message, 5000); return false; }
+      await loadProjects(); renderSide(); renderHead(); renderPanel(); paint(); return true;
+    };
+    const add = async (d) => {
+      d = String(d || '').trim(); if (!d) return;
+      if (/^[\\/]{2}/.test(d)) { toast('Pasta de rede não serve: use uma pasta do disco deste ' + HOST); return; }
+      const cur = (proj(p0.id) || p0).paths || [];
+      if (cur.includes(d)) { toast('Esta pasta já está no projeto'); return; }
+      if (cur.length >= 10) { toast('No máximo 10 pastas por projeto'); return; }
+      if (await apply([...cur, d])) typed.value = '';
+    };
+    function paint() {
+      const cur = (proj(p0.id) || p0).paths || [];
+      clear(box);
+      if (!cur.length) box.appendChild(h('p', { class: 'muted small', text: 'Sem pasta (projeto de live, música ou outro).' }));
+      cur.forEach((d, i) => box.appendChild(h('div', { class: 'folder-row' },
+        h('div', { class: 'folder-name' }, h('strong', { text: folderName(d) }), i === 0 ? h('span', { class: 'chip neon', text: 'principal' }) : null),
+        h('span', { class: 'muted small mono folder-path', title: d, text: shortPath(d) }),
+        i > 0 ? h('button', { 'data-help': 'pasta-principal', class: 'mini', title: 'Tornar principal: os terminais novos abrem nela', onclick: () => apply([d, ...cur.filter(x => x !== d)]) }, '↑ principal') : null,
+        h('button', { 'data-help': 'pasta-tirar', class: 'mini', title: 'Tirar do projeto (não apaga nada do disco)', onclick: () => apply(cur.filter(x => x !== d)) }, '×'))));
+      box.appendChild(h('div', { class: 'row' }, typed,
+        h('button', { 'data-help': 'pasta-adicionar', class: 'aurora-btn aurora-btn--glass sm', onclick: () => add(typed.value) }, 'Adicionar'),
+        window.__REMOTE ? null : h('button', { 'data-help': 'pasta-escolher', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => { const d = await B.app.pickFolder().catch(() => null); if (d) add(d); } }, 'Escolher…')));
+      box.appendChild(h('p', { class: 'muted small', text: 'As pastas são salvas na hora. Terminais novos perguntam em qual pasta abrir; Arquivos e Mudanças têm um seletor de pasta.' }));
+    }
+    typed.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(typed.value); } });
+    paint();
+    return box;
+  }
+
+  // ================= v0.9 tarefa isolada =================
+  const TASK_HELP = 'Cria uma cópia do projeto numa branch própria para o Claude trabalhar sem mexer no que você tem aberto. Quando terminar, você junta o resultado (Concluir) ou joga fora (Descartar). Nada vai para a internet.';
+  const TASK_CODE = { M: 'modificado', A: 'novo', D: 'apagado', R: 'renomeado', C: 'copiado', '?': 'novo', U: 'conflito' };
+
+  async function loadTasks(pid) {
+    try { S.tasks[pid] = await B.tasks.list(pid); } catch { S.tasks[pid] = []; }
+    const orph = S.tasks[pid].filter(k => k.status === 'orphan');
+    if (orph.length && !S.orphanSeen[pid]) { S.orphanSeen[pid] = true; const p = proj(pid); toast(`${p ? p.name + ': ' : ''}${orph.length} tarefa(s) isolada(s) sem a pasta (${orph.map(k => k.name).join(', ')}). Veja em Tarefas.`, 8000); }
+    return S.tasks[pid];
+  }
+  // a tarefa a que um terminal pertence: ele abre DENTRO da cópia (cwd = pasta da tarefa)
+  function taskOf(t) { return t && t.cwd ? (S.tasks[t.project_id] || []).find(k => k.path === t.cwd && k.status === 'active') || null : null; }
+  function taskChip(task) {
+    const text = `⎇ ${task.branch} · :${task.port}`;
+    const title = `Tarefa isolada "${task.name}": cópia do projeto na branch ${task.branch} (saiu de ${task.base_branch}), porta ${task.port} na variável PORT.${window.__REMOTE ? '' : ' Clique para concluir ou descartar.'}`;
+    if (window.__REMOTE) return h('span', { class: 'chip task', title, text });
+    return h('button', { 'data-help': 'tarefa-chip', class: 'chip task', title, onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); taskModal(task); } }, text);
+  }
+
+  // terminais que sumiram no processo principal (tarefa juntada/descartada): tira da tela sem perguntar nada
+  async function forgetTerminal(pid, t) {
+    await window.Terminals.close(t.id);
+    S.layout[pid] = (S.layout[pid] || []).filter(x => x.id !== t.id);
+    delete S.cst[t.id]; delete S.ctx[t.id]; delete S.urls[t.id];
+    if (L.has(S.tree, t.id)) {
+      const next = S.layout[pid].find(x => !L.has(S.tree, x.id));
+      S.tree = next ? L.replace(S.tree, t.id, next.id) : L.remove(S.tree, t.id);
+      if (S.focusTerm === t.id) S.focusTerm = next ? next.id : (L.leaves(S.tree)[0] || null);
+      if (next) S.activeTab[pid] = next.id;
+      saveTree();
+    }
+    if (S.activeTab[pid] === t.id) delete S.activeTab[pid];
+  }
+  async function afterTaskChange(pid) {
+    await loadTasks(pid);
+    let dropped = false;
+    if (S.layout[pid]) {
+      const rows = await B.terminals.list(pid).catch(() => null);
+      if (rows) {
+        const keep = new Set(rows.map(r => r.id));
+        for (const t of S.layout[pid].filter(x => !keep.has(x.id))) { await forgetTerminal(pid, t); dropped = true; }
+      }
+    }
+    if (S.view === 'project' && S.activeId === pid) { renderTabs(); renderHead(); renderPanel(); if (dropped) { await renderPanes(); showTerminals(); } }
+    if (window.ActivityUI) window.ActivityUI.Office.sync();
+  }
+
+  async function openTaskClaude(p, task, name) {
+    await ensureLayout(p);
+    const t = { id: newId(), project_id: p.id, name: name || `tarefa ${task.name}`, cwd: task.path, startup: 'bancada:claude', skip_perms: false };
+    await B.terminals.save(t);
+    S.layout[p.id] = [...(S.layout[p.id] || []), t]; S.activeTab[p.id] = t.id;
+    return t;
+  }
+
+  function newTaskModal(p) {
+    if (window.__REMOTE) return;
+    modal((c, close) => {
+      const paths = p.paths || [];
+      const name = h('input', { class: 'aurora-input', placeholder: 'ex.: login-novo', autofocus: true, maxlength: 40 });
+      const folder = paths.length > 1 ? h('select', { class: 'aurora-input' }, paths.map((d, i) => h('option', { value: i, text: `${folderName(d)} — ${shortPath(d)}` }))) : null;
+      const env = h('input', { type: 'checkbox', checked: true });
+      const deps = h('input', { type: 'checkbox' });
+      const hint = h('p', { class: 'muted small' });
+      const err = h('p', { class: 'small danger hidden' });
+      const btn = h('button', { class: 'aurora-btn aurora-btn--primary' }, 'Criar e abrir o Claude');
+      const valid = () => /^[a-z0-9][a-z0-9-]{0,39}$/.test(name.value);
+      const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+      const sync = () => { hint.textContent = valid() ? `Branch tarefa/${name.value}. A Bancada escolhe uma porta própria (variável PORT) para o servidor da tarefa não brigar com o seu.` : 'Dê um nome curto: letras minúsculas, números e hífen.'; btn.disabled = !valid(); err.classList.add('hidden'); };
+      name.addEventListener('input', sync);
+      name.addEventListener('blur', () => { name.value = norm(name.value); sync(); });
+      const ok = async () => {
+        name.value = norm(name.value); sync(); if (!valid()) return;
+        btn.disabled = true; btn.textContent = 'Criando…';
+        try {
+          const r = await B.tasks.create({ projectId: p.id, name: name.value, copyEnv: env.checked, installDeps: deps.checked, repoIdx: folder ? Number(folder.value) : 0 });
+          close();
+          await loadTasks(p.id);
+          const t = await openTaskClaude(p, r.task);
+          if (r.installCommand) {   // o usuário vê a instalação rodando no terminal da própria tarefa
+            const ti = { id: newId(), project_id: p.id, name: 'instalar', cwd: r.task.path, startup: r.installCommand, skip_perms: false };
+            await B.terminals.save(ti); S.layout[p.id] = [...S.layout[p.id], ti];
+          }
+          if (r.dirtyMain) toast(`A pasta principal tem ${r.dirtyMain} mudança(s) não salva(s): a tarefa parte do último commit e não leva elas.`, 8000);
+          if (S.activeId !== p.id) S.activeId = p.id;
+          renderHead(); await showTerminals({ fromTab: true });
+        } catch (e) { err.textContent = String(e.message).replace(/^\[[A-Z_]+\]\s*/, ''); err.classList.remove('hidden'); btn.textContent = 'Criar e abrir o Claude'; btn.disabled = !valid(); }
+      };
+      btn.addEventListener('click', ok);
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
+      c.append(h('h2', { text: `Nova tarefa isolada em ${p.name}` }),
+        h('p', { class: 'muted small', text: TASK_HELP }),
+        field('Nome da tarefa', name), hint, folder ? field('Repositório (pasta do projeto)', folder) : null,
+        h('label', { class: 'field check' }, env, h('span', { text: 'Copiar os arquivos .env (segredos de desenvolvimento que o git ignora e não vêm junto)' })),
+        h('label', { class: 'field check' }, deps, h('span', { text: 'Instalar as dependências (npm, pnpm ou yarn) num terminal da tarefa, à vista' })),
+        err, h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar'), btn));
+      sync();
+    });
+  }
+
+  function tasksModal(p) {
+    modal((c, close) => {
+      const list = S.tasks[p.id] || [];
+      c.append(h('h2', { text: `Tarefas isoladas de ${p.name}` }),
+        list.length ? h('div', { class: 'park-list' }, list.map(k => h('button', { class: 'park-opt', onclick: () => { close(); taskModal(k); } },
+          h('strong', { text: `${k.name}${k.status === 'orphan' ? ' — sem pasta' : ''}` }), h('span', { class: 'muted small', text: `${k.branch} · saiu de ${k.base_branch} · porta ${k.port}` }))))
+          : h('p', { class: 'muted', text: 'Nenhuma tarefa aberta.' }),
+        h('div', { class: 'row end' }, h('button', { 'data-help': 'tarefa-isolada', class: 'aurora-btn aurora-btn--text', onclick: close }, 'Fechar'), h('button', { 'data-help': 'tarefa-isolada', class: 'aurora-btn aurora-btn--primary', onclick: () => { close(); newTaskModal(p); } }, '+ Tarefa isolada')));
+    });
+  }
+
+  function taskModal(task) {
+    if (window.__REMOTE) return;
+    const p = proj(task.project_id); if (!p) return;
+    modal((c, close) => {
+      const orphan = task.status === 'orphan';
+      c.append(h('h2', { text: `Tarefa ${task.name}` }),
+        h('p', { class: 'muted small', text: orphan ? 'A pasta desta tarefa não existe mais (foi apagada fora da Bancada). Só dá para descartar o registro.' : `Cópia do projeto na branch ${task.branch}, que saiu de ${task.base_branch}. Porta ${task.port} (variável PORT).` }),
+        h('div', { class: 'muted small mono', text: shortPath(task.path) }),
+        h('div', { class: 'row wrap' },
+          orphan ? null : h('button', { 'data-help': 'tarefa-concluir', class: 'aurora-btn aurora-btn--primary sm', onclick: () => { close(); concludeModal(task); } }, 'Concluir…'),
+          orphan ? null : h('button', { 'data-help': 'tarefa-claude', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => { close(); try { await openTaskClaude(p, task, `tarefa ${task.name} ${((S.layout[p.id] || []).filter(t => t.cwd === task.path).length) + 1}`); S.activeId = p.id; await showTerminals({ fromTab: true }); } catch (e) { toast(e.message); } } }, 'Abrir outro Claude aqui'),
+          h('button', { class: 'aurora-btn aurora-btn--text danger sm', onclick: () => { close(); discardTask(task); } }, orphan ? 'Descartar o registro' : 'Descartar…'),
+          h('button', { class: 'aurora-btn aurora-btn--text sm', onclick: close }, 'Fechar')));
+    });
+  }
+
+  async function discardTask(task) {
+    if (!confirm(`Descartar a tarefa "${task.name}"?\n\nA cópia e a branch ${task.branch} serão apagadas, com tudo que o Claude fez nela e não foi juntado. Isso não pode ser desfeito.`)) return;
+    try { await B.tasks.discard(task.id); toast('Tarefa descartada'); } catch (e) { toast(e.message, 6000); }
+    await afterTaskChange(task.project_id);
+  }
+
+  async function concludeModal(task) {
+    let sum;
+    try { sum = await B.tasks.summary(task.id); } catch (e) { toast(e.message, 6000); return; }
+    modal((c, close) => {
+      const dirty = sum.dirty || []; const files = sum.files || [];
+      const nothing = !sum.ahead && !dirty.length;
+      const msg = h('input', { class: 'aurora-input', value: `Tarefa ${task.name}` });
+      const out = h('div', { class: 'task-out' });
+      const list = (arr) => h('div', { class: 'task-files mono small' }, arr.slice(0, 60).map(f => h('div', { title: TASK_CODE[f.code] || f.code }, h('span', { class: `fc c-${f.code === '?' ? 'u' : f.code}`, text: f.code }), ' ' + f.path)),
+        arr.length > 60 ? h('div', { class: 'muted', text: `… e mais ${arr.length - 60}` }) : null);
+      const go = h('button', { 'data-help': 'tarefa-juntar', class: 'aurora-btn aurora-btn--primary', disabled: nothing }, `Juntar em ${sum.baseBranch}`);
+      const say = (cls, text, extra) => { clear(out); out.appendChild(h('p', { class: `small ${cls}`, text })); if (extra) out.appendChild(extra); };
+      go.addEventListener('click', async () => {
+        go.disabled = true; go.textContent = 'Juntando…';
+        try {
+          const r = await B.tasks.conclude(task.id, dirty.length ? { commitMessage: msg.value } : {});
+          if (r.merged) { close(); toast(`Juntado em ${r.base} (${r.hash}).${r.cleaned ? ' A cópia da tarefa foi apagada.' : ' A cópia ficou no disco: dá para apagar à mão.'}`, 7000); await afterTaskChange(task.project_id); return; }
+          if (r.conflict) say('amber-text', r.message, list(r.files.map(f => ({ code: 'U', path: f }))));
+          else say('muted', r.message || 'Nada para juntar.');
+        } catch (e) { say('danger', String(e.message).replace(/^\[[A-Z_]+\]\s*/, '')); }
+        go.disabled = nothing; go.textContent = `Juntar em ${sum.baseBranch}`;
+      });
+      c.classList.add('wide');
+      c.append(h('h2', { text: `Concluir a tarefa ${task.name}` }),
+        h('p', { class: 'muted small', text: `Junta a branch ${task.branch} na ${sum.baseBranch}, só aqui neste ${HOST} (nada é enviado para a internet). Se houver conflito, a Bancada desfaz e não altera nada.` }),
+        nothing ? h('p', { class: 'muted', text: 'A tarefa ainda não tem nenhuma mudança. Se não vai usar, descarte.' }) : null,
+        sum.ahead ? h('p', { class: 'small' }, h('strong', { text: `${sum.ahead} commit(s) salvos na tarefa` }), sum.shortstat ? ` · ${sum.shortstat}` : '') : null,
+        files.length ? list(files) : null,
+        dirty.length ? h('div', {}, h('p', { class: 'small amber-text', text: `${dirty.length} arquivo(s) ainda não salvos (commit) na tarefa. Para juntar, a Bancada salva eles primeiro, com esta mensagem:` }), list(dirty), msg) : null,
+        out,
+        h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar'), go));
+    });
+  }
+  // ================= fim v0.9 =================
+
+  // v0.9 github: baixa um projeto do GitHub e abre. fromWelcome: se a pessoa desistir, volta às boas-vindas.
+  function openGitHubProject(fromWelcome) {
+    window.GitHubUI.openFromGitHub({ onOpened: async (project) => {
+      if (!S.settings.onboarded) { await B.settings.set({ onboarded: true }); S.settings = await B.settings.get(); }
+      await loadProjects(); renderSide(); if (project) go('project', project.id);
+    } });
   }
 
   function projectSettingsModal(p) {
     modal((c, close) => {
       const name = h('input', { class: 'aurora-input', value: p.name });
       const kind = h('select', { class: 'aurora-input' }, Object.entries(KIND_LABEL).map(([k, l]) => h('option', { value: k, text: l, selected: p.kind === k })));
-      const paths = h('textarea', { class: 'aurora-input', rows: 3 }); paths.value = (p.paths || []).join('\n');
+      const folders = foldersEditor(p);   // v0.9 várias pastas: editor com validação na hora
       const aliases = h('input', { class: 'aurora-input', value: (p.aliases || []).join(', '), placeholder: 'outros nomes: meuapp, meu app' });
       const eng = engineSelect(p.engine_id);
-      c.append(h('h2', { text: p.name }), field('Nome', name), field('Tipo', kind), field('Motor (onde o Claude deste projeto roda)', eng),
-        field('Pastas do projeto (uma por linha)', paths), field(`Apelidos (ajudam a achar as sessões e o #tag do ${K.note})`, aliases),
+      // v0.9 sinais: o Claude abre sabendo onde parou (padrão ligado); só no computador
+      const openCtx = h('input', { type: 'checkbox', checked: true });
+      const openCtxRow = window.__REMOTE || !B.sinais || !B.sinais.setOpeningContext ? null
+        : h('label', { class: 'row small', title: 'O Claude abre sabendo o "onde parei", o próximo passo e até 5 pendências deste projeto.' }, openCtx, h('span', { text: ' Claude abre sabendo onde parei' }));
+      c.append(h('h2', { text: p.name }), field('Nome', name), field('Tipo', kind), field('Motor (onde o Claude deste projeto roda)', eng), ...(openCtxRow ? [openCtxRow] : []),
+        h('div', { class: 'field' }, h('span', { text: 'Pastas do projeto' }), folders), field(`Apelidos (ajudam a achar as sessões e o #tag do ${K.note})`, aliases),
         h('div', { class: 'row between' },
           h('button', { class: 'aurora-btn aurora-btn--text danger', onclick: async () => { if (!confirm(`Apagar ${p.name}? As notas somem da lista.`)) return; await B.projects.update(p.id, { deleted: true }); close(); await loadProjects(); go(focusProjects()[0] ? 'project' : 'today', focusProjects()[0] && focusProjects()[0].id); } }, 'Apagar projeto'),
           h('div', { class: 'row' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar'),
             h('button', { class: 'aurora-btn aurora-btn--primary', onclick: async () => {
               try {
-                await B.projects.update(p.id, { name: name.value, kind: kind.value, engine_id: eng.value || null, paths: paths.value.split('\n').map(s => s.trim()).filter(Boolean), aliases: aliases.value.split(',').map(s => s.trim()).filter(Boolean) });
+                if (openCtxRow) await B.sinais.setOpeningContext(p.id, openCtx.checked);
+                await B.projects.update(p.id, { name: name.value, kind: kind.value, engine_id: eng.value || null, aliases: aliases.value.split(',').map(s => s.trim()).filter(Boolean) });
                 close(); await loadProjects(); renderSide(); renderHead(); renderPanel();
               } catch (e) { toast(e.message); }
             } }, 'Salvar'))));
@@ -1158,11 +1621,11 @@
             h('div', { class: 'muted small', text: e.path.replace(/^\/Users\/[^/]+/, '~') }),
             h('div', { class: `small ${st.ok ? 'ok-text' : 'danger'}`, text: st.ok ? `✓ ${st.commands} comandos · ${st.skills} skills · verificado ${ago(st.checked_at)}${st.updated_at ? ` · atualizado ${ago(st.updated_at)}` : ''}` : `✕ ${st.error || 'com problema'}` }),
             ...(st.warnings || []).map(w => h('div', { class: 'small amber-text', text: w }))),
-          h('button', { class: 'mini', title: 'Remover motor', onclick: async () => { if (!confirm(`Remover o motor ${e.name}? A pasta não é apagada.`)) return; await B.engines.remove(e.id); paint(); onChange(); } }, '✕')));
+          h('button', { 'data-help': 'motor-remover', class: 'mini', title: 'Remover motor', onclick: async () => { if (!confirm(`Remover o motor ${e.name}? A pasta não é apagada.`)) return; await B.engines.remove(e.id); paint(); onChange(); } }, '✕')));
       }
       const add = async (p, n) => { try { await B.engines.add({ path: p, name: n }); paint(); onChange(); } catch (er) { toast(er.message); } };
       box.appendChild(h('div', { class: 'row wrap' },
-        h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: async () => { const d = await B.app.pickFolder(); if (d) add(d); } }, '+ Selecionar motor…'),
+        h('button', { 'data-help': 'motor-selecionar', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => { const d = await B.app.pickFolder(); if (d) add(d); } }, '+ Selecionar motor…'),
         ...sugg.map(s => h('button', { class: 'aurora-btn aurora-btn--text sm', title: s.path, onclick: () => add(s.path, s.name) }, `+ ${s.name}`))));
     };
     paint();
@@ -1182,9 +1645,16 @@
         paint();
       } });
       box.appendChild(h('label', { class: 'field check' }, toggle, h('span', { text: st.running ? `Ligado em ${st.url} · ${st.clients} aparelho(s) conectado(s)` : st.enabled ? `Ligado, esperando o Tailscale${st.tailscale ? '' : ` (desligado neste ${HOST})`}` : 'Desligado' })));
+      // v1.0 cel (T9.3): a conexão é pelo Tailscale (VPN própria, 100.64.0.0/10)? E o guia de "usar fora de casa"
+      if (st.running) box.appendChild(h('p', { class: 'small', text: st.viaTailscale ? `✅ Conexão pelo Tailscale (${st.ip}): só os seus aparelhos entram, de casa ou de fora.` : `⚠️ Este endereço (${st.ip}) não é do Tailscale. Só pareie se você sabe o que está fazendo.` }));
+      box.appendChild(h('details', { class: 'small' }, h('summary', { 'data-help': 'Passo a passo para usar a Bancada no celular fora de casa, pela sua VPN (Tailscale), sem abrir nenhuma porta.', text: 'Como usar fora de casa (pela sua VPN)' }),
+        h('ol', {}, h('li', { text: `Instale o Tailscale no ${HOST} e no celular (loja de apps) e entre com a mesma conta nos dois.` }),
+          h('li', { text: `Deixe o ${HOST} ligado e acordado, com o Tailscale conectado.` }),
+          h('li', { text: 'No celular, ligue o Tailscale (de qualquer rede: 4G, Wi-Fi do trabalho…) e abra o endereço da Bancada ou leia o QR daqui.' }),
+          h('li', { text: 'Nada fica aberto na internet: o Tailscale cria um túnel privado só entre os seus aparelhos.' }))));
       if (st.running) {
         const qrBox = h('div', { class: 'qr' });
-        box.append(h('div', { class: 'row wrap' }, h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
+        box.append(h('div', { class: 'row wrap' }, h('button', { 'data-help': 'celular-parear', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
           try {
             const r = await B.remote.pairStart();
             clear(qrBox).append(h('img', { src: r.qr, alt: 'QR de pareamento', width: 200, height: 200 }),
@@ -1197,7 +1667,7 @@
       for (const d of devs) {
         box.appendChild(h('div', { class: 'engine-row' }, h('div', { class: 'engine-info' }, h('strong', { text: d.name }),
           h('div', { class: 'muted small', text: `pareado ${ago(d.created_at)}${d.last_seen ? ` · visto ${ago(d.last_seen)}` : ''}` })),
-          h('button', { class: 'mini', title: 'Revogar (desconecta e exige parear de novo)', onclick: async () => { if (!confirm(`Revogar ${d.name}?`)) return; await B.remote.revoke(d.id); paint(); } }, 'revogar')));
+          h('button', { 'data-help': 'celular-revogar', class: 'mini', title: 'Revogar (desconecta e exige parear de novo)', onclick: async () => { if (!confirm(`Revogar ${d.name}?`)) return; await B.remote.revoke(d.id); paint(); } }, 'revogar')));
       }
     };
     paint();
@@ -1227,7 +1697,8 @@
   function aiSection({ after } = {}) {
     const box = h('div', { class: 'ai-cards' });
     const shellBox = h('div', { class: 'ai-shell' });
-    const wrap = h('div', {}, box, shellBox);
+    const sysBox = window.SistemaUI && !window.__REMOTE ? window.SistemaUI.build() : null;   // v1.0 cel E10: macOS 13+ e ferramentas da Apple
+    const wrap = h('div', {}, sysBox, box, shellBox);
     let busy = false;
 
     const card = (st) => {
@@ -1250,11 +1721,11 @@
         off(); busy = false; paint();
       };
       const btns = window.__REMOTE ? [h('span', { class: 'muted small', text: 'Instalar e conectar só no computador.' })] : [
-        !st.installed ? h('button', { class: 'aurora-btn aurora-btn--primary sm', onclick: () => run('install') }, 'Instalar') : null,
-        st.installed && st.connected !== true ? h('button', { class: 'aurora-btn aurora-btn--primary sm', onclick: () => aiLoginModal(st, after) }, 'Entrar na minha conta') : null,
-        st.installed && st.connected === true ? h('button', { class: 'aurora-btn aurora-btn--text sm', title: 'Trocar de conta ou entrar de novo', onclick: () => aiLoginModal(st, after) }, 'Trocar de conta') : null,
-        st.installed ? h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: () => run('update') }, 'Atualizar') : null,
-        h('button', { class: 'aurora-btn aurora-btn--text sm', title: 'Conferir de novo instalação, versão e conta', onclick: () => paint(true) }, 'Testar'),
+        !st.installed ? h('button', { 'data-help': 'ia-instalar', class: 'aurora-btn aurora-btn--primary sm', onclick: () => run('install') }, 'Instalar') : null,
+        st.installed && st.connected !== true ? h('button', { 'data-help': 'ia-entrar', class: 'aurora-btn aurora-btn--primary sm', onclick: () => aiLoginModal(st, after) }, 'Entrar na minha conta') : null,
+        st.installed && st.connected === true ? h('button', { 'data-help': 'ia-trocar-conta', class: 'aurora-btn aurora-btn--text sm', title: 'Trocar de conta ou entrar de novo', onclick: () => aiLoginModal(st, after) }, 'Trocar de conta') : null,
+        st.installed ? h('button', { 'data-help': 'ia-atualizar', class: 'aurora-btn aurora-btn--glass sm', onclick: () => run('update') }, 'Atualizar') : null,
+        h('button', { 'data-help': 'ia-testar', class: 'aurora-btn aurora-btn--text sm', title: 'Conferir de novo instalação, versão e conta', onclick: () => paint(true) }, 'Testar'),
       ];
       return h('div', { class: `ai-card ${st.installed && st.connected ? 'on' : ''}` },
         h('div', { class: 'row' }, h('span', { class: 'ai-icon', text: icon }), h('strong', { text: st.name }), h('span', { class: 'muted small', text: st.vendor })),
@@ -1269,7 +1740,7 @@
       if (sc.ok) { shellBox.appendChild(h('p', { class: 'small ok-text', text: `✓ O ${T.terminal} (fora da Bancada) também acha as IAs.` })); return; }
       shellBox.append(
         h('p', { class: 'small muted', text: `Os terminais da Bancada acham as IAs sempre. O ${T.terminal}, fora da Bancada, ${sc.duplicates ? `tem a configuração repetida ${sc.duplicates + 1} vezes no ~/.zshrc` : sc.has_line ? 'não está achando as IAs' : 'não sabe onde as IAs ficam (falta uma linha no ~/.zshrc)'}.` }),
-        h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
+        h('button', { 'data-help': 'ajustar-terminal', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
           if (!confirm(`Ajustar o ~/.zshrc para o ${T.terminal} achar claude, codex e agy?\n\nFaço uma cópia de segurança antes, removo linhas repetidas e acrescento só uma, se faltar. O resto do arquivo não muda.`)) return;
           try { const r = await B.ai.fixShell(); toast(r.changed ? `Pronto. ${r.removed ? `${r.removed} linha(s) repetida(s) removida(s). ` : ''}${r.added ? 'Linha acrescentada. ' : ''}${r.backup ? `Cópia em ${r.backup.replace(/^\/Users\/[^/]+/, '~')}` : ''}` : 'Já estava certo.', 8000); }
           catch (e) { toast(e.message); }
@@ -1282,7 +1753,7 @@
       let list = [];
       try { list = await B.ai.status(); } catch (e) { clear(box).appendChild(h('p', { class: 'danger small', text: e.message })); return; }
       clear(box).appendChild(checkSummary(list)); for (const st of list) box.appendChild(card(st));
-      if (full) paintShell();
+      if (full) { paintShell(); if (sysBox) sysBox.refresh(); }
     };
     paint(); paintShell();
     return wrap;
@@ -1312,22 +1783,56 @@
       h('p', { class: 'muted small', text: 'Para resumir, a Bancada manda trechos das suas conversas com a IA para a Anthropic (o Claude), pela sua própria conta. Vem desligado; dá para mudar nos Ajustes.' }));
   }
 
-  // Primeira abertura: quem já programa (pastas + motor opcional) ou quem está começando (IAs + primeiro projeto)
+  // v0.9 nível: grava o nível escolhido (e atualiza dicas/balões na hora)
+  async function saveSettings(patch) {
+    await B.settings.set(patch); S.settings = await B.settings.get();
+    if (window.HelpUI) window.HelpUI.apply(S.settings);
+  }
+  async function chooseLevel(level) { try { await saveSettings({ level }); } catch (e) { toast(e.message); } }
+
+  // v0.9 nível: cartão único para quem já usava a Bancada antes do nível existir (a pessoa do Windows pode escolher iniciante)
+  function levelAsk() {
+    modal((c, close) => {
+      c.classList.add('wide');
+      c.append(h('h2', { text: 'A Bancada agora se adapta a você' }),
+        h('p', { class: 'muted small', text: 'Como iniciante, cada botão ganha uma explicação curta. Dá para trocar quando quiser, em Ajustes.' }),
+        h('div', { class: 'park-list' },
+          h('button', { class: 'park-opt', onclick: async () => { await chooseLevel('iniciante'); close(); } },
+            h('strong', { text: 'Sou iniciante' }), h('span', { class: 'muted small', text: 'Quero explicações em cada botão e dicas nas primeiras vezes.' })),
+          h('button', { class: 'park-opt', onclick: async () => { await chooseLevel('intermediario'); close(); } },
+            h('strong', { text: 'Sei usar agentes de programação' }), h('span', { class: 'muted small', text: 'A tela fica como está, sem explicações.' }))));
+    }, { noEscape: true });
+  }
+
+  // Primeira abertura: iniciante (IAs + primeiro projeto) ou quem já usa agentes de programação (pastas + motor opcional)
   function welcome() {
     modal((c, close) => {
       c.classList.add('wide');
       c.append(h('h2', { text: 'Bem-vindo à Bancada' }),
-        h('p', { class: 'muted small', text: 'Aqui você conversa com uma IA que programa por você, num terminal por projeto. Como você quer começar?' }),
+        h('p', { class: 'muted small', text: 'Aqui você conversa com uma IA que programa por você, num terminal por projeto. Qual destas descreve você?' }),
         h('div', { class: 'park-list' },
-          h('button', { class: 'park-opt', onclick: () => { close(); starterAi(); } },
-            h('strong', { text: 'Estou começando' }), h('span', { class: 'muted small', text: 'Instalo e conecto a IA para você e crio uma pasta "Meu primeiro projeto". Não precisa saber terminal.' })),
-          h('button', { class: 'park-opt', onclick: () => { close(); onboarding(); } },
-            h('strong', { text: 'Já tenho meus projetos' }), h('span', { class: 'muted small', text: 'Escolho as pastas de projeto e, se quiser, uma pasta-motor (opcional).' }))));
+          h('button', { class: 'park-opt', onclick: async () => { await chooseLevel('iniciante'); close(); starterAi(); } },
+            h('strong', { text: 'Sou iniciante' }), h('span', { class: 'muted small', text: 'Instalo e conecto a IA para você e crio uma pasta "Meu primeiro projeto". Não precisa saber terminal. Cada botão vem com uma explicação.' })),
+          h('button', { class: 'park-opt', onclick: async () => { await chooseLevel('intermediario'); close(); onboarding(); } },
+            h('strong', { text: 'Sei usar agentes de programação' }), h('span', { class: 'muted small', text: 'Escolho as pastas dos meus projetos e, se quiser, uma pasta-motor (opcional).' })),
+          // v0.9 github: quem já tem projeto no GitHub baixa e abre direto
+          window.GitHubUI ? h('button', { class: 'park-opt', onclick: async () => { await chooseLevel(S.settings.level || 'iniciante'); close(); openGitHubProject(true); } },
+            h('strong', { text: 'Tenho um projeto no GitHub' }), h('span', { class: 'muted small', text: 'Conecto sua conta do GitHub, baixo o projeto para este computador e abro aqui.' })) : null));
     });
   }
 
   // Passo 1 de quem está começando: instalar/conectar pelo menos uma IA
-  function starterAi() {
+  // v1.0 cel (T10.3): um passo por vez (instalar → entrar → abrir a 1ª conversa), cada um com "O que é isso?"
+  async function starterAi() {
+    if (window.PrimeiraUI) {
+      let list = []; try { list = await B.ai.status(); } catch {}
+      modal((c, close) => {
+        c.classList.add('wide');
+        c.append(...window.PrimeiraUI.render({ UI: window.UI, list, aiSection: () => aiSection({ after: starterAi }), perm: window.UI.PERM_TEXT,
+          onBack: () => { close(); welcome(); }, onRecheck: () => { close(); starterAi(); }, onOpen: async () => { close(); await starterProject(); } }));
+      });
+      return;
+    }
     modal((c, close) => {
       c.classList.add('wide');
       const next = h('button', { class: 'aurora-btn aurora-btn--primary', onclick: async () => { close(); await starterProject(); } }, 'Continuar');
@@ -1357,7 +1862,7 @@
     go('project', p.id);
     const sumOn = h('input', { type: 'checkbox' });
     modal((c, close) => {
-      c.append(h('h2', { text: '2 de 2 · Pronto!' }),
+      c.append(h('h2', { text: 'Pronto!' }),
         h('p', { class: 'small', text: `A pasta "Meu primeiro projeto" está em Documentos › Bancada, e o ${ready.name} já está aberto nela.` }),
         h('p', { class: 'small amber-text', text: ready.id === 'claude'
           ? 'Na primeira vez ele pergunta, em inglês, se você confia na pasta. Aperte a seta ↓ para "Yes, I trust this folder" e depois Enter. (Só Enter direto fecha o Claude; se acontecer, aperte Enter de novo para reabrir.)'
@@ -1381,36 +1886,64 @@
       c.classList.add('wide');
       const hotkey = h('input', { class: 'aurora-input', value: st.hotkey });
       const morning = h('input', { class: 'aurora-input', type: 'time', value: st.morning_time });
+      // v0.9 atenção: resumo em lote 3×/dia (o da manhã é o campo "Resumo da manhã"; vazio = desligado) e limite da faixa "agentes demais"
+      const sumExtra = (st.summary_extra || ['13:00', '17:30']).concat(['', '']).slice(0, 2).map(t => h('input', { class: 'aurora-input', type: 'time', value: t }));
+      const agentsMax = h('select', { class: 'aurora-input' }, [3, 4, 5, 6, 8, 10, 15].map(n => h('option', { value: n, text: String(n), selected: (st.agents_max || 5) === n })));
       const limit = h('select', { class: 'aurora-input' }, [1, 2, 3, 4, 5].map(n => h('option', { value: n, text: String(n), selected: st.focus_limit === n })));
       const aiOn = h('input', { type: 'checkbox', checked: st.ai_summary });
       const skipDef = h('input', { type: 'checkbox', checked: !!st.claude_skip_default });
+      const loginItem = h('input', { type: 'checkbox', checked: !!st.login_item });      // v1.0 perm (T3.6)
+      const alertSound = h('input', { type: 'checkbox', checked: !!st.alert_sound });    // v1.0 perm (T3.5)
       const theme = h('select', { class: 'aurora-input' }, [['system', WIN ? 'Igual ao Windows' : `Igual ao ${HOST}`], ['light', 'Claro'], ['dark', 'Escuro']].map(([v2, l]) => h('option', { value: v2, text: l, selected: st.theme === v2 })));
       c.append(h('h2', { text: 'Ajustes' }),
+        // v0.9: "Buscar atualizações" à vista, logo no topo
+        window.UpdateUI && !window.__REMOTE ? window.UpdateUI.topBar() : null,
         h('h3', { class: 'sec', text: 'Assistentes de IA' }),
         h('p', { class: 'muted small', text: WIN ? 'Instale e conecte as IAs com um clique. Os terminais da Bancada acham cada uma sozinhos.' : `Instale e conecte as IAs com um clique. Os terminais da Bancada acham cada uma sozinhos, mesmo que o ${T.terminal} dê "command not found".` }),
         aiSection({ after: settingsModal }),
+        // v0.9 github: Ajustes → Contas (GitHub conectado como X, Conectar, Trocar conta)
+        window.GitHubUI && !window.__REMOTE ? h('h3', { class: 'sec', text: 'Contas' }) : null,
+        window.GitHubUI && !window.__REMOTE ? window.GitHubUI.accountsSection({ after: settingsModal }) : null,
+        // v0.9 github (fim)
         window.VoiceUI ? h('h3', { class: 'sec', text: 'Voz no terminal' }) : null,
         window.VoiceUI ? window.VoiceUI.settingsSection(checkLine) : null,
         window.CameraUI ? h('h3', { class: 'sec', text: 'Recorte de tela' }) : null,
         window.CameraUI ? window.CameraUI.settingsSection(checkLine) : null,
+        // v1.0 win: Windows: Controle Inteligente de Aplicativos e guia do SmartScreen
+        window.WinUI && window.WinUI.available() ? h('h3', { class: 'sec', text: 'Windows' }) : null,
+        window.WinUI && window.WinUI.available() ? window.WinUI.settingsSection(checkLine) : null,
         window.UpdateUI && !window.__REMOTE ? h('h3', { class: 'sec', text: 'Atualização' }) : null,
         window.UpdateUI && !window.__REMOTE ? window.UpdateUI.settingsSection() : null,
+        window.IconUI && !window.__REMOTE ? h('h3', { class: 'sec', text: 'Ícone da Bancada' }) : null,
+        window.IconUI && !window.__REMOTE ? window.IconUI.settingsSection() : null,
         h('h3', { class: 'sec', text: 'Motores' }),
         h('p', { class: 'muted small', text: 'Opcional. O motor é uma pasta com instruções para a IA (CLAUDE.md, skills, comandos): o Claude de cada projeto abre dentro dela, focado no projeto. A Bancada confere a pasta toda vez que abre e quando ela muda.' }),
         enginesSection(async () => { await loadEngines(); if (S.view === 'project') { renderHead(); renderPanel(); } }),
         window.__REMOTE ? null : h('h3', { class: 'sec', text: 'Acesso remoto (celular / iPad)' }),
         window.__REMOTE ? null : remoteSection(),
+        // v0.9 nível: trocar o nível e rever as dicas (vale na hora, sem esperar o Salvar)
+        h('h3', { class: 'sec', text: 'Nível' }),
+        h('p', { class: 'muted small', text: 'Iniciante: cada botão tem uma explicação (passe o mouse, toque ou use o Tab) e aparecem dicas nas primeiras vezes. Intermediário: a tela enxuta, sem explicações.' }),
+        h('div', { class: 'row wrap' },
+          h('select', { class: 'aurora-input', 'aria-label': 'Nível', 'data-help': 'nivel-trocar', onchange: async (e) => { await chooseLevel(e.target.value); toast(e.target.value === 'iniciante' ? 'Nível iniciante: as explicações aparecem nos botões' : 'Nível intermediário: tela enxuta'); } },
+            [['iniciante', 'Sou iniciante'], ['intermediario', 'Sei usar agentes de programação']].map(([v2, l]) => h('option', { value: v2, text: l, selected: (st.level || 'intermediario') === v2 }))),
+          h('button', { class: 'aurora-btn aurora-btn--glass sm', 'data-help': 'dicas-de-novo', onclick: async () => { try { await saveSettings({ seen_tips: [], tips_off: false }); toast('Pronto: as dicas voltam a aparecer'); } catch (e) { toast(e.message); } } }, 'Mostrar as dicas de novo'),
+          h('button', { class: 'aurora-btn aurora-btn--glass sm', 'data-help': 'glossario-abrir', onclick: () => window.Glossario && window.Glossario.openPage() }, 'Glossário')),   // v1.0 diff
+        // v0.9 nível (fim)
         h('h3', { class: 'sec', text: 'Geral' }),
-        h('div', { class: 'grid2' }, field('Atalho de anotar', hotkey), field('Resumo da manhã', morning), field('Projetos em foco (máximo)', limit), field('Tema', theme)),
-        h('label', { class: 'field check' }, skipDef, h('span', { text: 'Terminal "claude" novo abre sem permissões (--dangerously-skip-permissions) por padrão. Os dois botões na barra de abas continuam valendo.' })),
+        h('div', { class: 'grid2' }, field('Atalho de anotar', hotkey), field('Resumo da manhã', morning), field('Projetos em foco (máximo)', limit), field('Tema', theme),
+          field('Resumo da tarde (vazio = desligado)', sumExtra[0]), field('Resumo do fim do dia (vazio = desligado)', sumExtra[1]), field('Avisar quando houver mais agentes que isto trabalhando juntos', agentsMax)),
+        window.__REMOTE ? null : h('label', { class: 'field check', 'data-help': 'Abre a Bancada sozinha quando você liga o computador, já escondida na bandeja. Desligado por padrão.' }, loginItem, h('span', { text: 'Abrir a Bancada quando eu ligar o computador' })),
+        window.__REMOTE ? null : h('label', { class: 'field check', 'data-help': 'Quando a IA fica parada esperando você por mais de 2 minutos, o aviso se repete. Marque para ele tocar um som.' }, alertSound, h('span', { text: 'Repetir o aviso de "esperando você" com som' })),
+        isBeginner() ? null : h('label', { class: 'field check' }, skipDef, h('span', { text: 'Terminal "claude" novo abre sem permissões (--dangerously-skip-permissions) por padrão. Os dois botões na barra de abas continuam valendo.' })),
         h('label', { class: 'field check' }, aiOn, h('span', { text: `Resumo por IA do "onde parei" (Haiku pela sua assinatura). Hoje: ${ai.calls_today}/${ai.cap}${ai.claude ? '' : ' (claude não encontrado)'}${ai.last_error ? ` · último erro: ${ai.last_error}` : ''}` })),
-        st.promptpad_available ? h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: async () => { const r = await B.app.importPromptPad(); toast(`PromptPad: ${r.items} itens importados, ${r.skipped} já estavam aqui`); } }, 'Importar notas do PromptPad') : null,
+        st.promptpad_available ? h('button', { 'data-help': 'importar-notas', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => { const r = await B.app.importPromptPad(); toast(`PromptPad: ${r.items} itens importados, ${r.skipped} já estavam aqui`); } }, 'Importar notas do PromptPad') : null,
         B.diag ? h('h3', { class: 'sec', text: 'Problemas' }) : null,
-        B.diag ? h('div', { class: 'row wrap' }, h('button', { class: 'aurora-btn aurora-btn--glass sm', onclick: () => reportModal() }, 'Relatar problema'),
+        B.diag ? h('div', { class: 'row wrap' }, h('button', { 'data-help': 'relatar-problema', class: 'aurora-btn aurora-btn--glass sm', onclick: () => reportModal() }, 'Relatar problema'),
           h('span', { class: 'muted small', text: 'Copia um relatório curto (versões, Checagem e registro de erros) para você colar numa mensagem. Sem terminal, conversa ou senha.' })) : null,
         h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar'),
           h('button', { class: 'aurora-btn aurora-btn--primary', onclick: async () => {
-            try { await B.settings.set({ hotkey: hotkey.value.trim(), morning_time: morning.value, focus_limit: Number(limit.value), ai_summary: aiOn.checked, theme: theme.value, claude_skip_default: skipDef.checked }); }
+            try { await B.settings.set(window.__REMOTE ? { theme: theme.value } : { login_item: loginItem.checked, alert_sound: alertSound.checked, hotkey: hotkey.value.trim(), morning_time: morning.value, summary_extra: sumExtra.map(i => i.value).filter(Boolean), agents_max: Number(agentsMax.value), focus_limit: Number(limit.value), ai_summary: aiOn.checked, theme: theme.value, claude_skip_default: skipDef.checked }); }
             catch (e) { toast(e.message); return; }
             S.settings = await B.settings.get(); applyTheme(S.settings.theme); close(); renderSide();
           } }, 'Salvar')));
@@ -1454,7 +1987,7 @@
     if (d.toDateString() === now.toDateString()) return `volta às ${hhmm(s)}`;
     return `volta ${d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')} às ${hhmm(s)}`;
   }
-  function limitsLine(a, many, i) {
+  function limitsLine(a, many, i, who) {
     const parts = []; const tips = []; let warn = false;
     for (const [k, label, tipLabel] of [['five_hour', '5 h', 'Janela de 5 h'], ['seven_day', 'semana', 'Semana']]) {
       const w = a[k]; if (!w) continue;
@@ -1463,14 +1996,20 @@
       if (w.resets_at) tips.push(`${tipLabel}: ${w.pct}% · ${backAt(w.resets_at)}`);
     }
     if (!parts.length) return null;
-    return h('div', { class: `limits-row${warn ? ' warn' : ''}`, title: tips.join('\n') || null }, `${many ? `Conta ${i + 1} · ` : ''}Limite ${parts.join(' · ')}`);
+    return h('div', { class: `limits-row${warn ? ' warn' : ''}`, title: tips.join('\n') || null }, `${who ? who + ' · ' : ''}${many ? `Conta ${i + 1} · ` : ''}Limite ${parts.join(' · ')}`);
   }
+  // v0.9 codex: o limite do plano do Codex fica numa linha própria, separada do Claude (âmbar a partir de 80%, nunca vermelho)
+  let lastLimits = { accounts: [] }; let codexLimits = null;
+  function renderCodex(st) { codexLimits = st && st.limits ? st.limits : null; renderLimits(); }
   function renderLimits(st) {
-    const list = (st && Array.isArray(st.accounts)) ? st.accounts : [];
+    if (st) lastLimits = st;
+    const list = (lastLimits && Array.isArray(lastLimits.accounts)) ? lastLimits.accounts : [];
     for (const sel of ['#limits', '#m-limits']) {
       const el = $(sel); if (!el) continue;
-      clear(el);
+      clear(el); el.setAttribute('data-help', 'termo:limite');   // v1.0 diff
       const rows = list.map((a, i) => limitsLine(a, list.length > 1, i)).filter(Boolean);
+      const cx = codexLimits ? limitsLine(codexLimits, false, 0, 'Codex') : null;   // v0.9 codex
+      if (cx) rows.push(cx);
       for (const r of (sel === '#m-limits' ? rows.slice(0, 1) : rows)) el.appendChild(r);
       el.classList.toggle('hidden', !rows.length);
     }
@@ -1513,7 +2052,7 @@
       for (const d of found.filter(x => !x.registered)) {
         const row = h('div', { class: 'onb-row' });
         const cb = h('input', { type: 'checkbox' });
-        const star = h('button', { class: 'mini', title: 'Em foco (até 3)' }, '☆');
+        const star = h('button', { 'data-help': 'onboarding-foco', class: 'mini', title: 'Em foco (até 3)' }, '☆');
         cb.addEventListener('change', () => { if (cb.checked) picked.set(d.path, 'shelf'); else { picked.delete(d.path); star.textContent = '☆'; } refresh(); });
         star.addEventListener('click', () => {
           const cur = picked.get(d.path);

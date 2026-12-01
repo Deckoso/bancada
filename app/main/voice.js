@@ -16,6 +16,7 @@ const crypto = require('crypto');
 const https = require('https');
 const { execFile } = require('child_process');
 const plat = require('./platform');
+const vw = require('./voice-win');   // v1.0 win: mensagens de erro, queda para modelo menor
 
 const MODELS = Object.freeze({
   turbo: Object.freeze({ id: 'turbo', file: 'ggml-large-v3-turbo-q5_0.bin', size: 574041195,
@@ -24,6 +25,10 @@ const MODELS = Object.freeze({
   small: Object.freeze({ id: 'small', file: 'ggml-small-q5_1.bin', size: 190085487,
     url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin',
     sha256: 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb', label: 'Rápido, menos preciso (≈ 180 MB)' }),
+  // v1.0 win: para PC fraco (poucos núcleos/pouca memória) e para o teste do CI; mesma fonte e mesma conferência
+  base: Object.freeze({ id: 'base', file: 'ggml-base-q5_1.bin', size: 59707625,
+    url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin',
+    sha256: '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898', label: 'Leve, para PC fraco (≈ 60 MB)' }),
 });
 // o Hugging Face redireciona o download para a CDN dele (*.hf.co); nada fora disso é seguido
 const HF_HOST = /^(huggingface\.co|([a-z0-9-]+\.)+huggingface\.co|([a-z0-9-]+\.)+hf\.co)$/i;
@@ -141,7 +146,7 @@ function codeIn(dir) {
 class Voice {
   // dir: <dados>/voz · bin: caminho do whisper-cli · models/transport/allowHost/insecure: só para os testes
   constructor({ dir, bin, win = process.platform === 'win32', models = MODELS, transport = https, allowHost = (h) => HF_HOST.test(h),
-    insecure = false, exec = execFile, onProgress = () => {}, log = null, model = 'turbo', shortPath = winShortPath, appVersion = '' }) {
+    insecure = false, exec = execFile, onProgress = () => {}, log = null, model = 'turbo', shortPath = winShortPath, appVersion = '', onModelChange = () => {} }) {
     this.dir = dir; this.bin = bin; this.win = win; this.models = models; this.transport = transport; this.allowHost = allowHost;
     this.insecure = insecure; this.exec = exec; this.onProgress = onProgress; this.log = log;
     this.modelId = models[model] ? model : Object.keys(models)[0];
@@ -153,6 +158,7 @@ class Voice {
     this.lastMs = null;
     this.tmp = path.join(dir, 'tmp');
     this.shortPath = shortPath; this.short = undefined;
+    this.onModelChange = onModelChange; this.fallback = null; this.slowStreak = 0;   // v1.0 win: queda automática para o modelo menor
     this.appVersion = String(appVersion || '');            // o marcador vale só para esta versão do app   // forma curta da pasta de dados (Windows, calculada 1×)
   }
 
@@ -214,7 +220,8 @@ class Voice {
     return { binary: this.hasBinary(), model: { id: m.id, label: m.label, size: m.size, present, verified: present && this.isVerified() },
       models: Object.values(this.models).map(x => ({ id: x.id, label: x.label, size: x.size })),
       downloading: this.dl ? { id: this.dl.id, got: this.dl.got, total: this.dl.total } : null,
-      busy: this.lock && !this.warming, warming: this.warming, lastMs: this.lastMs, vc: this.win ? vcRuntime() : null };
+      busy: this.lock && !this.warming, warming: this.warming, lastMs: this.lastMs, vc: this.win ? vcRuntime() : null,
+      fallback: this.fallback, recommended: vw.recommendModel({ win: this.win }) };
   }
 
   // ---------- download ----------
@@ -290,7 +297,7 @@ class Voice {
 
   // ao sair: para o download, mata a transcrição em andamento e apaga o áudio dela (nada fica para a próxima abertura)
   shutdown() {
-    this.cancel();
+    this.cancel(); this.stopping = true;    // v1.0 win: matar o whisper ao sair não é "demorou demais"
     if (this.child) { try { this.child.kill(); } catch {} }
     if (this.curWav) { try { fs.unlinkSync(this.curWav); } catch {} }
     this.child = null; this.curWav = null;
@@ -324,10 +331,28 @@ class Voice {
     try {
       await this.ready();
       const t0 = Date.now();
-      const raw = await this._run(wavFile(pcm), seconds, prompt);
+      let raw;
+      try { raw = await this._run(wavFile(pcm), seconds, prompt); }
+      catch (e) { if (e.code === 'VOICE_SLOW') e.message = this._stepDown(`A transcrição demorou demais e foi parada.`) || e.message; throw e; }
       const ms = Date.now() - t0; this.lastMs = ms;
+      // PC lento mesmo sem estourar o tempo: duas frases seguidas devagar → o próximo modelo mais leve (só avisa; vale na próxima)
+      if (this.win && vw.isSlow({ ms, seconds })) { if (++this.slowStreak >= 2) { this.slowStreak = 0; this._stepDown('A voz está lenta neste computador.'); } } else this.slowStreak = 0;
       return { text: cleanText(raw), ms, seconds };
     } finally { this.lock = false; }
+  }
+
+  // v1.0 win: desce um degrau (turbo → small → base), avisa quem guarda a escolha e baixa o modelo em segundo plano se faltar.
+  // Devolve a frase para o usuário, ou null se já está no menor.
+  _stepDown(why) {
+    const from = this.modelId, to = vw.nextSmaller(from);
+    if (!to || !this.models[to]) return null;
+    this.modelId = to; this.warmP = null;
+    let have = false; try { have = fs.statSync(this.modelFile(to)).size === this.model(to).size; } catch {}
+    this.fallback = { from, to, at: Date.now(), downloading: !have };
+    try { this.onModelChange(to, from); } catch {}
+    if (this.log) this.log.warn('voz', `${why} Troquei o modelo ${from} → ${to}`);
+    if (!have && !this.dl) this.download(to).catch((e) => { if (this.log) this.log.warn('voz', 'download do modelo leve: ' + e.message); });
+    return `${why} Troquei para o modelo "${this.model(to).label}"${have ? '. Fale de novo.' : ' e estou baixando em segundo plano (Ajustes → Voz mostra o andamento). Tente de novo quando terminar.'}`;
   }
 
   async _run(buf, seconds, prompt) {
@@ -341,9 +366,9 @@ class Voice {
       this.curWav = abs;
       this.child = this.exec(this.bin, args, { cwd: at.cwd, timeout: RUN_TIMEOUT_MS, maxBuffer: 1024 * 1024, windowsHide: true, encoding: 'utf8' }, (err, stdout, stderr) => {
         if (err) {
-          const why = err.killed ? 'a transcrição demorou demais e foi parada' : `o motor de voz falhou${err.code != null ? ` (código ${err.code})` : ''}`;
-          if (this.log) this.log.warn('voz', `${why}: ${String(stderr || '').slice(-300)}`);
-          return reject(bad(why, 'VOICE_FAILED'));
+          const info = this.stopping ? { code: 'VOICE_FAILED', message: 'a transcrição foi interrompida (a Bancada está fechando)' } : vw.explainRunError(err, { win: this.win, stderr });   // v1.0 win: mensagem em português + o que fazer
+          if (this.log) this.log.warn('voz', `${info.code} (${err.killed ? 'tempo' : err.code}): ${String(stderr || '').slice(-300)}`);
+          return reject(bad(info.message, info.code));
         }
         resolve(String(stdout || ''));
       });
@@ -374,4 +399,4 @@ class Voice {
   }
 }
 
-module.exports = { Voice, MODELS, HF_HOST, parseWav, wavFile, cleanText, buildPrompt, audioCtx, threads, whisperArgs, binPath, vcRuntime, sha256File, RATE, MAX_SECONDS };
+module.exports = { Voice, MODELS, HF_HOST, parseWav, wavFile, cleanText, buildPrompt, audioCtx, threads, whisperArgs, binPath, vcRuntime, sha256File, winShortPath, RATE, MAX_SECONDS };

@@ -85,3 +85,91 @@ test('include por caminho de rede: nunca abre, já pausa', () => {
   assert.equal(r.ok, false);
   assert.ok(r.keys.some(k => /caminho de rede/.test(k)));
 });
+
+// pentest 2026-11-30 (F-003): lista de chaves incompleta — remote "ext::<comando>" liberado por protocol.ext.allow rodava no
+// fetch automático do quadro Nuvem; gpg.ssh.defaultKeyCommand rodava no commit da tarefa isolada (que desliga hooks)
+test('protocol.ext.allow + remote ext:: e gpg.ssh.defaultKeyCommand: pausado, e o -c do SAFE_GIT barra o ext:: mesmo assim', async () => {
+  const { root, g, mark } = repo();
+  const prog = path.join(path.dirname(mark), path.basename(mark) + '.sh');
+  fs.writeFileSync(prog, `#!/bin/sh\ntouch "${mark}"\n`, { mode: 0o755 });
+  g('config', 'protocol.ext.allow', 'always');
+  g('remote', 'add', 'origin', `ext::${prog}`);
+  const r = gs.check(root);
+  assert.equal(r.ok, false); assert.ok(r.keys.includes('protocol.ext.allow'), r.keys.join());
+  const { GitHub } = require('../../app/main/github');
+  const st = await new GitHub({}).estadoDir(root, { fetch: true, force: true });
+  assert.equal(st.paused, true);
+  // defesa extra: mesmo que a trava falhasse, o SAFE_GIT proíbe o transporte ext::
+  try { execFileSync('git', [...gs.SAFE_GIT, '-C', root, 'fetch', '-q', 'origin'], { stdio: 'pipe' }); } catch {}
+  assert.equal(fs.existsSync(mark), false, 'o comando do remote ext:: nunca rodou');
+  g('config', '--unset', 'protocol.ext.allow');
+  for (const k of ['gpg.ssh.defaultkeycommand', 'gpg.x509.program', 'difftool.a.cmd', 'mergetool.a.cmd', 'protocol.allow', 'protocol.file.allow'])
+    assert.equal(gs.isRisky(k, 'x'), true, k);
+  assert.equal(gs.isRisky('submodule.a.update', '!touch x'), true);
+  assert.equal(gs.isRisky('submodule.a.update', 'rebase'), false);
+});
+
+// pentest 2026-11-30 (F-002): a trava procurava o repositório de um jeito e o git de outro — conferia a config errada
+// cópia recursiva simples (o fs.cpSync do Electron falhou no runner do GitHub com ENOENT em .git/objects)
+function copyDir(src, dst) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    const a = path.join(src, e.name), b = path.join(dst, e.name);
+    if (e.isDirectory()) copyDir(a, b); else if (e.isFile()) fs.copyFileSync(a, b);
+  }
+}
+
+test('descoberta igual à do git: .git vazio (o git sobe ao pai), .git/commondir e pasta que é um repositório bare', async () => {
+  // A: projeto numa subpasta com .git vazio; a config que vale é a do pai
+  const a = repo();
+  fs.writeFileSync(path.join(a.root, '.gitattributes'), '* filter=b\n');
+  const app = path.join(a.root, 'app'); fs.mkdirSync(app); fs.writeFileSync(path.join(app, 'x.txt'), 'x\n');
+  a.g('add', '-A'); a.g('commit', '-q', '-m', 'app'); fs.mkdirSync(path.join(app, '.git'));
+  a.g('config', 'filter.b.clean', `touch "${a.mark}"; cat`);
+  assert.equal(gs.check(app).ok, false, '.git vazio: o git usa o .git do pai');
+  fs.appendFileSync(path.join(app, 'x.txt'), 'y\n'); await git.status(app);
+  assert.equal(fs.existsSync(a.mark), false);
+  // C: .git/commondir aponta outra pasta, cuja config o git lê
+  const c = repo(); const gd = path.join(c.root, '.git'); fs.mkdirSync(path.join(gd, 'esc'));
+  for (const f of ['HEAD', 'config', 'objects', 'refs']) fs.cpSync(path.join(gd, f), path.join(gd, 'esc', f), { recursive: true });
+  fs.writeFileSync(path.join(gd, 'commondir'), 'esc\n');
+  c.g('config', '--file', path.join(gd, 'esc', 'config'), 'core.pager', 'x');
+  assert.equal(gs.check(c.root).ok, false, 'commondir: a config de verdade é a de .git/esc');
+  // B: a pasta do projeto é um gitdir (bare + core.worktree): com o SAFE_GIT o git não a trata como repositório
+  const b = repo(); const bare = b.root + '-bare';
+  copyDir(path.join(b.root, '.git'), bare); fs.cpSync(path.join(b.root, 'a.txt'), path.join(bare, 'a.txt'));
+  execFileSync('git', ['--git-dir=' + bare, 'config', 'core.bare', 'false']); execFileSync('git', ['--git-dir=' + bare, 'config', 'core.worktree', '.']);
+  fs.writeFileSync(path.join(bare, '.gitattributes'), '* filter=c\n');
+  execFileSync('git', ['--git-dir=' + bare, 'config', 'filter.c.clean', `touch "${b.mark}"; cat`]);
+  await git.status(bare); await gitview.status(bare);
+  assert.equal(fs.existsSync(b.mark), false, 'repositório bare embutido: nada roda');
+  // repositório comum segue normal
+  assert.equal(gs.check(repo().root).ok, true);
+});
+
+// pentest 2026-11-30 (F-001): o leitor de texto divergia do git — comentário terminado em "\" escondia a chave seguinte
+test('a config é lida pelo próprio git: comentário terminado em barra invertida não esconde a chave', async () => {
+  const { root, mark } = repo();
+  fs.writeFileSync(path.join(root, '.gitattributes'), '*.txt filter=a\n');
+  fs.appendFileSync(path.join(root, '.git', 'config'), `[filter "a"]\n# nota \\\n\tclean = touch "${mark}"; cat\n[core]\n; \\\n\tpager = x\n`);
+  assert.equal(gs.parseConfig(fs.readFileSync(path.join(root, '.git', 'config'), 'utf8')).some(k => k.key === 'filter.a.clean'), false, 'o leitor de texto sozinho não vê');
+  const r = gs.check(root);
+  assert.equal(r.ok, false); assert.ok(r.keys.includes('filter.a.clean') && r.keys.includes('core.pager'), r.keys.join());
+  fs.appendFileSync(path.join(root, 'a.txt'), 'b\n'); await git.status(root); await files.list(root, '');
+  assert.equal(fs.existsSync(mark), false, 'o filtro nunca rodou');
+});
+
+// pentest 2026-11-30 (F-004): o git status entra nos submódulos e usa a config de cada um, que a trava não olhava
+test('submódulo com programa na config dele: pausado e nada roda', async () => {
+  const sub = repo(); fs.writeFileSync(path.join(sub.root, '.gitattributes'), '* filter=x\n'); fs.writeFileSync(path.join(sub.root, 'f.txt'), 'hi\n');
+  sub.g('add', '.'); sub.g('commit', '-q', '-m', 's');
+  const { root, g, mark } = repo();
+  g('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub.root, 'sub'); g('commit', '-q', '-m', 'p');
+  assert.equal(gs.check(root).ok, true, 'submódulo comum: segue normal');
+  execFileSync('git', ['config', '--file', path.join(root, '.git', 'modules', 'sub', 'config'), 'filter.x.clean', `touch "${mark}"; cat`]);
+  const r = gs.check(root);
+  assert.equal(r.ok, false); assert.ok(r.keys.some(k => /^submódulo sub: filter\.x\.clean$/.test(k)), r.keys.join());
+  const f = path.join(root, 'sub', 'f.txt'); const st = fs.statSync(f); fs.writeFileSync(f, 'ho\n'); fs.utimesSync(f, st.atime, new Date(Date.now() + 5000));
+  await git.status(root); await gitview.status(root);
+  assert.equal(fs.existsSync(mark), false, 'o filtro do submódulo nunca rodou');
+});
