@@ -122,6 +122,7 @@
       'icone-escolher': 'Troca o ícone da Bancada na hora. Dá para voltar ao padrão do sistema quando quiser.',
       'voz-baixar': 'Baixa o que a Bancada precisa para entender a sua voz. Depois disso ela funciona sem internet.',
       'voz-ajustes': 'Abre as configurações do computador para você liberar o microfone.',
+      'testar-microfone': 'Escuta o seu microfone por 3 segundos e diz se está funcionando. Nada é gravado.',   // v1.0 win
       'nivel-trocar': 'Escolha como a Bancada aparece: com explicações em cada botão ou do jeito enxuto.',
       'dicas-de-novo': 'Mostra de novo os avisos de primeira vez e as dicas.',
 

@@ -28,6 +28,7 @@ const { AiTools, IDS: AI_IDS, firstProjectDir } = require('./ai-tools');
 const files = require('./files');
 const links = require('./links');
 const { execFile } = require('child_process');
+const voiceWin = require('./voice-win');   // v1.0 win: pasta da voz em %LOCALAPPDATA%, modelo por CPU, mensagens
 const shotPaste = require('./shot-paste');   // v1.0 win: caminho do recorte com barras normais no Windows + Alt+V
 const gitview = require('./gitview');
 const attachments = require('./attachments');
@@ -974,8 +975,12 @@ app.whenReady().then(() => {
     smokeImage: process.env.BANCADA_SMOKE && !process.env.BANCADA_SMOKE_SNIP ? async () => (await mainWin.webContents.capturePage()).toPNG() : null });
   // voz: binário embutido + modelo em <dados>/voz (baixado sob demanda). Aquecimento em 2º plano (shaders do Metal) se
   // o modelo já existe e o binário é novo; nunca no smoke.
-  voice = new Voice({ dir: path.join(USER_DIR, 'voz'), bin: whisperBin({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appRoot: path.join(__dirname, '..', '..') }),
-    log, model: store.kvGet('voice_model', 'turbo'), appVersion: app.getVersion(), onProgress: (p) => sendLocal('voice:progress', p) }).setup();
+  // v1.0 win: Windows → %LOCALAPPDATA%\Bancada\voz (F-023) e o que já foi baixado em %APPDATA% vem junto, sem baixar de novo
+  const VOICE_DIR = voiceWin.voiceDir({ win: plat.IS_WIN && !process.env.BANCADA_DATA_DIR, userDir: USER_DIR })   // dados isolados (teste/dev): tudo dentro da pasta dada;
+  if (plat.IS_WIN && !process.env.BANCADA_DATA_DIR) { try { const m = voiceWin.migrateVoiceDir(path.join(USER_DIR, 'voz'), VOICE_DIR); if (m.moved.length) log.info('voz', `modelo movido para ${VOICE_DIR}: ${m.moved.join(', ')}`); } catch (e) { log.warn('voz', 'migração da pasta da voz: ' + e.message); } }
+  voice = new Voice({ dir: VOICE_DIR, bin: whisperBin({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appRoot: path.join(__dirname, '..', '..') }),
+    log, model: store.kvGet('voice_model', voiceWin.recommendModel({ win: plat.IS_WIN })), appVersion: app.getVersion(), onProgress: (p) => sendLocal('voice:progress', p),
+    onModelChange: (to) => store.kvSet('voice_model', to) }).setup();
   // 45 s depois de abrir: SHA-256 do modelo de novo se o marcador não vale (arquivo mudou ou app atualizado) e aquecimento
   if (!process.env.BANCADA_SMOKE) setTimeout(() => { if (voice.status().model.present) voice.recheck().finally(() => voice.warmup()); }, 45000).unref();
   // BANCADA_AI_HOME: só para teste (instalar numa pasta isolada sem tocar no ~ de verdade)
