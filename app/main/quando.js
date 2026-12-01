@@ -132,4 +132,4 @@ function parseWhen(input, agora = Date.now()) {
   return { ok: true, at: at.getTime(), texto: leftover(orig, spans), entendido: labelOf(at), ambiguo, motivo };
 }
 
-module.exports = { parseWhen, labelOf };
+module.exports = { parseWhen, labelOf, MAX_AHEAD_MS };

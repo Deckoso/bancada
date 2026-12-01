@@ -557,3 +557,20 @@ test('v0.9 remoto: canais novos de atualização e de ícone bloqueados para o c
   const { BLOCKED } = require('../../app/main/remote');
   for (const ch of ['update:installNow', 'update:openReleases', 'icon:get', 'icon:set']) assert.ok(BLOCKED.has(ch), ch);
 });
+
+// pentest 2026-12-01: set() limpava pct/error/kind numa linha que tinha virado comentário. Um erro sem tipo (recusa do arquivo
+// baixado no Windows) herdava o "offline" de antes, e a pessoa via "sem internet" quando o arquivo tinha sido recusado.
+test('fachada: estado novo limpa pct/erro/tipo antigos; recusa do arquivo baixado é "seguranca", não herda "offline"', () => {
+  const up = new U.Updater({ platform: 'darwin', kv: kvMem(), currentVersion: '1.0.0', packaged: true, mac: { restore: async () => null, check: async () => ({ state: 'none' }) } });
+  up.set({ state: 'error', error: 'sem rede', kind: 'offline' });
+  up.set({ state: 'downloading', pct: 40 });
+  assert.equal(up.status().error, undefined); assert.equal(up.status().kind, undefined);
+  up.set({ state: 'ready', version: '1.0.1' });
+  assert.equal(up.status().pct, undefined);
+  up.set({ state: 'error', error: 'sem rede', kind: 'offline' });
+  up.set({ state: 'error', error: 'outro erro sem tipo' });
+  assert.equal(up.status().kind, undefined, 'não herda o tipo do erro anterior');
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../../app/main/updater.js'), 'utf8');
+  const refuse = src.slice(src.indexOf('const refuse = (why)'), src.indexOf('const refuse = (why)') + 600);
+  assert.match(refuse, /kind: 'seguranca'/);
+});

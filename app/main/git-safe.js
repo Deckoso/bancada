@@ -20,6 +20,9 @@ const { execFileSync } = require('child_process');
 const SAFE_GIT = ['-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', '-c', 'protocol.ext.allow=never', '-c', 'protocol.fd.allow=never',
   '-c', 'safe.bareRepository=explicit'];
 const PAUSED_MSG = 'git pausado: este repositório define programas na configuração dele';
+// pasta atual de TODO git que a Bancada roda: a do executável dela, nunca a do projeto. No Windows um nome solto ("git") é
+// procurado primeiro na pasta atual do processo filho — e a pasta atual herdada do app não é garantida (LC-WIN-01, F-005).
+const BIN_CWD = path.dirname(process.execPath);
 const MAX_FILE = 256 * 1024;
 const MAX_INCLUDES = 10;
 
@@ -144,7 +147,7 @@ const T_PROBE = 5000;
 function probe(args) {
   try {
     return execFileSync('git', [...SAFE_GIT, ...args], { encoding: 'utf8', timeout: T_PROBE, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
-      cwd: path.dirname(process.execPath),   // Windows: nunca procurar git.exe na pasta do projeto (LC-WIN-01)
+      cwd: BIN_CWD,   // Windows: nunca procurar git.exe na pasta do projeto (LC-WIN-01)
       stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' } });
   } catch { return null; }
 }
@@ -236,4 +239,4 @@ function check(dir) {
 
 function pausedError() { const e = new Error(PAUSED_MSG); e.code = 'GIT_PAUSED'; return e; }
 
-module.exports = { SAFE_GIT, PAUSED_MSG, check, parseConfig, findGitDir, locate, scanRepo, isRisky, pausedError, _cache: cache };
+module.exports = { SAFE_GIT, PAUSED_MSG, BIN_CWD, check, parseConfig, findGitDir, locate, scanRepo, isRisky, pausedError, _cache: cache };

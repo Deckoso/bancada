@@ -78,6 +78,7 @@ class Approvals {
     this.register('pendencia', { apply: (p, c) => applyPendencia(p, c) });
     this.register('decisao', { apply: (p, c) => applyNote(p, c, 'Decisão: ') });
     this.register('nota', { apply: (p, c) => applyNota(p, c) });
+    this.register('pendencia_antiga', { apply: (p, c) => applyPendenciaAntiga(p, c) });
   }
 
   register(type, def) {
@@ -171,9 +172,35 @@ function applyPendencia(p, { store, onItems }) {
   const have = new Set(store.listItems(p.project_id).filter(i => i.type === 'pending' && i.state === 'active').map(i => i.text.trim().toLowerCase()));
   const txt = p.detail ? `${p.text} — ${p.detail}` : p.text;
   if (have.has(txt.trim().toLowerCase())) return { item: null, dup: true };
-  const it = store.createItem({ project_id: p.project_id, text: txt, type: 'pending' });
+  const it = store.createItem({ project_id: p.project_id, text: txt, type: 'pending', src: 'approved' });
   onItems(p.project_id);
   return { item: it.id };
+}
+// pendência anotada antes da 1.0 (sem origem): aprovar marca a MESMA linha como aprovada (não cria outra)
+function applyPendenciaAntiga(p, { store, onItems }) {
+  const id = p.payload && p.payload.item;
+  const it = id ? store.getItem(String(id)) : null;
+  if (!it || it.type !== 'pending' || it.deleted) throw err('essa pendência não existe mais', 'GONE');
+  store.db.prepare("UPDATE items SET src='approved', text=? WHERE id=?").run(p.detail ? `${p.text} — ${p.detail}` : p.text, it.id);
+  onItems(it.project_id);
+  return { item: it.id };
+}
+// pendências sem origem (anotadas antes da 1.0, podem ter vindo da IA) viram cartões no terminal que abre (uma por item;
+// a que já foi decidida não volta — once). Devolve quantas propôs.
+function proposeLegacyPendings(approvals, store, projectId, termId = null) {
+  let n = 0;
+  let rows = [];
+  try { rows = store.db.prepare("SELECT id,text FROM items WHERE project_id=? AND type='pending' AND state='active' AND deleted=0 AND src IS NULL ORDER BY created_at LIMIT 10").all(String(projectId)); } catch { return 0; }
+  for (const r of rows) {
+    try {
+      for (const old of approvals.list({ project_id: projectId, type: 'pendencia_antiga' })) {
+        if (old.payload && old.payload.item === r.id && old.term_id !== termId) { try { approvals.discard(old.id); } catch {} }
+      }
+      const x = approvals.propose({ type: 'pendencia_antiga', project_id: projectId, term_id: termId, text: r.text, payload: { item: r.id }, source: 'bancada', once: true });
+      if (!x.dup) n++;
+    } catch {}
+  }
+  return n;
 }
 function applyNote(p, { store, onItems }, prefix = '') {
   const it = store.createItem({ project_id: p.project_id, text: prefix + (p.detail ? `${p.text} — ${p.detail}` : p.text), type: 'note' });
@@ -194,4 +221,4 @@ function applyNota(p, c) {
   return { campo };
 }
 
-module.exports = { Approvals, STATES, BASE_TYPES, MAX_TEXT, MAX_DETAIL, MAX_OPEN_PER_PROJECT, KEEP_MS, FIELDS };
+module.exports = { Approvals, proposeLegacyPendings, STATES, BASE_TYPES, MAX_TEXT, MAX_DETAIL, MAX_OPEN_PER_PROJECT, KEEP_MS, FIELDS };

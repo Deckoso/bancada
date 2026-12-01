@@ -27,15 +27,16 @@ function setup({ level = 'intermediario', commit = true } = {}) {
   store.saveTerminal({ id: 'tCaller', project_id: project.id, name: 'claude', startup: 'bancada:claude' });
   const wt = new Worktrees({ store, dir: path.join(root, 'dados', 'worktrees') });
   const log = { pasted: [], written: [], sent: [], opened: [], closed: [] };
-  const hook = new Map(); const alive = new Set(); const screens = new Map(); let clock = 1000000;
+  const hook = new Map(); const alive = new Set(); const screens = new Map(); const shellFg = new Set(); let clock = 1000000;
   const orq = new Orq({ store, worktrees: wt, level: () => level, hookState: (id) => hook.get(id) || null, ptyAlive: (id) => alive.has(id), screen: (id) => screens.get(id) || null,
     paste: (id, t) => { log.pasted.push([id, t]); return alive.has(id); }, write: (id, d) => { log.written.push([id, d]); return true; },
+    programOk: (id) => alive.has(id) && !shellFg.has(id),
     send: (c, d) => log.sent.push([c, d]), open: (p) => log.opened.push(p), closeTerm: (id) => { log.closed.push(id); store.removeTerminal(id); },
     now: () => clock, setI: () => ({ unref() {} }), clearI: () => {}, setT: (fn) => { fn(); return { unref() {} }; },
     chatProject: 'chat' });
   const adv = (ms) => { clock += ms; };
   const ready = (id) => { alive.add(id); screens.set(id, { tail: 'Try "fix"  ⏵⏵ auto mode on (shift+tab to cycle)' }); };
-  return { root, repo, store, project, wt, orq, log, hook, alive, ready, screens, adv, done: () => { orq.stop(); fs.rmSync(root, { recursive: true, force: true }); } };
+  return { root, repo, store, project, wt, orq, log, hook, alive, ready, screens, shellFg, adv, done: () => { orq.stop(); fs.rmSync(root, { recursive: true, force: true }); } };
 }
 const card = (c, partes = P(3), extra = {}) => c.orq.card('dividir', { titulo: 'Tela nova', partes, ...extra }, { project: c.project.id, term: 'tCaller' });
 const approve = (c, cd, payload = {}) => c.orq.confirm(cd, { acao: 'confirmar', partes: cd.args.partes.map(p => ({ idx: p.idx, titulo: p.titulo, instrucao: p.instrucao })), ...payload }, 'tCaller');
@@ -335,4 +336,45 @@ test('ferramenta MCP `dividir`: o cartão chega à Bancada e a resposta volta ao
     const done = await call; assert.match(done.result.content[0].text, /Criei 2 tarefa/); assert.equal(done.result.isError, false);
     assert.equal(c.store.listTasks(c.project.id).length, 2);
   } finally { proc.kill(); broker.stop(); c.done(); }
+});
+
+// pentest 2026-12-01: a instrução é texto da IA. Terminal que voltou a ser o shell (a IA saiu ou não abriu) não recebe colagem
+// nem Enter — nem pela entrega automática, nem pelos botões "Colar instrução" e "Pedir para resolver".
+test('instrução não é colada nem recebe Enter quando o shell está em primeiro plano (a IA saiu)', async () => {
+  const c = setup();
+  try {
+    const cd = card(c); const r = await approve(c, cd); assert.ok(r.ok, JSON.stringify(r));
+    const parts = c.store.db.prepare('SELECT * FROM split_parts ORDER BY idx').all();
+    for (const p of parts) { c.ready(p.term_id); c.shellFg.add(p.term_id); }
+    c.adv(60000); c.orq.tick(); c.adv(60000); c.orq.tick();
+    assert.equal(c.log.pasted.filter(([id]) => parts.some(p => p.term_id === id)).length, 0, 'nada colado no shell');
+    assert.equal(c.log.written.length, 0, 'nenhum Enter');
+    assert.throws(() => c.orq.pasteInstruction(parts[0].id), e => e.code === 'NO_AGENT');
+    c.store.db.prepare('UPDATE split_parts SET conflict=? WHERE id=?').run(JSON.stringify({ files: ['a.txt'] }), parts[0].id);
+    assert.throws(() => c.orq.askResolve(parts[0].id), e => e.code === 'NO_AGENT');
+    // a IA abriu de novo: o botão volta a colar (sem Enter)
+    c.shellFg.delete(parts[0].term_id);
+    assert.equal(c.orq.pasteInstruction(parts[0].id), true);
+  } finally { c.done(); }
+});
+
+test('agentInFront: shell nunca; Claude pelo nome/versão; Windows só Claude com hooks', () => {
+  const { agentInFront } = require('../../app/main/orq');
+  const o = (fg, { win = false, hook = null, alive = true } = {}) => ({ foreground: () => fg, alive: () => alive, hookOf: () => hook, win });
+  for (const sh of ['zsh', '-zsh', 'bash', 'sh', 'fish', 'login', 'pwsh', 'powershell.exe', '']) {
+    assert.equal(agentInFront('t', 'codex', o(sh)), false, sh); assert.equal(agentInFront('t', 'claude', o(sh)), false, sh);
+  }
+  assert.equal(agentInFront('t', 'claude', o('2.1.319')), true); assert.equal(agentInFront('t', 'claude', o('claude')), true);
+  assert.equal(agentInFront('t', 'claude', o('node')), false);
+  assert.equal(agentInFront('t', 'codex', o('codex')), true); assert.equal(agentInFront('t', 'agy', o('node')), true);
+  assert.equal(agentInFront('t', 'codex', o('codex', { alive: false })), false);
+  assert.equal(agentInFront('t', 'claude', o('', { win: true, hook: { state: 'idle' } })), true);
+  assert.equal(agentInFront('t', 'claude', o('', { win: true })), false);
+  assert.equal(agentInFront('t', 'codex', o('', { win: true, hook: { state: 'idle' } })), false);
+});
+
+test('instructionText: nome de branch do repositório não leva $(...) nem crase para o texto colado', () => {
+  const t = instructionText({ parte: { titulo: 'a', instrucao: 'faça a parte', arquivos: [] }, n: 1, total: 2, branch: 'bancada/x', base: 'main$(touch${IFS}/tmp/x)`id`', titulo: 't' });
+  assert.ok(!/[$`]/.test(t.split('Sua parte')[0] + t.split('Ao terminar')[1]), t);
+  assert.ok(t.includes('maintouchIFS/tmp/xid'));
 });

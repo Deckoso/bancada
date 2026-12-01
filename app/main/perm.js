@@ -60,7 +60,9 @@ function describeRaw(tool, input) {
 
 // sugestões de permissão do próprio Claude (devolvidas como updatedPermissions no "sempre nesta sessão"): só a forma conhecida e
 // SÓ as de destino "session" — uma sugestão para userSettings/projectSettings/localSettings gravaria no disco do usuário
-function okRule(r) { return !!r && typeof r === 'object' && typeof r.toolName === 'string' && typeof r.ruleContent === 'string' && r.ruleContent.trim().length > 0; }
+// regra só de curinga (Bash(*), Read(**), WebFetch(domain:*)) vale a ferramenta inteira: tratada como regra sem conteúdo
+const ONLY_WILDCARD = (c) => /^[\s*.:/\\~]*$/.test(String(c).replace(/^\s*domain:/i, ''));
+function okRule(r) { return !!r && typeof r === 'object' && typeof r.toolName === 'string' && typeof r.ruleContent === 'string' && r.ruleContent.trim().length > 0 && !ONLY_WILDCARD(r.ruleContent); }
 function okDir(d) {
   if (typeof d !== 'string' || d.length < 2 || plat_isNet(d)) return false;
   const pth = /^[A-Za-z]:[\\/]/.test(d) ? path.win32 : path.posix;

@@ -56,3 +56,13 @@ test('tudo que o glossário/diff põe na tela passa pelo help-texts e pelo ajuda
   const d = build({ win: false, host: 'Mac', files: 'Finder', terminal: 'Terminal do Mac', shotKey: '', voiceKey: '', attnKey: '' });
   for (const m of src.matchAll(/'data-help': '(mudou-[a-z-]+)'/g)) assert.ok(d[m[1]], m[1]);
 });
+
+// pentest 2026-12-01: o código de um repositório baixado vai citado no pedido colado no terminal: nada de bidi, largura zero
+// ou controle C1 (o texto mostrado seria diferente do colado)
+test('pedido com comentários: tira C1, bidi, largura zero e separadores de linha do código citado e do comentário', () => {
+  const D = require('../../app/renderer/diff-comments.js');
+  const sujo = 'ok\u202eevil\u200b\u0085\u2028x\u00adz\ufeff';
+  const out = D.buildRequest(D.addComment([], { path: 'a\u202e.js', line: 1, code: '+' + sujo, text: sujo }));
+  assert.ok(!/[\u0080-\u009f\u00ad\u200b-\u200f\u2028\u2029\u202a-\u202e\ufeff]/.test(out), JSON.stringify(out));
+  assert.ok(out.includes('ok') && out.includes('evil'));
+});

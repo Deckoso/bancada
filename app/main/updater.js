@@ -558,7 +558,11 @@ class Updater {
   get auto() { return this.kv.get('update_auto', true) !== false; }
   set(patch) { this.st = { ...this.st, ...patch, current: this.current };
     for (const k of ['warning', 'held', 'signed']) if (!(k in patch)) delete this.st[k];
-    if (patch.state === 'error') this.installing = false;   // L-1: uma instalação que falhou não deixa o "instalando" preso if (patch.state && patch.state !== 'downloading') delete this.st.pct; if (patch.state && patch.state !== 'error' && patch.state !== 'manual') { delete this.st.error; delete this.st.kind; }
+    if (patch.state === 'error') this.installing = false;   // L-1: uma instalação que falhou não deixa o "instalando" preso
+    // pentest 2026-12-01: estas limpezas estavam na mesma linha do comentário acima e não rodavam (erro antigo ficava na tela)
+    if (patch.state && patch.state !== 'downloading') delete this.st.pct;
+    if (patch.state && patch.state !== 'error' && patch.state !== 'manual') { delete this.st.error; delete this.st.kind; }
+    if (patch.state === 'error' && !('kind' in patch)) delete this.st.kind;   // erro sem tipo não herda o tipo de um erro anterior
     // guarda a versão pronta: se a Bancada fechar antes de instalar, na próxima abertura ela volta a aparecer
     if (patch.state === 'ready' && patch.version) { try { this.kv.set('update_pending', patch.version); } catch {} }
     this.onChange(this.status()); }
@@ -653,7 +657,7 @@ class Updater {
       this.winReady = null;
       if (file) { try { fs.rmSync(file, { force: true }); } catch {} }
       if (this.log) this.log.error('atualização', `${why}: arquivo apagado, nada será instalado`);
-      this.set({ state: 'error', error: 'o arquivo baixado não confere com o manifesto assinado e foi descartado' });
+      this.set({ state: 'error', error: 'o arquivo baixado não confere com o manifesto assinado e foi descartado', kind: 'seguranca' });
       return false;
     };
     if (!exp) return refuse('download sem manifesto assinado');

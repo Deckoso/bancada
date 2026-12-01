@@ -3,11 +3,11 @@
 'use strict';
 // Segurança: um .git/config de repositório baixado pode mandar o git rodar programa (fsmonitor, filtro, gpg…) num simples
 // status/log; a Bancada roda git sozinha em toda pasta de projeto → git-safe confere a config antes e pausa se for o caso.
-const { SAFE_GIT, check: gitSafe } = require('./git-safe');
+const { SAFE_GIT, BIN_CWD, check: gitSafe } = require('./git-safe');
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
-const { resolveInside } = require('./files');
+const { resolveInside, readHead } = require('./files');
 
 const MAX_DIFF = 1024 * 1024;
 const MAX_ENTRIES = 2000;
@@ -21,7 +21,6 @@ function noHooksEnv(env) {
   return env;
 }
 // pasta do executável: nunca conteúdo de projeto (no Windows um git.exe na pasta atual seria achado primeiro — LC-WIN-01)
-const BIN_CWD = path.dirname(process.execPath);
 
 function run(root, args, { timeout = 8000, maxBuffer = 4 * 1024 * 1024, input, hooks = false } = {}) {
   const safe = gitSafe(root);
@@ -73,10 +72,11 @@ async function diff(root, rel) {
   if (!entry) return { text: '', note: 'sem mudanças neste arquivo' };
   if (entry.code === '?' || (entry.code === 'A' && !(await run(root, ['rev-parse', '--verify', 'HEAD'])).ok)) {
     // arquivo novo: mostra o conteúdo inteiro como adicionado
-    let buf; try { buf = fs.readFileSync(abs); } catch { return { text: '', note: 'não deu para ler o arquivo' }; }
+    // só o começo (MAX_DIFF) e só arquivo comum: FIFO não trava, arquivo de gigabytes não vai inteiro para a memória
+    let buf, size; try { ({ buf, size } = readHead(abs, MAX_DIFF)); } catch { return { text: '', note: 'não deu para ler o arquivo' }; }
     if (buf.subarray(0, 8192).includes(0)) return { text: '', note: 'arquivo binário novo' };
-    const body = buf.subarray(0, MAX_DIFF).toString('utf8');
-    return { text: `--- /dev/null\n+++ b/${rel}\n` + body.split('\n').map(l => '+' + l).join('\n'), truncated: buf.length > MAX_DIFF, code: entry.code };
+    const body = buf.toString('utf8');
+    return { text: `--- /dev/null\n+++ b/${rel}\n` + body.split('\n').map(l => '+' + l).join('\n'), truncated: size > MAX_DIFF, code: entry.code };
   }
   const r = await run(root, ['diff', 'HEAD', '--no-ext-diff', '--no-textconv', '--no-color', '--', rel], { maxBuffer: MAX_DIFF * 2 });
   let text = r.out;

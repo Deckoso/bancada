@@ -248,7 +248,7 @@ class AskBroker {
     let n = 0;
     for (const t of texts) {
       const k = t.trim().toLowerCase(); if (!k || have.has(k)) continue;
-      this.store.createItem({ project_id: project, text: t.trim(), type: 'pending' }); have.add(k); n++;
+      this.store.createItem({ project_id: project, text: t.trim(), type: 'pending', src: 'user' }); have.add(k); n++;   // "Adiar": a pessoa escolheu no cartão
     }
     if (n) this.onItems(project);
     return n;

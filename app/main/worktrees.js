@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
-const { SAFE_GIT, check: gitSafe, PAUSED_MSG } = require('./git-safe');
+const { SAFE_GIT, BIN_CWD, check: gitSafe, PAUSED_MSG } = require('./git-safe');
 const plat = require('./platform');
 
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -84,7 +84,7 @@ class Worktrees {
     const pre = [...SAFE_GIT, ...(write ? ['-c', `core.hooksPath=${this.noHooks}`] : []), '-C', dir];
     const e = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true', GIT_MERGE_AUTOEDIT: 'no', ...(write ? {} : { GIT_OPTIONAL_LOCKS: '0' }), ...(env || {}) };
     return new Promise((resolve) => {
-      const p = execFile('git', [...pre, ...args], { timeout, maxBuffer, env: e },
+      const p = execFile('git', [...pre, ...args], { cwd: BIN_CWD, windowsHide: true, timeout, maxBuffer, env: e },
         (err, stdout, stderr) => resolve({ ok: !err, out: String(stdout || ''), err: String(stderr || (err && err.message) || '') }));
       if (input != null) p.stdin.end(input);
     });

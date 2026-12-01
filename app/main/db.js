@@ -220,6 +220,11 @@ function open(file) {
     db.pragma(`user_version = ${i + 1}`);
     db.exec('COMMIT');
   }
+  // pentest 2026-12-01 (F-006 = A para o que JÁ existe): origem do item. 'user' = a pessoa escreveu; 'approved' = texto da IA
+  // aprovado num cartão. NULL = anotado antes da 1.0 (a ferramenta de pendências gravava sem cartão desde a v0.4): pendência
+  // assim não entra no contexto de abertura até a pessoa aprovar o cartão "pendência antiga". (Fora da lista: coluna nova
+  // não tem "IF NOT EXISTS" e as migrações precisam poder rodar de novo.)
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('items') WHERE name='src'").get()) db.exec('ALTER TABLE items ADD COLUMN src TEXT');
   return new Store(db);
 }
 
@@ -341,7 +346,7 @@ class Store {
   }
   getItem(id) { return rowOut(this.db.prepare('SELECT * FROM items WHERE id=?').get(id)); }
 
-  createItem({ project_id = 'inbox', text, type = 'note', remind_at = null, created_at, history, tags, state, pinned, sent_at, id }) {
+  createItem({ project_id = 'inbox', text, type = 'note', remind_at = null, created_at, history, tags, state, pinned, sent_at, id, src = null }) {
     if (!text || !String(text).trim()) throw new Error('texto vazio');
     if (!TYPES.includes(type)) throw new Error('tipo inválido');
     if (!this.getProject(project_id)) project_id = 'inbox';
@@ -349,11 +354,11 @@ class Store {
     const iid = id || uid();
     const c = created_at || t;
     const pos = this.db.prepare('SELECT COALESCE(MAX(position),0)+1 p FROM items WHERE project_id=?').get(project_id).p;
-    this.db.prepare(`INSERT INTO items (id,project_id,text,type,state,pinned,tags,history,position,remind_at,sent_at,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    this.db.prepare(`INSERT INTO items (id,project_id,text,type,state,pinned,tags,history,position,remind_at,sent_at,created_at,updated_at,src)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       iid, project_id, String(text), type, state || 'active', pinned ? 1 : 0,
       JSON.stringify(tags || parseTags(text)), JSON.stringify(history || [{ at: c, from: '—', to: type }]),
-      pos, remind_at, sent_at || null, c, t);
+      pos, remind_at, sent_at || null, c, t, src === 'user' || src === 'approved' ? src : null);
     this.touch(project_id, t);
     this.outbox('items', iid, t);
     return this.getItem(iid);

@@ -61,6 +61,11 @@ class Denials {
     let what = d.input ? describeInput(tool, d.input) : '';
     what = plain(what).replace(/\s+/g, ' ').trim();
     if (what.length > MAX_WHAT) what = what.slice(0, MAX_WHAT - 1) + '…';
+    // a frase "eu autorizo" cita a ação: só o comando (nunca a descrição que a IA escreveu junto, que viraria fala da pessoa)
+    // e só se couber inteiro na frase — autorizar um começo cortado faria o Claude repetir o comando todo como autorizado
+    let allowWhat = d.input ? (tool === 'Bash' ? plain(d.input.command) : plain(describeInput(tool, d.input))) : '';
+    allowWhat = allowWhat.replace(/\s+/g, ' ').trim();
+    const allowOk = allowWhat.length <= MAX_ALLOW_LINE;
     const why = explain(d.reason);
     // a mesma ação barrada de novo (o Claude insiste): um cartão só, com contagem
     for (const c of this.open.values()) if (c.term === term && c.tool === tool && c.what === what) { c.count++; c.at = this.now(); this.touch(); return c.id; }
@@ -69,7 +74,7 @@ class Denials {
     if (this.open.size >= MAX_OPEN) this.open.delete([...this.open.values()].sort((a, b) => a.at - b.at)[0].id);
     const id = 'd' + crypto.randomBytes(6).toString('hex');
     const inf = this.info(term) || {};
-    this.open.set(id, { id, term, project: inf.project || null, tool, what, why, count: 1, at: this.now() });
+    this.open.set(id, { id, term, project: inf.project || null, tool, what, allowWhat: allowOk ? allowWhat : '', allowOk, why, count: 1, at: this.now() });
     this.touch();
     return id;
   }
@@ -79,7 +84,7 @@ class Denials {
   list() {
     this.sweep();
     const canAllow = this.level() === 'intermediario';
-    return [...this.open.values()].sort((a, b) => a.at - b.at).map(c => ({ ...c, canAllow, say: canAllow ? this.allowText(c) : null }));
+    return [...this.open.values()].sort((a, b) => a.at - b.at).map(c => ({ ...c, canAllow: canAllow && c.allowOk, say: canAllow && c.allowOk ? this.allowText(c) : null }));
   }
 
   dismiss(id) {
@@ -89,12 +94,13 @@ class Denials {
   }
 
   // a frase colada é a que o cartão mostra: "Eu autorizo, só desta vez: <ferramenta>: <ação>. Pode tentar de novo."
-  allowText(c) { return `Eu autorizo, só desta vez, que você faça isto: ${c.tool}${c.what ? ': ' + c.what.slice(0, MAX_ALLOW_LINE) : ''}. Pode tentar de novo.`; }
+  allowText(c) { return `Eu autorizo, só desta vez, que você faça isto: ${c.tool}${c.allowWhat ? ': ' + c.allowWhat : ''}. Pode tentar de novo.`; }
   allowOnce(id) {
     if (this.level() !== 'intermediario') throw err('no nível iniciante a Bancada não deixa passar o que o verificador barrou', 'FORBIDDEN');
     if (!ID_RE.test(String(id))) throw err('cartão inválido', 'INVALID');
     const c = this.open.get(String(id));
     if (!c) throw err('esse cartão já foi fechado', 'GONE');
+    if (!c.allowOk) throw err('a ação é longa demais para autorizar por uma frase: se quiser, autorize você mesmo no terminal', 'TOO_LONG');
     const text = this.allowText(c);
     if (!this.paste(c.term, text)) throw err('o Claude não está aberto neste terminal: nada foi enviado', 'NO_CLAUDE');
     this.open.delete(c.id); this.touch();

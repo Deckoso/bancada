@@ -3,7 +3,10 @@
 'use strict';
 (function () {
   const MAX_COMMENTS = 40, MAX_TEXT = 400, MAX_CODE = 80;
-  const clean = (s, n) => { s = String(s == null ? '' : s).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+  // controles C0/C1, separadores de linha, bidi, largura zero e hífen invisível (código de um repositório baixado pode trazer
+  // texto que aparece diferente do que vai colado no terminal) — mesmo conjunto do cartão de permissão (perm.js)
+  const INVIS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2069\ufeff]/g;
+  const clean = (s, n) => { s = String(s == null ? '' : s).replace(INVIS, ' ').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 
   // texto do `git diff` → uma entrada por linha, com o número no arquivo novo (newNo) e no antigo (oldNo)
   // kind: head | hunk | add | del | ctx | meta

@@ -26,13 +26,13 @@ const compat = require('./claude-compat');             // v1.0 perm: eventos e m
 const { frameOk } = require('./ipc-guard');             // v1.0 perm
 const { PendingAlert } = require('./pending-alert');     // v1.0 perm: selo, pulo do Dock e repetição a cada 2 min
 const { Denials } = require('./denials');               // v1.0 perm: cartão "a IA foi barrada" (modo automático)
-const { Approvals } = require('./approvals');           // v1.0 perm: propostas da IA que a pessoa aprova num cartão
+const { Approvals, proposeLegacyPendings } = require('./approvals');           // v1.0 perm: propostas da IA que a pessoa aprova num cartão
 const { AttentionSources } = require('./attention-sources');   // v0.9 permissão (fonte da fila "Quem precisa de mim")
 const { AttentionHub } = require('./attention-hub');   // v0.9 atenção: fila, resumo em lote, agentes demais, esfriando
 const { NotifyGate } = require('./notify-gate');       // v0.9 atenção: Modo foco
 const { Retomar } = require('./retomar');                // v1.0 retomar: onde parei, decisões, lembretes
 const { Production } = require('./production');          // v1.0 dash: painel de produção
-const { Orq } = require('./orq');                        // v1.0 orq: Tarefa dividida entre agentes
+const { Orq, agentInFront } = require('./orq');                        // v1.0 orq: Tarefa dividida entre agentes
 const { AiTools, IDS: AI_IDS, firstProjectDir } = require('./ai-tools');
 const files = require('./files');
 const links = require('./links');
@@ -479,7 +479,7 @@ function registerIpc() {
   handle('projects:setActive', (id) => { activeProjectId = store.getProject(v.id(id)) ? id : 'inbox'; if (hub) hub.recordVisit(activeProjectId); if (gate) gate.signal('switch'); return true; });   // v0.9 atenção: visita + trocar de projeto é pausa
 
   handle('items:list', (pid, opts) => store.listItems(v.id(pid), { includeArchived: !!(opts && opts.includeArchived) }));
-  handle('items:create', (it) => { const r = store.createItem(v.itemCreate(it)); send('data:changed', { kind: 'items', project_id: r.project_id }); return r; });
+  handle('items:create', (it) => { const r = store.createItem({ ...v.itemCreate(it), src: 'user' }); send('data:changed', { kind: 'items', project_id: r.project_id }); return r; });
   handle('items:update', (id, patch) => store.updateItem(v.id(id), v.itemPatch(patch)));
   handle('items:delete', (id) => store.deleteItem(v.id(id)));
   handle('items:today', (date) => store.listToday(v.date(date)));
@@ -522,7 +522,7 @@ function registerIpc() {
       const chatRow = chats && row.project_id === CHAT_PROJECT ? store.getChat(row.id) : null;
       if (chatRow) chats.prepareOpen();
       // v0.9 sinais: contexto de abertura (onde parei + próximo passo + pendências) que o hook SessionStart entrega ao Claude
-      if (row.startup === 'bancada:claude' && !chatRow) { try { openingContext.prepareForTerminal(store, project, row.id); if (approvals) openingContext.proposeUntrusted(approvals, project, row.id); /* v1.0 perm */ } catch (e) { log.warn('main', 'contexto de abertura: ' + errText(e)); } }
+      if (row.startup === 'bancada:claude' && !chatRow) { try { openingContext.prepareForTerminal(store, project, row.id); if (approvals) { openingContext.proposeUntrusted(approvals, project, row.id); proposeLegacyPendings(approvals, store, project.id, row.id); } /* v1.0 perm */ } catch (e) { log.warn('main', 'contexto de abertura: ' + errText(e)); } }
       seenTerm(row.id);   // v0.9 permissão: abrir o terminal = ver
       if (row.startup === 'bancada:claude') await syncClaudeVersion();   // v1.0 perm: hooks e modo conforme a versão instalada (cache: instantâneo)
       const spec = launchSpec({ store, terminal: row, project: chatRow ? store.getProject(CHAT_PROJECT) : project, workDir: task ? task.path : null, isolated: !!task, task, promptDir: path.join(USER_DIR, 'foco'), hooksSettings: hooks.settingsFile,
@@ -588,7 +588,10 @@ function registerIpc() {
     return retomar.onde(id, last);
   });
   handle('retomar:ondeFechar', (pid) => retomar.ondeFechar(pidOk(pid)));
-  handle('retomar:ondeAprovar', (pid) => retomar.ondeAprovar(pidOk(pid)));
+  handle('retomar:ondeAprovar', (pid, vistos) => {   // vistos: o texto que o cartão mostrou (só strings curtas)
+    const o = {}; if (vistos && typeof vistos === 'object') for (const k of ['where_stopped', 'next_step']) if (typeof vistos[k] === 'string') o[k] = vistos[k].slice(0, 700);
+    return retomar.ondeAprovar(pidOk(pid), o);
+  });
   handle('decisoes:list', (o) => { o = o || {}; return retomar.listDecisoes({ projeto: o.projeto ? pidOk(o.projeto) : null, busca: o.busca == null ? '' : v.text(o.busca, 80) }); });
   handle('decisoes:criar', (o) => { o = o || {}; return retomar.criarDecisao({ texto: v.text(o.texto, 400), porque: o.porque == null ? '' : v.text(o.porque, 800), projeto: pidOk(o.projeto) }); });
   handle('decisoes:apagar', (id) => retomar.apagarDecisao(v.id(id)));
@@ -947,7 +950,7 @@ function registerIpc() {
 
   handle('capture:submit', ({ text, type }) => {
     const r = routeCapture(v.text(text, 20000));
-    const item = store.createItem({ project_id: r.project_id, text: r.text, type: ['note', 'idea', 'prompt', 'reminder'].includes(type) ? type : 'note' });
+    const item = store.createItem({ project_id: r.project_id, text: r.text, type: ['note', 'idea', 'prompt', 'reminder'].includes(type) ? type : 'note', src: 'user' });
     send('data:changed', { kind: 'items', project_id: item.project_id });
     return { id: item.id, project: projectLabel(item.project_id) };
   });
@@ -1169,9 +1172,10 @@ app.whenReady().then(() => {
   // v1.0 orq: a IA das partes é a que estiver instalada; o painel e a entrega da instrução acompanham os hooks do Claude
   orq = new Orq({ store, worktrees, chatProject: CHAT_PROJECT, send: (ch, d) => send(ch, d), open: (p) => sendLocal('orq:open', p),
     engines: () => [['claude', 'Claude', 'claude'], ['codex', 'Codex', 'codex'], ['agy', 'Google (agy)', 'google']].filter(([, , bin]) => !!ai.find(bin)).map(([id, label]) => ({ id, label })),
-    level: () => levelState((k, d) => store.kvGet(k, d)).level || 'intermediario',
+    level: () => levelState((k, d) => store.kvGet(k, d)).level || 'iniciante',   // sem nível escolhido: sem Enter automático (como o resto do app)
     hookState: (id) => { const s = hooks.get(id); return s ? s.state : null; },
     ptyAlive: (id) => ptys.terms.has(id), paste: (id, text) => ptys.paste(id, text), write: (id, data) => ptys.write(id, data),
+    programOk: (id, engine) => agentInFront(id, engine, { foreground: (x) => ptys.foreground(x), alive: (x) => ptys.terms.has(x), hookOf: (x) => hooks.get(x), win: plat.IS_WIN }),
     screen: (id) => { const t = ptys.terms.get(id); return t ? { tail: t.tail } : null; },
     closeTerm: (id) => { hooks.reset(id); ptys.kill(id); store.removeTerminal(id); } });
   { const os_ = hooks.onState; hooks.onState = (st) => { os_.call(hooks, st); orq.touch(st && st.id); }; }   // o painel acompanha trabalhando/esperando/pronta
