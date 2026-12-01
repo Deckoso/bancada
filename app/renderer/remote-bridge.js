@@ -128,6 +128,8 @@
     // v1.0 perm: propostas da IA (guardar/editar/descartar) também no celular
     denials: { list: call('denials:list'), dismiss: call('denials:dismiss'), allowOnce: null, onChanged: on('denials:changed') },
     approvals: { list: call('approvals:list'), approve: call('approvals:approve'), discard: call('approvals:discard'), onChanged: on('approvals:changed') },
+    system: null,   // v1.0 cel E10: checar/instalar ferramentas é só no computador
+    cel: { pedirTarefa: call('cel:pedirTarefa') },   // v1.0 cel: "Pedir tarefa" (só texto colado no terminal)
     onDataChanged: on('data:changed'),
     onMorning: on('morning:open'),
   };

@@ -3,6 +3,19 @@
 Versões mais novas no topo. Os arquivos de cada versão ficam na página de
 [versões (Releases)](https://github.com/Deckoso/bancada/releases), com o `SHA256SUMS.txt` para conferir.
 
+## 1.0.0 (em preparação)
+
+<!-- v1.0 cel -->
+**Celular e primeiros passos**
+- **macOS 13 (Ventura) ou mais novo** é o mínimo (o Electron 44+ não roda no macOS 12). A Checagem avisa em português se o Mac
+  for mais antigo.
+- **Ferramentas da Apple**: a Checagem confere se as ferramentas de linha de comando (que trazem o git) estão instaladas e
+  tem o botão **Instalar ferramentas da Apple**.
+- **Celular**: selo "N esperando você" com vibração, campo **Pedir tarefa** (toque no microfone do teclado para ditar; a
+  tarefa é colada no terminal, sem Enter no nível iniciante), guia de uso fora de casa pela VPN e aviso na tela de pareamento
+  se a conexão é pelo Tailscale. Veja `docs/CELULAR.md`.
+<!-- v1.0 cel (fim) -->
+
 ## 0.9.0 — 30/11/2026
 
 > Chega sozinha para quem tem a 0.8.0 (atualização automática). Projetos, notas e ajustes continuam.

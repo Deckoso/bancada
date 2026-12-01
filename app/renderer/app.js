@@ -77,6 +77,8 @@
     if (window.DenialsUI) window.DenialsUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v1.0 perm: IA barrada
     if (window.ApprovalsUI) window.ApprovalsUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v1.0 perm: sugestões da IA para guardar
     if (window.ProductionUI) window.ProductionUI.init({ goProject: (pid) => go('project', pid) });   // v1.0 dash
+    if (window.AcabouUI && window.AcabouUI.init) window.AcabouUI.init({ state: (id) => S.cst[id] || null, hhmm });   // v1.0 cel T10.4
+    if (window.CelUI) window.CelUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v1.0 cel: selo e "Pedir tarefa" (só no celular)
     // v0.9 atenção: painel "Quem precisa de mim", Modo foco, resumo em lote, agentes demais e "esfriando"
     if (window.AttentionUI) window.AttentionUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid), goProject: (pid) => go('project', pid), onCooling: () => renderSide() });
     // v0.8: 🎤 no cabeçalho do painel (o texto cai no terminal sem Enter)
@@ -514,7 +516,7 @@
       stateOf(id) ? h('span', { class: `pane-state st-${stateOf(id)}`, text: stateLabel(id) }) : null,
       m && taskOf(m.t) ? taskChip(taskOf(m.t)) : null,   // v0.9 tarefa isolada
       modeChip(id),   // v1.0 perm
-      h('span', { class: 'pane-extras' }, urlChips(id), ctxChip(id), window.CameraUI ? window.CameraUI.button(id) : null, window.VoiceUI ? window.VoiceUI.button(id) : null,
+      h('span', { class: 'pane-extras' }, urlChips(id), ctxChip(id), window.AcabouUI && window.AcabouUI.button ? window.AcabouUI.button(id) : null, window.CameraUI ? window.CameraUI.button(id) : null, window.VoiceUI ? window.VoiceUI.button(id) : null,
         n > 1 ? h('button', { 'data-help': 'fechar-painel', class: 'pane-x', title: 'Fechar painel (o terminal continua rodando na aba)', onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); closePane(id); } }, '×') : null));
   }
 
@@ -1627,6 +1629,13 @@
         paint();
       } });
       box.appendChild(h('label', { class: 'field check' }, toggle, h('span', { text: st.running ? `Ligado em ${st.url} · ${st.clients} aparelho(s) conectado(s)` : st.enabled ? `Ligado, esperando o Tailscale${st.tailscale ? '' : ` (desligado neste ${HOST})`}` : 'Desligado' })));
+      // v1.0 cel (T9.3): a conexão é pelo Tailscale (VPN própria, 100.64.0.0/10)? E o guia de "usar fora de casa"
+      if (st.running) box.appendChild(h('p', { class: 'small', text: st.viaTailscale ? `✅ Conexão pelo Tailscale (${st.ip}): só os seus aparelhos entram, de casa ou de fora.` : `⚠️ Este endereço (${st.ip}) não é do Tailscale. Só pareie se você sabe o que está fazendo.` }));
+      box.appendChild(h('details', { class: 'small' }, h('summary', { 'data-help': 'Passo a passo para usar a Bancada no celular fora de casa, pela sua VPN (Tailscale), sem abrir nenhuma porta.', text: 'Como usar fora de casa (pela sua VPN)' }),
+        h('ol', {}, h('li', { text: `Instale o Tailscale no ${HOST} e no celular (loja de apps) e entre com a mesma conta nos dois.` }),
+          h('li', { text: `Deixe o ${HOST} ligado e acordado, com o Tailscale conectado.` }),
+          h('li', { text: 'No celular, ligue o Tailscale (de qualquer rede: 4G, Wi-Fi do trabalho…) e abra o endereço da Bancada ou leia o QR daqui.' }),
+          h('li', { text: 'Nada fica aberto na internet: o Tailscale cria um túnel privado só entre os seus aparelhos.' }))));
       if (st.running) {
         const qrBox = h('div', { class: 'qr' });
         box.append(h('div', { class: 'row wrap' }, h('button', { 'data-help': 'celular-parear', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
@@ -1672,7 +1681,8 @@
   function aiSection({ after } = {}) {
     const box = h('div', { class: 'ai-cards' });
     const shellBox = h('div', { class: 'ai-shell' });
-    const wrap = h('div', {}, box, shellBox);
+    const sysBox = window.SistemaUI && !window.__REMOTE ? window.SistemaUI.build() : null;   // v1.0 cel E10: macOS 13+ e ferramentas da Apple
+    const wrap = h('div', {}, sysBox, box, shellBox);
     let busy = false;
 
     const card = (st) => {
@@ -1727,7 +1737,7 @@
       let list = [];
       try { list = await B.ai.status(); } catch (e) { clear(box).appendChild(h('p', { class: 'danger small', text: e.message })); return; }
       clear(box).appendChild(checkSummary(list)); for (const st of list) box.appendChild(card(st));
-      if (full) paintShell();
+      if (full) { paintShell(); if (sysBox) sysBox.refresh(); }
     };
     paint(); paintShell();
     return wrap;
@@ -1796,7 +1806,17 @@
   }
 
   // Passo 1 de quem está começando: instalar/conectar pelo menos uma IA
-  function starterAi() {
+  // v1.0 cel (T10.3): um passo por vez (instalar → entrar → abrir a 1ª conversa), cada um com "O que é isso?"
+  async function starterAi() {
+    if (window.PrimeiraUI) {
+      let list = []; try { list = await B.ai.status(); } catch {}
+      modal((c, close) => {
+        c.classList.add('wide');
+        c.append(...window.PrimeiraUI.render({ UI: window.UI, list, aiSection: () => aiSection({ after: starterAi }), perm: window.UI.PERM_TEXT,
+          onBack: () => { close(); welcome(); }, onRecheck: () => { close(); starterAi(); }, onOpen: async () => { close(); await starterProject(); } }));
+      });
+      return;
+    }
     modal((c, close) => {
       c.classList.add('wide');
       const next = h('button', { class: 'aurora-btn aurora-btn--primary', onclick: async () => { close(); await starterProject(); } }, 'Continuar');
@@ -1826,7 +1846,7 @@
     go('project', p.id);
     const sumOn = h('input', { type: 'checkbox' });
     modal((c, close) => {
-      c.append(h('h2', { text: '2 de 2 · Pronto!' }),
+      c.append(h('h2', { text: 'Pronto!' }),
         h('p', { class: 'small', text: `A pasta "Meu primeiro projeto" está em Documentos › Bancada, e o ${ready.name} já está aberto nela.` }),
         h('p', { class: 'small amber-text', text: ready.id === 'claude'
           ? 'Na primeira vez ele pergunta, em inglês, se você confia na pasta. Aperte a seta ↓ para "Yes, I trust this folder" e depois Enter. (Só Enter direto fecha o Claude; se acontecer, aperte Enter de novo para reabrir.)'

@@ -81,4 +81,25 @@ function shotCheckup(perm, { win = false } = {}) {
   return { ready: true, steps: [{ key: 'screen', ok: null, text: 'O sistema pede a permissão de Gravação de Tela no 1º recorte (📷). Depois de liberar, feche e abra a Bancada.' }] };
 }
 
-module.exports = { checkup, voiceCheckup, shotCheckup, CLAUDE_PAID, SUGGEST_CODEX };
+// v1.0 cel (E10/T0.5, T10.1): Checagem do computador. Mac: macOS 13+ (o Electron 44+ não roda no 12) e Command Line Tools da Apple
+// (`xcode-select -p`; sem elas o git não funciona). `run(cmd, args)` é injetado (execFile com array, nunca shell) e rejeita se o programa falha.
+// release = os.release() (Darwin 22 = macOS 13). fix: 'xcode' → botão "Instalar ferramentas da Apple".
+const MIN_DARWIN = 22;
+const MACOS_OF_DARWIN = { 21: '12 (Monterey)', 20: '11 (Big Sur)', 19: '10.15 (Catalina)' };
+async function systemCheckup({ platform = process.platform, release = '', run } = {}) {
+  if (platform !== 'darwin') return { na: true, ready: true, steps: [] };
+  const major = parseInt(String(release).split('.')[0], 10);
+  if (Number.isFinite(major) && major < MIN_DARWIN) {
+    const nome = MACOS_OF_DARWIN[major] || 'mais antigo que o 12';
+    return { ready: false, unsupported: true, steps: [{ key: 'macos', ok: false, text: `Seu Mac está no macOS ${nome}, e esta Bancada precisa do macOS 13 (Ventura) ou mais novo.`, hint: 'Atualize o macOS em Ajustes do Sistema → Geral → Atualização de Software (se o seu Mac permitir) e abra a Bancada de novo.' }] };
+  }
+  const steps = [{ key: 'macos', ok: true, text: 'macOS compatível (13 ou mais novo)' }];
+  let tools = null;
+  try { await run('xcode-select', ['-p']); tools = true; } catch (e) { tools = e && e.code === 'ENOENT' ? null : false; }
+  if (tools === true) steps.push({ key: 'tools', ok: true, text: 'Ferramentas da Apple instaladas (o git funciona)' });
+  else if (tools === false) steps.push({ key: 'tools', ok: false, text: 'As ferramentas de linha de comando da Apple não estão instaladas. Elas trazem o git, que a Bancada e as IAs usam para guardar e comparar o seu trabalho.', hint: 'Clique em Instalar ferramentas da Apple. O sistema abre a janela oficial e baixa sozinho (alguns minutos, sem custo).', fix: 'xcode' });
+  else steps.push({ key: 'tools', ok: null, text: 'Não deu para conferir as ferramentas da Apple agora.' });
+  return { ready: steps.every(x => x.ok !== false), steps };
+}
+
+module.exports = { checkup, voiceCheckup, shotCheckup, systemCheckup, CLAUDE_PAID, SUGGEST_CODEX };

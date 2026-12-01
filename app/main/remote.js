@@ -110,6 +110,11 @@ const REMOTE_OK = new Set([
   // v1.0 dash: painel de Produção, só leitura (números do banco, do git e da barra de status; nada é escrito nem aberto)
   'production:snapshot',
 ]);
+// v1.0 cel (T9.2): "Pedir tarefa" do celular. Só cola texto (validado em cel.js: tamanho, sem controles) no terminal da IA do projeto;
+// Enter só no nível intermediário e só quando o botão "Enviar já" pede. Faz o mesmo que digitar no terminal, nada além.
+REMOTE_OK.add('cel:pedirTarefa');
+// v1.0 cel E10: checar/instalar ferramentas do computador é do computador
+BLOCKED.add('system:checkup'); BLOCKED.add('system:installTools');
 // v0.9 permissão: o celular só responde com (id do pedido, "allow" | "deny") — nada de "always" nem argumento a mais
 const PERM_ID_RE = /^[A-Za-z0-9_-]{1,80}~p\d{9,13}-\d{1,10}$/;
 function permArgsBad(args) {
@@ -131,7 +136,7 @@ const isLoginTerm = (m) => /^(pty:|terminals:(archive|unarchive|remove|save|newC
 // Arquivos que a página remota pode baixar (lista fechada; nada de caminho vindo do cliente)
 const STATIC = {
   '/': 'index.html', '/index.html': 'index.html', '/styles.css': 'styles.css', '/dom.js': 'dom.js', '/dnd.js': 'dnd.js',
-  '/terminals.js': 'terminals.js', '/layout.js': 'layout.js', '/files-panel.js': 'files-panel.js', '/asks-ui.js': 'asks-ui.js', '/office-model.js': 'office-model.js', '/voice-gesture.js': 'voice-gesture.js', '/voice-ui.js': 'voice-ui.js', '/camera-ui.js': 'camera-ui.js', '/github-ui.js': 'github-ui.js', '/activity-ui.js': 'activity-ui.js', '/app.js': 'app.js', '/remote-bridge.js': 'remote-bridge.js', '/mobile.css': 'mobile.css', '/perm-ui.js': 'perm-ui.js', '/attention-ui.js': 'attention-ui.js', '/chat-ui.js': 'chat-ui.js', '/glossario.js': 'glossario.js', '/diff-comments.js': 'diff-comments.js', '/changes-ui.js': 'changes-ui.js', '/retomar-ui.js': 'retomar-ui.js', '/production-ui.js': 'production-ui.js',
+  '/terminals.js': 'terminals.js', '/layout.js': 'layout.js', '/files-panel.js': 'files-panel.js', '/asks-ui.js': 'asks-ui.js', '/office-model.js': 'office-model.js', '/voice-gesture.js': 'voice-gesture.js', '/voice-ui.js': 'voice-ui.js', '/camera-ui.js': 'camera-ui.js', '/github-ui.js': 'github-ui.js', '/activity-ui.js': 'activity-ui.js', '/app.js': 'app.js', '/remote-bridge.js': 'remote-bridge.js', '/mobile.css': 'mobile.css', '/perm-ui.js': 'perm-ui.js', '/attention-ui.js': 'attention-ui.js', '/chat-ui.js': 'chat-ui.js', '/glossario.js': 'glossario.js', '/diff-comments.js': 'diff-comments.js', '/changes-ui.js': 'changes-ui.js', '/retomar-ui.js': 'retomar-ui.js', '/production-ui.js': 'production-ui.js', '/cel-ui.js': 'cel-ui.js', '/sistema-ui.js': 'sistema-ui.js', '/acabou-ui.js': 'acabou-ui.js',
   '/vendor/xterm.js': 'vendor/xterm.js', '/vendor/xterm.css': 'vendor/xterm.css', '/vendor/addon-fit.js': 'vendor/addon-fit.js',
   '/vendor/addon-web-links.js': 'vendor/addon-web-links.js', '/vendor/addon-unicode11.js': 'vendor/addon-unicode11.js', '/vendor/aurora-tokens.css': 'vendor/aurora-tokens.css',
   '/office3d.js': 'office3d.js', '/md-view.js': 'md-view.js', '/vendor/three/three.module.js': 'vendor/three/three.module.js', '/vendor/three/three.core.js': 'vendor/three/three.core.js', '/vendor/three/OrbitControls.js': 'vendor/three/OrbitControls.js',
@@ -155,6 +160,14 @@ function tailscaleIp() {
   return null;
 }
 
+// v1.0 cel (T9.3): o endereço está na faixa do Tailscale (100.64.0.0/10)? A tela de pareamento mostra isso.
+function isTailnetIp(ip) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(ip || ''));
+  if (!m) return false;
+  const o = m.slice(1).map(Number);
+  return o.every(n => n <= 255) && o[0] === 100 && o[1] >= 64 && o[1] <= 127;
+}
+
 class Remote {
   constructor({ store, rendererDir, handlers, port, onClientsChange = () => {}, keepAwake = () => {}, ipProvider = tailscaleIp }) {
     this.store = store; this.dir = rendererDir; this.handlers = handlers; this.port = port || PORT_DEFAULT;
@@ -166,7 +179,7 @@ class Remote {
 
   status() {
     return { enabled: !!this.store.kvGet('remote_enabled', false), running: !!this.server, ip: this.ip, port: this.port,
-      url: this.ip ? `http://${this.ip}:${this.port}` : null, clients: this.clients.size, tailscale: !!this.ipProvider(),
+      url: this.ip ? `http://${this.ip}:${this.port}` : null, viaTailscale: isTailnetIp(this.ip), clients: this.clients.size, tailscale: !!this.ipProvider(),
       pairing: this.pairing && this.pairing.expires > Date.now() ? { expires: this.pairing.expires } : null };
   }
 
@@ -243,6 +256,7 @@ class Remote {
         // atualização é só do computador: o script nem vai para o celular
         .replace('<script src="update-ui.js"></script>\n', '')
         .replace('<script src="icon-ui.js"></script>\n', '')
+        .replace('<script src="app.js"></script>', '<script src="cel-ui.js"></script>\n<script src="app.js"></script>')   // v1.0 cel: só o celular tem o campo "Pedir tarefa"
         .replace('<script src="dom.js"></script>', `<script src="remote-bridge.js" data-host="${process.platform === 'win32' ? 'win32' : 'darwin'}"></script>\n<script src="dom.js"></script>`)
         .replace('<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="styles.css">\n<link rel="apple-touch-icon" href="/apple-touch-icon.png">\n<meta name="apple-mobile-web-app-title" content="Bancada">\n<link rel="stylesheet" href="mobile.css">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'));
     }
@@ -326,4 +340,4 @@ class Remote {
   }
 }
 
-module.exports = { Remote, tailscaleIp, BLOCKED, BLOCKED_PREFIX, REMOTE_OK, PORT_DEFAULT, isLoginTerm, permArgsBad, settingsArgsBad, REMOTE_SETTINGS };
+module.exports = { Remote, tailscaleIp, isTailnetIp, BLOCKED, BLOCKED_PREFIX, REMOTE_OK, PORT_DEFAULT, isLoginTerm, permArgsBad, settingsArgsBad, REMOTE_SETTINGS };

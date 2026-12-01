@@ -54,7 +54,8 @@ const { buildReport } = require('./diagnostic');
 const { Feedback } = require('./feedback');
 const statusMeter = require('./status');
 const { Voice, binPath: whisperBin, buildPrompt } = require('./voice');
-const { voiceCheckup, shotCheckup } = require('./checkup');
+const { voiceCheckup, shotCheckup, systemCheckup } = require('./checkup');
+const { createPedirTarefa } = require('./cel');   // v1.0 cel
 const { ScreenShot } = require('./screen-shot');
 // v0.9 recorte: recorte próprio (overlay por monitor) + regras puras (alvo, desfazer)
 const { SnipOverlay } = require('./snip-overlay');
@@ -599,6 +600,25 @@ function registerIpc() {
     return chats.create({ engine });
   });
   // v0.9 conversa (fim)
+  // v1.0 cel (T9.2): "Pedir tarefa" do celular. Texto validado em cel.js; cola no terminal; Enter só no intermediário e se pedido
+  handle('cel:pedirTarefa', createPedirTarefa({
+    store, ptys: { list: () => ptys.list(), paste: (i, t) => ptys.paste(i, t), write: (i, d) => ptys.write(i, d), lastOutput: (i) => ptys.lastOutput(i) },
+    newId: () => 't' + Math.random().toString(36).slice(2, 12),
+    level: () => levelState((k, d) => store.kvGet(k, d)).level,
+    chatTerminals: () => store.listTerminals(CHAT_PROJECT),
+    createChat: () => { const engine = ai.find('claude') || (!ai.find('codex') && !ai.find('google')) ? 'claude' : ai.find('codex') ? 'codex' : 'agy'; return chats.create({ engine }).terminal; },
+    startPty: (row) => handlers.get('pty:create')({ id: row.id, projectId: row.project_id, name: row.name }),
+  }));
+  // v1.0 cel (E10): Checagem do computador (macOS 13+, Command Line Tools) e o botão que abre o instalador OFICIAL da Apple
+  const runCmd = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, { timeout: 15000, windowsHide: true }, (err, out) => (err ? rej(err) : res(out))));
+  handle('system:checkup', () => systemCheckup({ platform: process.platform, release: os.release(), run: runCmd }));
+  handle('system:installTools', async () => {
+    if (process.platform !== 'darwin') throw Object.assign(new Error('só no Mac'), { code: 'INVALID' });
+    try { await runCmd('xcode-select', ['-p']); return { already: true }; } catch {}
+    try { await runCmd('/usr/bin/xcode-select', ['--install']); return { started: true }; }
+    catch (e) { if (/already installed/i.test(String(e && e.message))) return { already: true }; throw Object.assign(new Error('Não consegui abrir o instalador da Apple. Abra o Terminal e rode: xcode-select --install'), { code: 'ERR' }); }
+  });
+  // v1.0 cel (fim)
   handle('terminals:newConversation', (id) => { store.setTerminalSession(v.id(id), null); return true; });
   handle('terminals:reorder', (pid, ids) => { store.reorderTerminals(v.id(pid), v.idList(ids, 50)); return true; });
   handle('projects:reorder', (ids) => { store.reorderProjects(v.idList(ids, 200)); return true; });
