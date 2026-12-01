@@ -588,7 +588,10 @@ function registerIpc() {
     return retomar.onde(id, last);
   });
   handle('retomar:ondeFechar', (pid) => retomar.ondeFechar(pidOk(pid)));
-  handle('retomar:ondeAprovar', (pid) => retomar.ondeAprovar(pidOk(pid)));
+  handle('retomar:ondeAprovar', (pid, vistos) => {   // vistos: o texto que o cartão mostrou (só strings curtas)
+    const o = {}; if (vistos && typeof vistos === 'object') for (const k of ['where_stopped', 'next_step']) if (typeof vistos[k] === 'string') o[k] = vistos[k].slice(0, 700);
+    return retomar.ondeAprovar(pidOk(pid), o);
+  });
   handle('decisoes:list', (o) => { o = o || {}; return retomar.listDecisoes({ projeto: o.projeto ? pidOk(o.projeto) : null, busca: o.busca == null ? '' : v.text(o.busca, 80) }); });
   handle('decisoes:criar', (o) => { o = o || {}; return retomar.criarDecisao({ texto: v.text(o.texto, 400), porque: o.porque == null ? '' : v.text(o.porque, 800), projeto: pidOk(o.projeto) }); });
   handle('decisoes:apagar', (id) => retomar.apagarDecisao(v.id(id)));

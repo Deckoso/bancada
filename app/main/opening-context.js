@@ -161,5 +161,5 @@ exit 0
 `;
 }
 
-module.exports = { proposeUntrusted, isTrusted, cleanContext, buildOpeningText, configure, writeOpeningContext, clearOpeningContext, writeIn, sweep, isEnabled, setEnabled, prepareForTerminal,
+module.exports = { proposeUntrusted, isTrusted, cleanContext, one, buildOpeningText, configure, writeOpeningContext, clearOpeningContext, writeIn, sweep, isEnabled, setEnabled, prepareForTerminal,
   contextScript, contextScriptPs, MAX_CHARS, MAX_PENDING };

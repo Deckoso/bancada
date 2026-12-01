@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { parseWhen, labelOf } = require('./quando');
-const { cleanContext, isTrusted, proposeUntrusted } = require('./opening-context');
+const { cleanContext, isTrusted, proposeUntrusted, one: ctxOne } = require('./opening-context');
 
 const MAX_ACTIVE = 200;
 const MAX_DECISIONS_PER_PROJECT = 500;
@@ -85,6 +85,15 @@ function ondeLines({ project, pendings = [], last = null, now = Date.now() }) {
   ];
   const empty = !feito.length && !falta && !prox;
   return { lines, empty };
+}
+
+// textos do projeto escritos pela IA que ainda não foram aprovados, exatamente como entrariam no contexto (mesmo corte)
+function untrustedTexts(project) {
+  const out = [];
+  for (const [campo, rotulo] of [['where_stopped', 'Onde parei'], ['next_step', 'Próximo passo']]) {
+    if (project[campo] && !isTrusted(project[campo + '_src'])) out.push({ campo, rotulo, texto: ctxOne(project[campo], 600) });
+  }
+  return out;
 }
 
 // ---------- o serviço ----------
@@ -260,14 +269,22 @@ class Retomar {
     const pendings = this.store.listItems(pid).filter(i => i.type === 'pending' && i.state === 'active');
     const r = ondeLines({ project, pendings, last, now: this.now() });
     // texto sem origem 'user'/'approved' não entra no contexto de abertura (D-1): o botão do cartão aprova pela API comum
-    const precisaAprovar = (!!project.where_stopped && !isTrusted(project.where_stopped_src)) || (!!project.next_step && !isTrusted(project.next_step_src));
-    return { projeto: pid, nome: project.name, fechado: closed, vazio: r.empty, linhas: r.lines, precisaAprovar };
+    const aprovar = untrustedTexts(project);
+    const precisaAprovar = aprovar.length > 0;
+    // aprovar: o texto INTEIRO que vai para o contexto (as 3 linhas acima são cortadas); a tela mostra e devolve no clique
+    return { projeto: pid, nome: project.name, fechado: closed, vazio: r.empty, linhas: r.lines, precisaAprovar, aprovar };
   }
   ondeFechar(pid) { if (!this.store.getProject(pid)) return false; this.store.kvSet(`onde_fechado:${pid}`, dayOf(this.now())); return true; }
   // "Usar no contexto": aprova pela API comum (proposta 'nota' + approve → origem 'approved'). Se já havia o cartão no terminal, é a MESMA proposta.
-  ondeAprovar(pid) {
+  // vistos = { where_stopped?, next_step? }: o texto que a tela mostrou (onde().aprovar). Só aprova se for IGUAL ao que vai para o
+  // contexto agora — o cartão mostra o texto inteiro e o resumo pode ter mudado entre mostrar e clicar (pentest 2026-12-01).
+  ondeAprovar(pid, vistos) {
     const p = this.store.getProject(pid); if (!p) return false;
     if (!this.approvals) throw new RetomarError('A Bancada não está pronta para guardar isto agora.', 'NO_APPROVALS');
+    const v = vistos && typeof vistos === 'object' ? vistos : {};
+    const falta = untrustedTexts(p);
+    if (!falta.length) return true;
+    for (const f of falta) if (typeof v[f.campo] !== 'string' || v[f.campo] !== f.texto) throw new RetomarError('O resumo mudou desde que apareceu na tela. Confira o texto de novo antes de usar.', 'CHANGED');
     proposeUntrusted(this.approvals, p, null, { approve: true });
     return true;
   }

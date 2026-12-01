@@ -48,8 +48,9 @@
         h('button', { class: 'onde-x', 'data-help': 'onde-fechar', title: 'Fechar por hoje', onclick: close }, '×')),
       r.linhas.map((l) => h('div', { class: 'onde-line' }, h('span', { class: 'onde-k', text: l.rotulo }), h('span', { class: 'onde-t', text: l.texto }))),
       r.precisaAprovar ? h('div', { class: 'onde-ai' },
-        h('span', { class: 'muted small', text: 'Parte deste resumo foi escrita pela IA. Ela só entra no que o Claude já sabe ao abrir o projeto se você aprovar.' }),
-        h('button', { class: 'aurora-btn aurora-btn--glass sm', 'data-help': 'onde-aprovar', onclick: async (e) => { e.target.disabled = true; try { await B.retomar.ondeAprovar(pid); toast('Pronto: o Claude abre sabendo disso.'); close(); } catch (err) { e.target.disabled = false; toast(err.message); } } }, 'Usar no contexto')) : null);
+        h('span', { class: 'muted small', text: 'Parte deste resumo foi escrita pela IA. Ela só entra no que o Claude já sabe ao abrir o projeto se você aprovar. É exatamente isto que vai:' }),
+        (r.aprovar || []).map((a) => h('div', { class: 'onde-line' }, h('span', { class: 'onde-k', text: a.rotulo }), h('span', { class: 'onde-t onde-full', text: a.texto }))),
+        h('button', { class: 'aurora-btn aurora-btn--glass sm', 'data-help': 'onde-aprovar', onclick: async (e) => { e.target.disabled = true; try { const vistos = {}; for (const a of (r.aprovar || [])) vistos[a.campo] = a.texto; await B.retomar.ondeAprovar(pid, vistos); toast('Pronto: o Claude abre sabendo disso.'); close(); } catch (err) { e.target.disabled = false; toast(err.message); } } }, 'Usar no contexto')) : null);
     const tabs = document.getElementById('tabs');
     host.insertBefore(el, tabs || host.firstChild);
   }
