@@ -138,6 +138,31 @@ const MIGRATIONS = [
      status TEXT NOT NULL DEFAULT 'active',
      levada_para TEXT                              -- nome do projeto para onde a conversa foi levada
    );`,
+  // v1.0 retomar: decisões e lembretes com hora. `estado` das decisões: proposto | aprovado | descartado (D-1: o que a IA escreve
+  // nasce proposto e só vale depois do cartão). Lembretes: proposto | ativo | disparado | feito | descartado.
+  `CREATE TABLE decisions (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL,
+     text TEXT NOT NULL,
+     why TEXT NOT NULL DEFAULT '',
+     estado TEXT NOT NULL DEFAULT 'proposto',
+     source TEXT NOT NULL DEFAULT 'ia',            -- ia | usuario
+     created_at INTEGER NOT NULL,
+     decided_at INTEGER
+   );
+   CREATE INDEX decisions_project ON decisions(project_id, estado, created_at);
+   CREATE TABLE reminders (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL,
+     text TEXT NOT NULL,
+     due_at INTEGER NOT NULL,
+     estado TEXT NOT NULL DEFAULT 'proposto',
+     source TEXT NOT NULL DEFAULT 'usuario',       -- ia | usuario
+     created_at INTEGER NOT NULL,
+     fired_at INTEGER,
+     late INTEGER NOT NULL DEFAULT 0               -- 1 = venceu com a Bancada fechada
+   );
+   CREATE INDEX reminders_due ON reminders(estado, due_at);`,
 ];
 
 function open(file) {

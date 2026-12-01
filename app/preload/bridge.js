@@ -59,6 +59,10 @@ contextBridge.exposeInMainWorld('bancada', {
   codex: { state: call('codex:state'), onChanged: on('codex:changed') },
   // v0.9 sinais
   sinais: { openingContext: call('sinais:openingContext'), setOpeningContext: call('sinais:setOpeningContext') },
+  // v1.0 retomar
+  retomar: { onde: call('retomar:onde'), ondeFechar: call('retomar:ondeFechar'), ondeAprovar: call('retomar:ondeAprovar'), onChanged: on('retomar:changed'), onDisparou: on('lembretes:disparou') },
+  decisoes: { list: call('decisoes:list'), criar: call('decisoes:criar'), apagar: call('decisoes:apagar') },
+  lembretes: { list: call('lembretes:list'), parse: call('lembretes:parse'), criar: call('lembretes:criar'), feito: call('lembretes:feito'), adiar: call('lembretes:adiar'), apagar: call('lembretes:apagar') },
   asks: { list: call('asks:list'), answer: call('asks:answer'), answerLocal: call('asks:answerLocal'), dismiss: call('asks:dismiss'), onChanged: on('asks:changed') },
   // v0.9 conversa
   chats: { list: call('chats:list'), create: call('chats:create'), onChanged: on('chats:changed'), onWarn: on('chats:warn'), onOpen: on('chat:open') },

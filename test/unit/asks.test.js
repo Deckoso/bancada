@@ -56,7 +56,7 @@ test('CP-1/CP-3: lista ponta a ponta — Claude pergunta, usuário marca, Adiar 
     const init = await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't' } });
     assert.equal(init.result.serverInfo.name, 'bancada');
     const tl = await s.rpc('tools/list', {});
-    assert.deepEqual(tl.result.tools.map(x => x.name), ['lista', 'perguntar', 'pendencias', 'projetos', 'levar_para_projeto', 'criar_projeto', 'resumo', 'github_estado', 'github_guardar', 'github_mandar']);
+    assert.deepEqual(tl.result.tools.map(x => x.name), ['lista', 'perguntar', 'pendencias', 'projetos', 'levar_para_projeto', 'criar_projeto', 'resumo', 'github_estado', 'github_guardar', 'github_mandar', 'decisao', 'lembrete']);
     const call = s.rpc('tools/call', { name: 'lista', arguments: { titulo: 'O que resta', itens: [{ texto: 'Conectar o Google' }, { texto: 'Conta Apple', detalhe: 'US$ 99' }, { texto: 'Pentest' }] } });
     const ask = await until(() => { broker.scan(); return broker.list()[0]; });
     assert.equal(ask.kind, 'lista'); assert.equal(ask.term, t.id); assert.equal(ask.project, p.id);

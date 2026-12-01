@@ -24,6 +24,7 @@ const { PermBroker } = require('./perm');               // v0.9 permissão
 const { AttentionSources } = require('./attention-sources');   // v0.9 permissão (fonte da fila "Quem precisa de mim")
 const { AttentionHub } = require('./attention-hub');   // v0.9 atenção: fila, resumo em lote, agentes demais, esfriando
 const { NotifyGate } = require('./notify-gate');       // v0.9 atenção: Modo foco
+const { Retomar } = require('./retomar');                // v1.0 retomar: onde parei, decisões, lembretes
 const { AiTools, IDS: AI_IDS, firstProjectDir } = require('./ai-tools');
 const files = require('./files');
 const links = require('./links');
@@ -109,6 +110,7 @@ const log = new Log({ dir: path.join(USER_DIR, 'logs'), onError: (line) => { if 
 attachMain(log, { app, crashReporter: require('electron').crashReporter });
 
 let ai, store, ptys, reader, summarizer, morning, engines, remote, hooks, asks, mainWin, captureWin, tray;
+let retomar = null;   // v1.0 retomar
 let activity = null;
 let pulse = null;
 let servers = null;   // v0.6: sala de servidores do Escritório
@@ -518,6 +520,27 @@ function registerIpc() {
     if (JSON.stringify(payload || {}).length > 32 * 1024) throw Object.assign(new Error('resposta grande demais'), { code: 'INVALID' });
     return asks.answer(v.text(id, 200), payload || {}, { remote: false });
   });
+  // ---- v1.0 retomar (E7) ----
+  // Canais (classificados em remote.js): retomar:onde · retomar:ondeFechar · retomar:ondeAprovar · decisoes:list · decisoes:criar ·
+  // decisoes:apagar · lembretes:list · lembretes:parse · lembretes:criar · lembretes:feito · lembretes:adiar · lembretes:apagar
+  const pidOk = (x) => { const id = v.id(x); if (!store.getProject(id)) throw Object.assign(new Error('projeto não existe'), { code: 'INVALID' }); return id; };
+  handle('retomar:onde', async (pid) => {
+    const id = pidOk(pid); const p = store.getProject(id); const dir = (p.paths || [])[0];
+    let last = null; if (dir) { try { const g = await git.status(dir); last = g && g.last ? { subject: g.last.subject, at: g.last.at } : null; } catch {} }
+    return retomar.onde(id, last);
+  });
+  handle('retomar:ondeFechar', (pid) => retomar.ondeFechar(pidOk(pid)));
+  handle('retomar:ondeAprovar', (pid) => retomar.ondeAprovar(pidOk(pid)));
+  handle('decisoes:list', (o) => { o = o || {}; return retomar.listDecisoes({ projeto: o.projeto ? pidOk(o.projeto) : null, busca: o.busca == null ? '' : v.text(o.busca, 80) }); });
+  handle('decisoes:criar', (o) => { o = o || {}; return retomar.criarDecisao({ texto: v.text(o.texto, 400), porque: o.porque == null ? '' : v.text(o.porque, 800), projeto: pidOk(o.projeto) }); });
+  handle('decisoes:apagar', (id) => retomar.apagarDecisao(v.id(id)));
+  handle('lembretes:list', (o) => retomar.listLembretes({ projeto: o && o.projeto ? pidOk(o.projeto) : null }));
+  handle('lembretes:parse', (texto) => retomar.parse(v.text(texto, 600)));
+  handle('lembretes:criar', (o) => { o = o || {}; return retomar.criarLembrete({ texto: v.text(o.texto, 400), projeto: o.projeto ? pidOk(o.projeto) : 'inbox', at: v.int(o.at, 1, 32503680000000) }); });
+  handle('lembretes:feito', (id) => retomar.lembreteFeito(v.id(id)));
+  handle('lembretes:adiar', (id, quando) => retomar.lembreteAdiar(v.id(id), v.text(quando, 10)));
+  handle('lembretes:apagar', (id) => retomar.lembreteApagar(v.id(id)));
+  // ---- v1.0 retomar (fim) ----
   // v0.9 conversa: Conversa Simples (a lista vale no celular; criar é só do computador)
   handle('chats:list', () => chats.list());
   handle('chats:create', (o) => {
@@ -999,14 +1022,17 @@ app.whenReady().then(() => {
     closeTerminal: (id) => { hooks.reset(id); ptys.kill(id); store.removeTerminal(id); },
     askTerminal: (id, text) => claudeAlive(id) && ptys.paste(id, text) && !!setTimeout(() => { if (claudeAlive(id)) ptys.write(id, '\r'); }, 120),
     notify: (ev, payload) => { if (ev === 'chat:open') sendLocal(ev, payload); else send(ev, payload); } }).setup();
-  asks = new AskBroker({ chat: chats, dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => { send('asks:changed', list); if (attn) attn.touch(); },
+  // v1.0 retomar: lembretes avisam pelo sistema (portão do Modo foco NÃO se aplica: foi a pessoa que pediu a hora) e entram na fila de atenção
+  retomar = new Retomar({ store, send: (ch, d) => send(ch, d), onChange: () => { if (attn) attn.touch(); },
+    notify: (title, body, payload) => { if (!Notification.isSupported()) return; const n = new Notification({ title, body }); n.on('click', () => { showMain(); sendLocal('attention:open', true); /* a fila mostra o lembrete */ }); n.show(); } });
+  asks = new AskBroker({ chat: chats, retomar, dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => { send('asks:changed', list); if (attn) attn.touch(); },
     onItems: (pid) => send('data:changed', { kind: 'items', project_id: pid }),
     // a conversa que perguntou morreu: a resposta vai como mensagem (colagem + Enter) — SÓ se o Claude ainda é o programa
     // em primeiro plano. Se o terminal voltou a ser shell, colar + Enter executaria o texto (que traz itens escritos pelo
     // Claude) como comando. Nesse caso não envia nada.
     paste: (id, text) => isClaudeFg(ptys.foreground(id)) && ptys.paste(id, text) && !!setTimeout(() => { if (isClaudeFg(ptys.foreground(id))) ptys.write(id, '\r'); }, 120) }).setup();
   asks.start();
-  attn = new AttentionSources({ perm, asks, hooks, store });   // v0.9 permissão: fontes da fila "Quem precisa de mim" (a fila em si é de outro épico)
+  attn = new AttentionSources({ perm, asks, hooks, store, lembretes: () => (retomar ? retomar.atencao() : []) });   // v0.9 permissão: fontes da fila "Quem precisa de mim" (a fila em si é de outro épico)
   const resumoDir = path.join(USER_DIR, 'resumo');
   reader = new SessionReader({ store, ignoreCwds: [resumoDir], onChange: (pids) => { send('sessions:changed', { projects: pids }); summarizer.onSessionsChanged(pids); } });
   summarizer = new Summarizer({ store, reader, workDir: resumoDir, onChange: (pid) => send('data:changed', { kind: 'project', project_id: pid }) });
@@ -1040,6 +1066,8 @@ app.whenReady().then(() => {
   if (!process.env.BANCADA_SMOKE) registerHotkey();
   reader.start();
   morning.start();
+  retomar.start();   // v1.0 retomar: avisa o que venceu com a Bancada fechada e arma o único temporizador
+  try { require('electron').powerMonitor.on('resume', () => retomar.tick()); } catch {}   // Mac acordou: o temporizador pode ter dormido junto
   if (!process.env.BANCADA_SMOKE || process.env.BANCADA_SMOKE_FEEDBACK) feedback.start();
   if (store.kvGet('remote_enabled', false)) remote.start().catch(() => {});
   // v0.8: atualização — 1× por dia (desligável) + botão nos Ajustes; instala só ao sair. Nunca no smoke nem no modo dev.
@@ -1062,6 +1090,7 @@ app.on('will-quit', () => {
   if (reader) reader.stop();
   if (summarizer) summarizer.stop();
   if (morning) morning.stop();
+  if (retomar) retomar.stop();   // v1.0 retomar
   if (gate) gate.clear();   // v0.9 atenção
   if (feedback) feedback.stop();
   if (voice) voice.shutdown();   // download, transcrição em andamento e o WAV dela
