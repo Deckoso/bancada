@@ -43,7 +43,8 @@ function rig(file, args, { cwd, env }) {
     const t0 = Date.now();
     for (;;) { const v = fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error(`tempo esgotado: ${what}\n--- o terminal escreveu (fim) ---\n${JSON.stringify(r.clean().slice(-600))}\n--- saída: ${JSON.stringify(r.exited)}`); await sleep(100); }
   };
-  r.close = () => { if (r.exited === null) { try { proc.kill(); } catch {} } };
+  // espera um instante: um receptor que acabou de terminar ainda não avisou a saída, e matar um pty morto dispara o agente que falha
+  r.close = async () => { await sleep(600); if (r.exited === null) { try { proc.kill(); } catch {} } };
   return r;
 }
 
@@ -95,7 +96,7 @@ for (const name of NAMES) {
       assert.ok(path.win32.isAbsolute(seen), 'caminho absoluto: ' + seen);
       assert.ok(fs.existsSync(seen), 'o arquivo existe pelo caminho que o Claude enxerga: ' + seen);
       assert.equal(path.resolve(seen).toLowerCase(), path.resolve(file).toLowerCase());
-    } finally { r.close(); cleanup(base); }
+    } finally { await r.close(); cleanup(base); }
   });
 
   test(`no PowerShell o caminho colado é literal e aponta para o arquivo (${name})`, opts, async (t) => {
@@ -111,6 +112,6 @@ for (const name of NAMES) {
       r.proc.write('; "EXISTS=" + [IO.File]::Exists($p) + " LEN=" + (Get-Item -LiteralPath $p).Length\r');
       await r.until(() => /EXISTS=True LEN=\d+/.test(r.clean()), 30000, 'resposta do PowerShell');
       assert.match(r.clean(), new RegExp(`LEN=${PNG_1X1.length}`));
-    } finally { r.close(); cleanup(base); }
+    } finally { await r.close(); cleanup(base); }
   });
 }

@@ -8,7 +8,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const WIN = process.platform === 'win32';
 const opts = { skip: !WIN, timeout: 120000 };
 
@@ -29,9 +29,12 @@ const cleanup = (base) => { try { fs.rmSync(base, { recursive: true, force: true
 test('controle: com a isca na pasta atual, "git" solto roda a isca (o ataque existe neste Windows)', opts, (t) => {
   const { base, dir } = repoWithLure();
   try {
-    const out = execFileSync('git', ['--version'], { cwd: dir, encoding: 'utf8', windowsHide: true });
-    t.diagnostic('saída com cwd = projeto: ' + JSON.stringify(out.trim()));
-    assert.doesNotMatch(out, /git version/, 'a isca rodou no lugar do git: é o que o F-005 descreve');
+    // a isca (whoami) recusa o argumento --version e sai com erro: é a PROVA de que ela rodou no lugar do git
+    const r = spawnSync('git', ['--version'], { cwd: dir, encoding: 'utf8', windowsHide: true });
+    t.diagnostic('status ' + r.status + ' stdout ' + JSON.stringify(r.stdout) + ' stderr ' + JSON.stringify(String(r.stderr).trim().slice(0, 120)));
+    assert.doesNotMatch(String(r.stdout), /git version/, 'a isca rodou no lugar do git: é o que o F-005 descreve');
+    const ok = spawnSync('git', ['--version'], { cwd: base, encoding: 'utf8', windowsHide: true });
+    assert.match(String(ok.stdout), /git version/, 'controle do controle: fora da pasta da isca o git é o de verdade');
   } finally { cleanup(base); }
 });
 
@@ -54,4 +57,18 @@ test('F-005: o winget só roda pelo caminho absoluto (nunca "winget" solto com a
   const { wingetPath } = require('../../app/main/win-health');
   const p = wingetPath();
   assert.ok(p === null || path.win32.isAbsolute(p), 'null ou absoluto: ' + p);
+});
+
+test('F-004: gitview, files e worktrees (outros módulos que rodam git) também não executam a isca', opts, async (t) => {
+  const { base, dir } = repoWithLure();
+  try {
+    const gitview = require('../../app/main/gitview');
+    const files = require('../../app/main/files');
+    const st = await gitview.status(dir);
+    t.diagnostic('gitview.status: ' + JSON.stringify({ git: st.git, files: st.files.map(f => f.path) }));
+    assert.equal(st.git, true);
+    assert.ok(st.files.some(f => f.path === 'novo.txt'), 'gitview viu o arquivo novo pelo git de verdade');
+    const out = await files.git(dir, ['rev-parse', '--is-inside-work-tree']);
+    assert.equal(String(out).trim(), 'true', 'files.git recebeu a resposta do git de verdade');
+  } finally { cleanup(base); }
 });
