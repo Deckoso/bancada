@@ -73,6 +73,7 @@
     if (window.ChangesUI) window.ChangesUI.init({ openChanges: (pid) => { if (pid && S.activeId !== pid) { S.activeId = pid; B.projects.setActive(pid).catch(() => {}); renderHead(); } S.panelTab = 'changes'; save('bancada.panelTab', 'changes'); renderPanel(); } });
     if (window.PermUI) window.PermUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v0.9 permissão
     if (window.RetomarUI) window.RetomarUI.init();   // v1.0 retomar
+    if (window.AcabouUI && window.AcabouUI.init) window.AcabouUI.init({ state: (id) => S.cst[id] || null, hhmm });   // v1.0 cel T10.4
     if (window.CelUI) window.CelUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v1.0 cel: selo e "Pedir tarefa" (só no celular)
     // v0.9 atenção: painel "Quem precisa de mim", Modo foco, resumo em lote, agentes demais e "esfriando"
     if (window.AttentionUI) window.AttentionUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid), goProject: (pid) => go('project', pid), onCooling: () => renderSide() });
@@ -489,7 +490,7 @@
       h('span', { class: 'pane-title', text: m ? (m.p.id === CHAT_ID && window.ChatUI && window.ChatUI.titleOf(id) ? shortName(window.ChatUI.titleOf(id)) : `${shortName(m.p.name)} · ${m.t.name}`) : id }),
       stateOf(id) ? h('span', { class: `pane-state st-${stateOf(id)}`, text: stateLabel(id) }) : null,
       m && taskOf(m.t) ? taskChip(taskOf(m.t)) : null,   // v0.9 tarefa isolada
-      h('span', { class: 'pane-extras' }, urlChips(id), ctxChip(id), window.CameraUI ? window.CameraUI.button(id) : null, window.VoiceUI ? window.VoiceUI.button(id) : null,
+      h('span', { class: 'pane-extras' }, urlChips(id), ctxChip(id), window.AcabouUI && window.AcabouUI.button ? window.AcabouUI.button(id) : null, window.CameraUI ? window.CameraUI.button(id) : null, window.VoiceUI ? window.VoiceUI.button(id) : null,
         n > 1 ? h('button', { 'data-help': 'fechar-painel', class: 'pane-x', title: 'Fechar painel (o terminal continua rodando na aba)', onmousedown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); closePane(id); } }, '×') : null));
   }
 
