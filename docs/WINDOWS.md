@@ -1,43 +1,63 @@
 # Bancada no Windows
 
-A partir da versão 0.7 a Bancada também roda no Windows 10 (versão 1809 ou mais nova) e no Windows 11, em PCs de 64 bits (x64).
-Este guia é da **0.8**: atualização automática, voz, recorte de tela e hooks mais leves.
+A Bancada roda no Windows 10 (versão 1809 ou mais nova) e no Windows 11, em PCs de 64 bits (x64). Este guia é da **1.0**.
+Tudo o que é descrito aqui como "provado" roda no **CI do GitHub em um Windows de verdade** (`.github/workflows/ci.yml`,
+pasta `test/windows-ci`): terminal (ConPTY), colagem do recorte, proteção do git, `hook.cmd` com acento e voz.
 
-> **Tem a 0.7.1 (ou 0.7.0) instalada?** Ela ainda não sabe se atualizar. Instale a **0.8.0 por cima, uma última vez**:
-> baixe o `Bancada-Setup-0.8.0-windows-x64.exe`, feche a Bancada (ícone ao lado do relógio → **Sair**) e rode o
-> instalador. Projetos, notas, terminais e ajustes continuam (ficam em `%APPDATA%\Bancada`, fora do app). Da 0.8.0 em
-> diante ela se atualiza sozinha.
+> **Tem a 0.7.1 (ou a 0.7.0) instalada?** Ela ainda não sabe se atualizar. **Baixe uma vez** o instalador da 1.0
+> (`Bancada-Setup-1.0.0-windows-x64.exe`), feche a Bancada (ícone ao lado do relógio → **Sair**) e rode o instalador por
+> cima. Projetos, notas, terminais e ajustes continuam (ficam em `%APPDATA%\Bancada`, fora do app). Da 0.8 em diante ela se
+> atualiza pelos Ajustes (veja **Atualização**).
 
 ## Instalar
 
 1. Baixe `Bancada-Setup-<versão>-windows-x64.exe` na página de [versões](https://github.com/Deckoso/bancada/releases).
 2. Dê dois cliques no arquivo. A instalação é só para o seu usuário, não pede senha de administrador e termina sozinha. A Bancada abre no fim.
-3. **"O Windows protegeu o computador"** (SmartScreen, tela azul): esse aviso aparece porque a Bancada ainda não tem
-   certificado de assinatura (custa caro e é anual). Clique no link **Mais informações** e depois no botão
-   **Executar assim mesmo**. Ele só aparece na primeira vez.
-   - **Controle Inteligente de Aplicativos** (Windows 11, em Segurança do Windows → Controle de aplicativos e navegador):
-     se estiver **Ativado**, ele bloqueia programas sem assinatura sem oferecer "Executar assim mesmo". Nesse caso a
-     Bancada não instala nesse PC enquanto ele estiver ligado; desligá-lo é decisão de quem cuida do PC (depois de
-     desligado, o Windows não deixa religar sem reinstalar). No modo **Avaliação** ou **Desativado**, segue o passo acima.
-   - Para conferir o arquivo antes: `certutil -hashfile Bancada-Setup-<versão>-windows-x64.exe SHA256` no PowerShell e
-     compare com o `SHA256SUMS.txt` da mesma página.
-4. Ficam um atalho na Área de Trabalho e outro no menu Iniciar. A Bancada é instalada em `%LOCALAPPDATA%\Programs\Bancada`, e os seus dados ficam em `%APPDATA%\Bancada`.
+3. Ficam um atalho na Área de Trabalho e outro no menu Iniciar. A Bancada é instalada em `%LOCALAPPDATA%\Programs\Bancada`; os
+   seus dados ficam em `%APPDATA%\Bancada` e o modelo de voz em `%LOCALAPPDATA%\Bancada\voz`.
+4. Para conferir o arquivo antes: `certutil -hashfile Bancada-Setup-<versão>-windows-x64.exe SHA256` no PowerShell e compare
+   com o `SHA256SUMS.txt` da mesma página.
 
-Para desinstalar, vá em **Configurações → Aplicativos → Bancada → Desinstalar**. Os seus dados (projetos, notas) continuam em `%APPDATA%\Bancada`. Para apagar tudo, apague também essa pasta.
+Para desinstalar: **Configurações → Aplicativos → Bancada → Desinstalar**. Os seus dados continuam; para apagar tudo, apague
+também `%APPDATA%\Bancada` e `%LOCALAPPDATA%\Bancada`.
 
-## Atualização automática (0.8)
+### Se o Windows reclamar do instalador
 
-- A Bancada procura versão nova **1× por dia** (e quando você clica em **Ajustes → Atualização → Procurar atualização**).
-- Achou: baixa **em segundo plano** e mostra na lateral *"Nova versão 0.8.x — instala quando você fechar"*.
-- **Instala só quando você sai da Bancada** (ícone ao lado do relógio → **Sair**). A instalação é silenciosa e por cima;
-  na próxima vez que abrir, já é a versão nova. Nada é interrompido no meio do trabalho, e os dados continuam.
-- Segurança: só fala com o GitHub (saída HTTPS; nenhuma porta aberta). O `latest.yml` vem **assinado** (Ed25519, arquivo
-  `latest.yml.sig`) e a Bancada confere com a chave fixa no app antes de aceitar a versão; depois do download, confere o
-  **SHA-512** do instalador contra esse `latest.yml` assinado e só então instala ao sair. Sem assinatura válida ou com
-  hash diferente: não instala e apaga o arquivo. **Nunca** aceita versão mais velha que a instalada. O instalador não tem
-  certificado do Windows; a assinatura do `latest.yml` + o hash são a garantia.
-- Para desligar: desmarque **Procurar e baixar sozinha** em **Ajustes → Atualização**. Dá para atualizar à mão a qualquer
-  momento rodando o instalador novo por cima.
+A Bancada ainda não tem certificado de assinatura de código (custa caro e é anual; existe assinatura gratuita para
+projetos de código aberto, mas o pedido ainda não foi feito). Por isso o Windows desconfia do arquivo. Há duas telas possíveis:
+
+**1. "O Windows protegeu o computador" (SmartScreen, tela azul).** Acontece na primeira vez de cada versão.
+
+1. Clique no texto **Mais informações** (o botão **Não executar** é o único visível antes).
+2. Aparece o botão **Executar assim mesmo**. Clique nele.
+3. O instalador abre normalmente. Nas próximas vezes dessa versão o aviso não volta.
+
+*(Imagens do passo a passo: pendentes, precisam de uma captura num Windows real; veja "Pendências" no fim.)*
+
+**2. Bloqueio SEM botão para continuar: Controle Inteligente de Aplicativos (Windows 11).** Em **Segurança do Windows →
+Controle de aplicativos e navegador → Configurações do Controle Inteligente de Aplicativos** há três estados:
+
+| Estado | O que acontece com a Bancada |
+|---|---|
+| **Desativado** | Cai no caso 1 (SmartScreen): "Executar assim mesmo" resolve. |
+| **Avaliação** | Aceita, mas pode ligar sozinho depois de alguns dias de uso do PC. |
+| **Ativado** | Bloqueia programa sem assinatura **e não oferece "Executar assim mesmo"**: a Bancada não instala nem se atualiza. |
+
+Se estiver **Ativado**, a escolha é de quem cuida do PC: ou o PC fica sem a Bancada, ou desliga-se o recurso. Atenção: **depois
+de desligado, o Windows não deixa religar** sem reinstalar o Windows. A Bancada lê esse estado (só leitura) e mostra em
+**Ajustes → Windows** se ele vai atrapalhar. Quando houver assinatura de código, este caso deixa de existir.
+
+## Atualização
+
+- **Ajustes → Atualização → Buscar atualizações** procura uma versão nova na página oficial de versões e, achando, baixa em
+  segundo plano. **Atualizar agora** instala na hora (a Bancada pede confirmação se houver terminal trabalhando); a Bancada
+  fecha, instala e abre sozinha. Sem clicar, a versão instala quando você sai de verdade (ícone ao lado do relógio → **Sair**).
+- Segurança: só fala com o GitHub (saída HTTPS; nenhuma porta aberta). O `latest.yml` vem **assinado** (Ed25519,
+  `latest.yml.sig`) e a Bancada confere com a chave fixa dentro do app; depois do download confere o **SHA-512** do instalador e
+  só então instala. Sem assinatura válida ou com hash diferente: não instala e apaga o arquivo. **Nunca** aceita versão mais
+  velha. Atualização só por **Release** assinada, nunca por branch.
+- Se a atualização não funcionar (Controle Inteligente de Aplicativos ligado, antivírus, rede de empresa), a página das versões (link nos **Ajustes →
+  Atualização**, ou o endereço acima) tem o instalador novo para rodar por cima.
 
 ## Conectar uma IA
 
@@ -51,37 +71,58 @@ Para desinstalar, vá em **Configurações → Aplicativos → Bancada → Desin
 
 **Recomendado:** instale também o [Git para Windows](https://git-scm.com/downloads/win). Com ele o Claude roda os comandos pelo Git Bash, como no Mac, e as abas **Arquivos** e **Mudanças** mostram o git. Sem ele o Claude usa o PowerShell, o que também funciona.
 
-## Voz no terminal 🎤 (0.8)
+## Voz no terminal 🎤
 
-Segure o 🎤 no cabeçalho do terminal (ou **Ctrl+Shift+M**), fale e solte: o texto aparece no terminal **sem Enter**.
-Um toque liga/desliga a gravação; **Esc** cancela. Serve para o Claude, o Codex ou qualquer programa do terminal.
+Segure o 🎤 no cabeçalho do terminal (ou **Ctrl+Shift+M**), fale e solte: o texto aparece no terminal **sem Enter**. Um toque
+liga e trava a gravação; **Esc** cancela. Serve para o Claude, o Codex ou qualquer programa do terminal.
 
-- O reconhecimento é o whisper.cpp **no próprio PC**: na primeira vez, **Ajustes → Voz no terminal → Baixar voz (≈ 550 MB)**.
-  Depois funciona sem internet; o áudio é apagado em seguida.
+- O reconhecimento é o whisper.cpp **no próprio PC** (sem internet depois de baixar o modelo). **Ajustes → Voz no terminal →
+  Baixar voz.** O áudio é apagado logo depois.
+- **Onde fica o modelo:** `%LOCALAPPDATA%\Bancada\voz` (não mais em `%APPDATA%`, que pode sincronizar com a rede da empresa ou
+  o OneDrive). Quem já tinha baixado numa versão anterior não baixa de novo: a Bancada move os arquivos sozinha na primeira abertura.
+- **Três modelos:** *Preciso* (≈ 550 MB), *Rápido* (≈ 180 MB) e *Leve* (≈ 60 MB). Num PC com até 4 núcleos ou menos de 8 GB de
+  memória a Bancada já começa no *Leve*. Se a voz demorar demais (a frase estourou o tempo, ou duas frases seguidas foram bem
+  mais lentas que a fala), **ela desce sozinha um degrau** (Preciso → Rápido → Leve), baixa o modelo menor em segundo plano e
+  avisa na tela e na Checagem. Dá para voltar ao mais preciso em **Modelo**.
+- **Testar meu microfone:** em **Ajustes → Voz no terminal**. Abre o microfone por 3 segundos, mostra se o som chegou e, se
+  não, diz o motivo (bloqueado, ausente, ocupado). Nada é gravado.
+- **Permissão de microfone do Windows.** A Bancada é um aplicativo **da área de trabalho**, e o Windows tem um interruptor
+  separado para esse tipo. Em **Configurações → Privacidade e segurança → Microfone** ligue os três: **Acesso ao microfone**,
+  **Permitir que aplicativos acessem seu microfone** e, mais abaixo, **Permitir que aplicativos da área de trabalho acessem seu
+  microfone**. Em PC de empresa essa chave pode estar travada pela TI.
 - **Runtime do Visual C++:** o motor precisa do "Microsoft Visual C++ Redistributable (x64)", que muitos PCs já têm. A
-  Checagem dos Ajustes confere e, se faltar, mostra o link do instalador oficial da Microsoft
-  (`https://aka.ms/vs/17/release/vc_redist.x64.exe`). Instale e clique em **Testar**.
-- **Velocidade:** no Windows o motor usa só o processador. Num PC comum (i5/Ryzen 5 recente) espere **2–5 s** por frase de
-  ~10 s (estimativa, ainda não medida num PC real); a Checagem mede no seu PC. Se ficar lento, troque o **Modelo** para
-  **Rápido, menos preciso** (erra mais os termos técnicos).
-- Microfone negado? **Configurações → Privacidade e segurança → Microfone**: ligue "Acesso ao microfone" e "Permitir que
-  aplicativos da área de trabalho acessem o microfone".
+  Checagem confere e, se faltar, leva ao instalador oficial da Microsoft (`https://aka.ms/vs/17/release/vc_redist.x64.exe`).
+- **Mensagens de erro:** o motor devolve o código de saída do Windows e a Bancada traduz: DLL faltando → instalar o runtime;
+  bloqueio do antivírus ou do Controle Inteligente de Aplicativos → liberar a Bancada; processador sem uma instrução
+  necessária → trocar para o modelo *Rápido* ou *Leve*; travou ou faltou memória → fechar programas pesados.
+- **Velocidade:** só o processador faz o trabalho. Em PC comum, espere alguns segundos por frase de ~10 s; a Checagem mede no
+  seu PC.
 
-## Recorte de tela 📷 (0.8)
+## Recorte de tela 📷
 
-Clique em 📷 no cabeçalho do terminal (ou **Ctrl+Shift+R**): abre a **Ferramenta de Captura** do Windows. Recorte a parte
-da tela que quer mostrar. A Bancada pega a imagem da área de transferência (espera até 30 s, com **Cancelar** na tela),
-mostra uma prévia e, em **Enviar**, salva em `%APPDATA%\Bancada\anexos` e põe o caminho no terminal — sem passar pela
-Área de Trabalho. Efeito colateral: o recorte fica também na sua área de transferência, como em qualquer recorte do Windows.
+Clique em 📷 no cabeçalho do terminal (ou **Ctrl+Shift+R**). A tela congela, você arrasta um retângulo e solta: a imagem vai para
+`%APPDATA%\Bancada\anexos` (apagada em 14 dias) e o **caminho** entra no terminal que estava em foco no momento do clique, sem
+Enter. **Esc** cancela. Funciona com vários monitores e com ampliação de 125%, 150% e mais.
 
-> **Cópias fora da Bancada:** a Ferramenta de Captura do Windows 11 pode **guardar sozinha uma cópia** de cada recorte em
-> **Imagens\Capturas de Tela** (que às vezes entra no backup do OneDrive), e o recorte também fica no **histórico da área
-> de transferência** (Win+V) se ele estiver ligado. Essas cópias não são apagadas pela Bancada (a limpeza de 14 dias vale
-> só para `anexos`). Para evitar: Ferramenta de Captura → **Configurações** → desligue "Salvar capturas de tela
-> automaticamente"; e, se quiser, **Configurações → Sistema → Área de transferência** → desligue o histórico.
-No celular, o 📷 do terminal abre a câmera ou a galeria e a foto vai para o terminal do PC.
+- **Como o Claude recebe a imagem:** o caminho vai entre aspas e **com barras normais** (`'C:/Users/Ana/AppData/Roaming/Bancada/anexos/…png'`).
+  Motivo: o Claude Code apaga contrabarras de qualquer texto colado que pareça caminho (é o "desescape" de arrastar arquivo no
+  Mac e no Linux); num caminho do Windows com contrabarras ele enxergava `C:UsersAna…` e não achava a imagem. Foi a causa mais
+  provável do "o print não chegou no terminal" da 0.8.
+- **Alt+V como reserva:** a Bancada também deixa a imagem na **área de transferência**. Se o Claude **não** mostrar `[Image #1]`
+  depois do recorte, aperte **Alt+V** (no Windows e no WSL o Claude cola imagem com Alt+V, não com Ctrl+V; documentação:
+  [Interactive mode → General controls](https://code.claude.com/docs/en/interactive-mode#general-controls)).
+- **O foco volta para a Bancada** ao terminar o recorte, para o que você digitar a seguir ir para o terminal e não para outro
+  programa.
+- **Plano B:** se a captura própria não funcionar no seu PC, a Bancada abre a **Ferramenta de Captura** do Windows e avisa por
+  quê. Também dá para escolher esse modo em **Ajustes → Recorte de tela**. Nele a imagem sai da área de transferência (a
+  Bancada espera até 30 s).
+- **Cópias fora da Bancada:** a Ferramenta de Captura do Windows 11 pode guardar sozinha uma cópia em **Imagens\Capturas de
+  Tela** (às vezes no backup do OneDrive), e o recorte fica no histórico da área de transferência (Win+V). Isso não é apagado
+  pela Bancada. Para evitar: Ferramenta de Captura → Configurações → desligue "Salvar capturas de tela automaticamente"; e
+  **Configurações → Sistema → Área de transferência** → histórico desligado.
+- No celular, o 📷 do terminal abre a câmera ou a galeria e a foto vai para o terminal do PC.
 
-## Hooks mais leves (0.8)
+## Hooks mais leves
 
 Para mostrar o estado de cada IA (trabalhando, esperando você, terminou) e o Escritório, o Claude avisa a Bancada a cada
 passo. Na 0.7 cada aviso abria um PowerShell (medido como referência: ~0,3 s e ~110 MB por vez; o modo leve, ~0,06 s e ~13 MB). Na 0.8 o aviso é um `cmd.exe` curto que roda a
@@ -110,13 +151,23 @@ Ctrl+T, Ctrl+J, Ctrl+F e Ctrl+R sozinhos continuam com o terminal, porque o Clau
 
 Fechar a janela não fecha a Bancada: ela continua no ícone ao lado do relógio, com os terminais rodando. Para sair de verdade, clique com o botão direito nesse ícone e escolha **Sair**.
 
-## Limitações conhecidas (0.8)
+
+## Limitações conhecidas
 
 - **Resposta de cartão depois que a conversa acabou:** no Mac, se o Claude que perguntou já fechou, a resposta é colada no terminal quando ele ainda é o programa aberto ali. No Windows não dá para saber com segurança qual programa está em primeiro plano, então a Bancada **não cola nada** e avisa. Responder com o Claude aberto funciona normalmente.
 - **Acesso pelo celular:** funciona pelo Tailscale, como no Mac. Na primeira vez em que você ligar, o Firewall do Windows pergunta se a Bancada pode receber conexões. Ela só escuta no endereço do Tailscale.
-- **Recorte de tela:** a Ferramenta de Captura não avisa a Bancada quando você cancela; ela espera até 30 s (ou o seu **Cancelar**).
 - **Microfone no celular:** o navegador do celular só libera o microfone em HTTPS; pelo Tailscale a voz fica só no computador.
-- **Ainda não testado num PC real:** tempo da voz, `hook.cmd` com nome de usuário acentuado, Controle Inteligente de Aplicativos e a atualização 0.8.0 → 0.8.1. Se algo falhar, **Ajustes → Problemas → Relatar problema**.
+- **Nome do programa em primeiro plano:** o terminal do Windows não diz qual programa está rodando; por isso a Bancada não
+  cola respostas de cartão "às cegas" quando o Claude já fechou, e o "Desfazer" do recorte pode aparecer mesmo com o Claude
+  aberto (ele só apaga o caminho se você não digitou nada depois).
+- **Sem assinatura de código:** SmartScreen na primeira vez de cada versão e, com o Controle Inteligente de Aplicativos
+  **Ativado**, bloqueio sem saída (veja acima).
+
+## Pendências (precisam de uma pessoa com um PC Windows)
+
+- Imagens do passo a passo do SmartScreen e do Controle Inteligente de Aplicativos em `docs/img/` (capturas reais).
+- Conferir no PC do dono e do pai: recorte colando `[Image #1]` no Claude, voz transcrevendo e **Testar meu microfone**.
+  Se algo falhar, **Ajustes → Problemas → Relatar problema** (o diagnóstico traz o motivo).
 
 ## Gerar o instalador (para quem desenvolve)
 
