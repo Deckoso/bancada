@@ -129,6 +129,16 @@
       'github-projeto': 'Baixa para este computador um projeto que já está na sua conta do GitHub e abre aqui.',
       'github-conectar': 'Liga a sua conta do GitHub. Você digita a senha só no site oficial deles.',
       'github-nuvem': 'A nuvem é uma cópia do seu projeto guardada no GitHub, um site que guarda código. Se o computador quebrar, nada se perde.',
+
+      // v1.0 diff: o que a IA fez
+      'mudou-resumir': 'Pede à IA um resumo do que mudou, em poucas linhas. Se a IA não estiver disponível, a Bancada mostra um resumo simples feito aqui mesmo.',
+      'mudou-ia-fez': 'Explica em palavras simples o que a IA fez no seu projeto, sem termos técnicos.',
+      'mudou-esta-certo': 'Escreve no terminal um pedido para a IA conferir o que fez e explicar se está tudo certo. Nada é enviado: você lê e aperta Enter.',
+      'mudou-mandar-comentarios': 'Junta os comentários que você deixou nas linhas e escreve tudo num pedido só no terminal. Nada é enviado até você apertar Enter.',
+      'mudou-comentar': 'Salva o seu comentário nesta linha. Depois você manda todos juntos para a IA.',
+      'mudou-ver': 'Abre a lista do que mudou, arquivo por arquivo.',
+      'mudou-fechar-cartao': 'Esconde este resumo. Ele volta no próximo turno da IA.',
+      'glossario-abrir': 'Abre a lista de palavras que aparecem na Bancada, cada uma com uma explicação curta.',
     };
   }
 
@@ -142,12 +152,17 @@
     { id: 'nuvem', anchor: '.card[data-id="cloud"]', title: 'Nuvem', text: 'github-nuvem' },
   ];
 
-  function make(dict) {
+  function make(dict, glossario) {
     return {
       dict, TIPS,
       has: (id) => Object.prototype.hasOwnProperty.call(dict, id),
       // id conhecido → frase do dicionário; qualquer outra coisa → o próprio texto
-      get(v) { const s = String(v == null ? '' : v); return Object.prototype.hasOwnProperty.call(dict, s) ? dict[s] : s; },
+      get(v) {
+        const s = String(v == null ? '' : v);
+        // v1.0 diff: "termo:<id>" vem do glossário central (glossario.js)
+        if (s.startsWith('termo:')) { const g = glossario || (typeof window !== 'undefined' && window.Glossario); const t = g && g.texto(s.slice(6)); if (t) return t; }
+        return Object.prototype.hasOwnProperty.call(dict, s) ? dict[s] : s;
+      },
     };
   }
 
