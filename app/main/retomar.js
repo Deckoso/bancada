@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { parseWhen, labelOf } = require('./quando');
+const { parseWhen, labelOf, MAX_AHEAD_MS } = require('./quando');
 const { cleanContext, isTrusted, proposeUntrusted, one: ctxOne } = require('./opening-context');
 
 const MAX_ACTIVE = 200;
@@ -58,7 +58,12 @@ function appendDecisionFile(dir, row) {
     const exists = fs.existsSync(file);
     const flags = fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | (fs.constants.O_NOFOLLOW || 0);
     const fd = fs.openSync(file, flags, 0o644);
-    try { fs.writeSync(fd, (exists ? '' : HEADER) + entry); } finally { fs.closeSync(fd); }
+    try {
+      // o MESMO arquivo aberto: comum e sem outro nome (hardlink para um arquivo de fora da pasta tem nlink > 1)
+      const st = fs.fstatSync(fd);
+      if (!st.isFile() || st.nlink !== 1) return { ok: false, motivo: 'arquivo-estranho' };
+      fs.writeSync(fd, (exists ? '' : HEADER) + entry);
+    } finally { fs.closeSync(fd); }
     return { ok: true, file };
   } catch (e) { return { ok: false, motivo: 'erro', detalhe: e.message }; }
 }
@@ -312,7 +317,7 @@ class Retomar {
       let w = parseWhen(quando, this.now());
       if (!w.ok && /^\d{4}-\d{2}-\d{2}/.test(quando.trim())) {          // ISO que o Claude montou
         const ms = Date.parse(quando.trim());
-        if (Number.isFinite(ms) && ms > this.now()) w = { ok: true, at: ms, entendido: labelOf(new Date(ms)), ambiguo: false, motivo: '' };
+        if (Number.isFinite(ms) && ms > this.now() && ms - this.now() <= MAX_AHEAD_MS) w = { ok: true, at: ms, entendido: labelOf(new Date(ms)), ambiguo: false, motivo: '' };   // mesmo teto do parser (5 anos)
       }
       if (!w.ok) throw new RetomarError(`Não entendi o "quando" (${w.motivo}). Use por exemplo "amanhã às 10h", "daqui 2 horas", "sexta 15h" ou "15/12 às 9h".`);
       const detail = `Avisar em ${w.entendido}${w.ambiguo ? ` — confira a data (${w.motivo})` : ''}`;

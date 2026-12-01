@@ -308,3 +308,22 @@ test('"Usar no contexto": aprova só o texto que o cartão mostrou inteiro; resu
   assert.equal(r.ondeAprovar(p.id, vistosDe(r, p.id)), true);
   assert.match(prepareForTerminal(store, store.getProject(p.id), 'tT2'), /ISCA-NOVA/);
 });
+
+// pentest 2026-12-01: DECISOES.md não pode ser um hardlink para um arquivo de fora da pasta (o lstat só pegava link simbólico)
+test('DECISOES.md: hardlink para arquivo de fora não recebe a decisão; arquivo comum recebe', { skip: process.platform === 'win32' }, () => {
+  const { store, proj, dir, p, r } = mk();
+  const fora = path.join(dir, 'fora.txt'); fs.writeFileSync(fora, 'NAO-MEXER\n');
+  fs.linkSync(fora, path.join(proj, 'DECISOES.md'));
+  const c = r.criarDecisao({ texto: 'Usar SQLite', porque: 'simples', projeto: p.id });
+  assert.equal(c.arquivo, false);
+  assert.equal(fs.readFileSync(fora, 'utf8'), 'NAO-MEXER\n');
+  fs.unlinkSync(path.join(proj, 'DECISOES.md'));
+  assert.equal(r.criarDecisao({ texto: 'Tema escuro', porque: 'olhos', projeto: p.id }).arquivo, true);
+  assert.equal(store.db.prepare('SELECT COUNT(*) c FROM decisions').get().c, 2);
+});
+
+test('lembrete da IA com data ISO: mesmo teto de 5 anos do parser', () => {
+  const { p, r } = mk();
+  assert.throws(() => r.proporIA('lembrete', { texto: 'longe', quando: '2099-01-01T10:00:00Z' }, { project: p.id }), /Não entendi o "quando"/);
+  assert.match(r.proporIA('lembrete', { texto: 'perto', quando: '2026-01-10T10:00:00Z' }, { project: p.id }), /PROPOSTO/);
+});
