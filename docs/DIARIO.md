@@ -17,6 +17,21 @@ Formato:
 
 ---
 
+## 2026-12-01 (1.0) — Deckoso (Claude)
+**Bancada 1.0 "pronta para todos"** (branch `v1.0`, blueprint BP-2026-12-01-001), em 8 frentes paralelas em worktrees + junção:
+- **Windows:** causa do print que não chegava (o Claude Code apaga `\X` de caminho colado → colamos com `/` e aspas, imagem
+  também na área de transferência); voz em `%LOCALAPPDATA%` com modelo menor automático e Testar microfone; Smart App
+  Control; WINDOWS.md novo; CI no GitHub Actions (provas reais em `test/windows-ci/`).
+- **Atualização:** revisão de segurança independente (M-1 botão de baixar à mão na mesma Release, L-1, L-2, I-3, I-4 corrigidos),
+  voltar versão conferido, staging assinado, `docs/ATUALIZACAO.md`. Chave do manifesto com cópia cifrada fora do repo.
+- **Segurança/permissões:** F-006 = A (`approvals.js`: texto da IA só entra no contexto aprovado), modo automático no
+  iniciante + cartão "IA barrada", hooks por versão do Claude, avisos de pedido pendente, F-009/F-011/F-013 e outros.
+- **Vontades do dono:** o que a IA fez (resumo por turno, comentário por linha, glossário), dividir tarefa (`orq.js`),
+  retomar (onde parei, decisões, lembretes), Produção (⌘⇧D), celular (Pedir tarefa, selo) e leigos (1ª abertura, Checagem
+  macOS 13+/ferramentas da Apple, INSTALAR.md).
+- Electron 45.5.0. Testes: 518 → 718+.
+- **Pendente de máquina real:** Windows (CP-1), iPhone (CP-5), primeira atualização real; Release só com aval (CP-8).
+
 ## 2026-12-01 — Deckoso (Victor · Claude)
 - **Mudou:** no `v0.9`: (1) ícone escolhido nos Ajustes (`app-icon.js`, `icon-ui.js`, 6 PNGs em
   `app/renderer/assets/icones/`, gerados por `scripts/gerar-icones.swift` a partir do logo oficial, que só é escalado e

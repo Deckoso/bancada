@@ -5,6 +5,54 @@ Versões mais novas no topo. Os arquivos de cada versão ficam na página de
 
 ## 1.0.0 (em preparação)
 
+> Quem tem a 0.8.0 recebe pela atualização automática (ou Ajustes → Procurar atualização) e ela instala quando você
+> **sai** da Bancada (menu Bancada → Sair, ou Sair na bandeja do Windows; fechar a janela só esconde). Quem está na 0.7.x
+> instala uma vez à mão (ver `docs/INSTALAR.md`). Projetos, notas e ajustes continuam.
+
+**Atualização sem susto e ícone**
+- **Buscar atualizações** à vista: no topo dos Ajustes, no menu Bancada (Mac), no menu Ajuda e na bandeja (Windows). O
+  cartão diz em português o que está acontecendo: procurando, "você já tem a mais nova", "baixando 37%", "pronta" e o
+  que fazer em cada erro (sem internet, GitHub fora, falha de segurança, cópia que não se atualiza sozinha).
+- **Atualizar agora**: fecha, instala e abre de novo sozinha, sem esperar você sair. Com terminal aberto, pergunta antes.
+  Se você fechou a janela e a Bancada ficou na bandeja, o aviso "Atualização pronta" continua na lateral.
+- **Ícone da Bancada** (Ajustes): 6 estilos (preto, branco ou só o logo; quadrado ou redondo; com brilho) ou o padrão do
+  sistema. Vale na hora no Dock (Mac) e na barra de tarefas (Windows); o ícone do Finder/Launchpad e do instalador não muda.
+- **Voltar para a versão anterior** (Ajustes), só com a cópia que a própria Bancada guardou e conferiu.
+- Atualização em etapas (a Release pode chegar primeiro para uma parte das máquinas). Detalhes em `docs/ATUALIZACAO.md`.
+
+**Windows**
+- **Print que não chegava no terminal**: o Claude Code apaga as contrabarras de um caminho colado (`C:\Users\…` virava
+  `C:Users…`). Agora o caminho vai com barras normais e entre aspas, e a imagem também fica na área de transferência
+  (Alt+V no Claude, se precisar).
+- **Voz**: o modelo fica em `%LOCALAPPDATA%`, o computador mais fraco usa um modelo menor sozinho, os erros dizem o que
+  fazer e há o botão **Testar meu microfone**.
+- Checagem avisa do **Controle Inteligente de Aplicativos** (que bloqueia o instalador sem botão). `docs/WINDOWS.md` novo.
+
+**Segurança e permissões**
+- O que a IA escreve para lembrar (pendência, decisão, "onde parei") **só entra nas próximas conversas depois que você
+  aprova** no cartão "Guardar isto?".
+- Nível iniciante: o Claude trabalha no **modo automático**; quando ele barra algo arriscado, aparece o cartão
+  **"A IA foi barrada"** explicando o porquê. O modo aparece na faixa do terminal.
+- Pedido de aprovação não passa despercebido: selo e pulo no Dock, destaque na fila e lembrete a cada 2 min.
+- Os hooks se ajustam à versão do Claude Code instalada (versão antiga não abre aviso estranho).
+- "Abrir ao ligar o computador" virou opção nos Ajustes.
+
+**O que a IA fez**
+- Ao fim de cada turno, **"o que mudou"** em até 5 linhas; na aba Mudanças, **comentário por linha** que vai para a IA num
+  pedido só (sem Enter). **"O que a IA fez?"** em linguagem simples e **"Está certo?"**. **Glossário** nos Ajustes.
+
+**Dividir tarefa entre agentes**
+- **Dividir em tarefas**: a IA propõe de 2 a 5 partes, você edita e aprova, e cada parte vira uma Tarefa isolada com
+  terminal próprio. Aba **Dividida** com o estado e o "o que mudou" de cada parte, e **Juntar** por parte.
+
+**Retomar**
+- **Onde você parou** em 3 linhas ao abrir o projeto, aba **Decisões** (com `DECISOES.md` no projeto) e **lembretes com
+  hora** ("amanhã às 10h", "daqui 2 horas"), com aviso do sistema e no celular.
+
+**Produção** (⌘⇧D / Ctrl+Shift+D)
+- Painel com andamento por projeto, o que está travado, quanto você produziu (commits, pendências, horas de agente) e
+  quanto sobra do limite do Claude e do Codex. Tudo calculado no seu computador.
+
 <!-- v1.0 cel -->
 **Celular e primeiros passos**
 - **macOS 13 (Ventura) ou mais novo** é o mínimo (o Electron 44+ não roda no macOS 12). A Checagem avisa em português se o Mac
@@ -16,18 +64,15 @@ Versões mais novas no topo. Os arquivos de cada versão ficam na página de
   se a conexão é pelo Tailscale. Veja `docs/CELULAR.md`.
 <!-- v1.0 cel (fim) -->
 
+**Ainda não testado em máquina real** (testado só por teste automático ou no runner do GitHub)
+- Windows: o Claude aceitando o caminho com barras normais, recorte com 125/150 % e 2 monitores, voz, selo da barra de
+  tarefas, instalar por cima.
+- Celular real (iPhone): selo, Pedir tarefa por ditado, cartões.
+- Primeira atualização real 0.8.0 → 1.0.0.
+
 ## 0.9.0 — 30/11/2026
 
-> Chega sozinha para quem tem a 0.8.0 (atualização automática). Projetos, notas e ajustes continuam.
-
-**Atualização e ícone (a lançar)**
-- **Buscar atualizações** à vista: no topo dos Ajustes, no menu Bancada (Mac), no menu Ajuda e na bandeja (Windows). O
-  cartão diz em português o que está acontecendo: procurando, "você já tem a mais nova", "baixando 37%", "pronta" e o
-  que fazer em cada erro (sem internet, GitHub fora, falha de segurança, cópia que não se atualiza sozinha).
-- **Atualizar agora**: fecha, instala e abre de novo sozinha, sem esperar você sair. Com terminal aberto, pergunta antes.
-  Se você fechou a janela e a Bancada ficou na bandeja, o aviso "Atualização pronta" continua na lateral.
-- **Ícone da Bancada** (Ajustes): 6 estilos (preto, branco ou só o logo; quadrado ou redondo; com brilho) ou o padrão do
-  sistema. Vale na hora no Dock (Mac) e na barra de tarefas (Windows); o ícone do Finder/Launchpad e do instalador não muda.
+> Projetos, notas e ajustes continuam.
 
 **Para quem está começando**
 - Primeira abertura pergunta: **Sou iniciante** ou **Sei usar agentes de programação** (troca em Ajustes → Nível).
@@ -43,7 +88,7 @@ Versões mais novas no topo. Os arquivos de cada versão ficam na página de
 
 **Imagem e voz**
 - 📷 **Recorte próprio**: a tela congela, você arrasta e a imagem cai direto no terminal em que estava (sem prévia).
-  Funciona com tela em 125/150 % e vários monitores. No shell dá para Desfazer por 5 s; na IA, apague o [Image].
+  No shell dá para Desfazer por 5 s; na IA, apague o [Image].
   No Windows, a Ferramenta de Captura continua como opção em Ajustes.
 - 🎤 **Áudio com trava**: segure para gravar, **arraste para cima** para travar (pode soltar e falar até 5 min),
   **arraste para a esquerda** para cancelar. Teclado: segure o atalho, ↑ trava, Esc cancela.
