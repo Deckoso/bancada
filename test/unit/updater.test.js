@@ -186,7 +186,7 @@ test('Mac: versão nova válida → baixa (redirecionamentos do GitHub), confere
   assert.match(s, /^VER='0\.8\.1'$/m); assert.ok(s.includes(`CDH='${CDH}'`), 'CDHash do app conferido gravado no script');
   assert.equal(fs.statSync(spawned[0]).mode & 0o777, 0o700);
   // reabrir a Bancada antes de sair: a versão preparada é reaproveitada (sem baixar de novo)
-  const again = new U.MacUpdater({ dir: dataDir, app: mu.app, currentVersion: '0.8.0', transport: async () => { throw new Error('não devia baixar'); }, exec: ex.exec, publicKey: PUB });
+  const again = new U.MacUpdater({ dir: dataDir, app: mu.app, currentVersion: '0.8.0', transport: rel.transport, exec: ex.exec, publicKey: PUB });   // I-3: confere o manifesto assinado de agora (só o manifesto, nunca o zip)
   assert.deepEqual(await again.restore(), { version: '0.8.1', staged: path.join(dataDir, 'nova', 'Bancada.app'), dr: DR_OK, cdhash: CDH });
   // já atualizada (abriu na 0.8.1): a sobra é apagada
   const done = new U.MacUpdater({ dir: dataDir, app: mu.app, currentVersion: '0.8.1', exec: ex.exec });

@@ -91,7 +91,7 @@ test('cartão de atualização: cada estado em linguagem de leigo, com o que faz
   const pronta = d({ state: 'ready', version: '0.9.0' });
   assert.match(pronta.text, /^Pronta!/); assert.equal(pronta.action, 'install');
   assert.match(d({ state: 'error', kind: 'offline' }).text, /Sem internet/);
-  assert.match(d({ state: 'error', kind: 'github' }).text, /GitHub/); assert.equal(d({ state: 'error', kind: 'github' }).action, 'releases');
+  assert.match(d({ state: 'error', kind: 'github' }).text, /GitHub/); assert.equal(d({ state: 'error', kind: 'github' }).action, null, 'M-1: GitHub fora → só tentar de novo, nunca "baixe à mão"');
   const seg = d({ state: 'error', kind: 'seguranca' }); assert.match(seg.text, /não é seguro instalar/); assert.match(seg.text, /suporte/); assert.equal(seg.action, null, 'nunca oferece instalar');
   const man = d({ state: 'manual', error: 'x' }); assert.equal(man.action, 'releases'); assert.match(man.text, /página oficial/);
   for (const st of ['idle', 'checking', 'none', 'ready', 'manual', 'error', 'dev']) assert.doesNotMatch(d({ state: st, version: '1', kind: 'outro' }).text, /undefined|\[object/, st);
