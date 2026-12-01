@@ -17,6 +17,21 @@ Formato:
 
 ---
 
+## 2026-12-01 — Deckoso (Victor · Claude)
+- **Mudou:** no `v0.9`: (1) ícone escolhido nos Ajustes (`app-icon.js`, `icon-ui.js`, 6 PNGs em
+  `app/renderer/assets/icones/`, gerados por `scripts/gerar-icones.swift` a partir do logo oficial, que só é escalado e
+  centralizado); (2) "Buscar atualizações" à vista + "Atualizar agora" (`updater.js` `installNow`, `classifyError`;
+  `update-ui.js`; menu do Mac em `app-menu.js`; item na bandeja). Canais novos `icon:get/set`, `update:installNow`,
+  `update:openReleases` em BLOCKED.
+- **Testado:** 518 testes (14 novos); app em dev oculto (`BANCADA_HIDDEN`, dados em pasta temporária): grade de ícones,
+  escolha gravada, faixa no topo dos Ajustes e cartão abertos sem erro.
+- **Pendente:** Windows real (quitAndInstall silencioso reabrindo, ícone na barra de tarefas); Mac: `dock.setIcon(null)`
+  aceito pela API mas sem prova visual de que volta ao ícone do pacote; atualização fim a fim só quando a 0.9.0 sair na Release.
+- **Para a outra pessoa:** **pedir revisão de segurança** (mexemos em atualização): nenhuma conferência foi afrouxada;
+  "Atualizar agora" repete o hash (Windows) e usa o mesmo script com DR/CDHash (Mac). Causa provável de o pai não atualizar:
+  a Release mais nova é a 0.8.0 (0.9.0 ainda não saiu), a 0.7.1 não tinha atualizador, e "instala ao sair" nunca acontece
+  porque fechar a janela só esconde a Bancada na bandeja (`createMain`, evento `close`).
+
 ## 2026-11-30 (pentest) — Deckoso (Victor · Claude)
 - **Mudou:** correções de segurança no `v0.9`, um commit por achado (`1d2a584`, `f038e06`, `c2287e2`, `d64b4e2`, `e22ce48`,
   `ce9e631`, `7e1fd54`).

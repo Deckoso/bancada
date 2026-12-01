@@ -7,6 +7,15 @@ Versões mais novas no topo. Os arquivos de cada versão ficam na página de
 
 > Chega sozinha para quem tem a 0.8.0 (atualização automática). Projetos, notas e ajustes continuam.
 
+**Atualização e ícone (a lançar)**
+- **Buscar atualizações** à vista: no topo dos Ajustes, no menu Bancada (Mac), no menu Ajuda e na bandeja (Windows). O
+  cartão diz em português o que está acontecendo: procurando, "você já tem a mais nova", "baixando 37%", "pronta" e o
+  que fazer em cada erro (sem internet, GitHub fora, falha de segurança, cópia que não se atualiza sozinha).
+- **Atualizar agora**: fecha, instala e abre de novo sozinha, sem esperar você sair. Com terminal aberto, pergunta antes.
+  Se você fechou a janela e a Bancada ficou na bandeja, o aviso "Atualização pronta" continua na lateral.
+- **Ícone da Bancada** (Ajustes): 6 estilos (preto, branco ou só o logo; quadrado ou redondo; com brilho) ou o padrão do
+  sistema. Vale na hora no Dock (Mac) e na barra de tarefas (Windows); o ícone do Finder/Launchpad e do instalador não muda.
+
 **Para quem está começando**
 - Primeira abertura pergunta: **Sou iniciante** ou **Sei usar agentes de programação** (troca em Ajustes → Nível).
   No iniciante, todo botão tem explicação (passe o mouse ou toque) e as dicas de primeira vez aparecem uma de cada vez.

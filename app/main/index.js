@@ -48,7 +48,9 @@ const { ScreenShot } = require('./screen-shot');
 // v0.9 recorte: recorte próprio (overlay por monitor) + regras puras (alvo, desfazer)
 const { SnipOverlay } = require('./snip-overlay');
 const snipCore = require('./snip-core');
-const { Updater, bundleOf } = require('./updater');
+const { Updater, bundleOf, BASE: RELEASES_BASE } = require('./updater');
+const { AppIcon, PADRAO: ICON_PADRAO } = require('./app-icon');
+const { buildTemplate: buildAppMenu } = require('./app-menu');
 const { Worktrees } = require('./worktrees');   // v0.9 tarefa isolada
 // v0.9 conversa: Conversa Simples + agente central
 const { Chats, defaultRoots } = require('./chat');
@@ -120,6 +122,7 @@ let voice = null;     // v0.8: voz → texto (whisper.cpp local, um processo por
 let shots = null;     // v0.8: recorte de tela → anexos/ → terminal
 const snipUndo = new snipCore.UndoLog();   // v0.9 recorte: "Desfazer" do toast (5 s)
 let stopAnexosCleanup = null;
+let appIcon = null;   // v0.9: ícone escolhido nos Ajustes (Dock no Mac, janelas no Windows)
 let updater = null;   // v0.8: atualização automática (Windows: electron-updater; Mac: nossa, com DR conferido)
 let worktrees = null; // v0.9 tarefa isolada: cópias de trabalho (git worktree) por tarefa
 const initialPrompts = new Map();   // terminal -> 1ª mensagem do Claude (entrevista guiada); usada uma vez
@@ -299,7 +302,7 @@ function createMain() {
     width: 1480, height: 920, minWidth: 980, minHeight: 600,
     title: 'Bancada', backgroundColor: '#0a0a0c', show: false,
     // Mac: barra de título embutida (semáforos sobre a tela) · Windows: moldura normal, sem barra de menu
-    ...(plat.IS_WIN ? { autoHideMenuBar: true, icon: path.join(RENDERER, 'assets', 'bancada-logo.png') } : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 } }),
+    ...(plat.IS_WIN ? { autoHideMenuBar: true, icon: appIcon ? appIcon.windowIcon() : path.join(RENDERER, 'assets', 'bancada-logo.png') } : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 } }),
     webPreferences: secureWebPrefs(),
   });
   mainWin.loadFile(path.join(RENDERER, 'index.html'));
@@ -340,6 +343,9 @@ function projectLabel(id) {
   return { id: p.id, name: p.name };
 }
 
+// menu "Buscar atualizações…" (Mac), bandeja e Ajustes: mostra a janela e abre o cartão que procura e explica
+function openUpdateDialog() { showMain(); sendLocal('update:open', true); }
+
 function showMain() {
   if (!mainWin || mainWin.isDestroyed()) createMain();
   mainWin.show(); mainWin.focus();
@@ -356,6 +362,7 @@ function createTray() {
     { label: 'Abrir a Bancada', click: showMain },
     { label: plat.IS_WIN ? 'Anotar (Alt+Espaço)' : 'Anotar (⌥Space)', click: toggleCapture },
     { label: 'Relatar problema…', click: () => { showMain(); mainWin.webContents.send('ui:report', {}); } },
+    { label: 'Buscar atualizações…', click: openUpdateDialog },
     { type: 'separator' },
     { label: 'Sair', click: () => { app.isQuitting = true; app.quit(); } },
   ]));
@@ -632,6 +639,17 @@ function registerIpc() {
   handle('update:status', () => (updater ? updater.status() : noUpdater()));
   handle('update:check', () => (updater ? updater.check({ manual: true }) : noUpdater()));
   handle('update:setAuto', (on) => { if (updater) return updater.setAuto(on === true); store.kvSet('update_auto', on === true); return noUpdater(); });
+  // v0.9: "Atualizar agora" — com terminal aberto pede confirmação (a tela chama de novo com confirmed=true)
+  handle('update:installNow', (confirmed) => {
+    if (!updater) return { ok: false, reason: 'not-ready' };
+    const working = hooks.list().filter(x => x.state === 'working').length;
+    return updater.installNow({ confirmed: confirmed === true, terminals: ptys.count(), working, quit: () => { app.isQuitting = true; app.quit(); } });
+  });
+  // página das versões (para quem não consegue se atualizar sozinho): endereço fixo, a tela nunca manda o endereço
+  handle('update:openReleases', () => { shell.openExternal(`${RELEASES_BASE}/latest`); return true; });
+  // v0.9: ícone da Bancada (Ajustes). O renderer manda só o ID; o caminho sai da lista branca de app-icon.js
+  handle('icon:get', () => ({ current: appIcon.current(), options: appIcon.list(), platform: process.platform }));
+  handle('icon:set', (id) => ({ current: appIcon.set(v.text(id, 40)) }));
   handle('voice:status', () => voiceStatus());
   // ajuda fora da Bancada: só endereços fixos daqui (a página escolhe qual, nunca manda o endereço)
   const HELP_URLS = { vc: 'https://aka.ms/vs/17/release/vc_redist.x64.exe',
@@ -1008,6 +1026,12 @@ app.whenReady().then(() => {
   if (process.env.BANCADA_SMOKE) store.kvSet('ai_summary', false);   // smoke nunca gasta IA
   // no modo dev o Dock mostra o ícone do Electron; usa o logo da Bancada
   if (!app.isPackaged && app.dock) { try { app.dock.setIcon(path.join(RENDERER, 'assets', 'bancada-logo.png')); } catch {} }
+  // v0.9: o ícone escolhido vale em tempo de execução (o do pacote não muda). Depois do whenReady, inclusive empacotado.
+  appIcon = new AppIcon({ dir: path.join(RENDERER, 'assets', 'icones'), defaultWin: path.join(RENDERER, 'assets', 'bancada-logo.png'),
+    kv: { get: (k, d) => store.kvGet(k, d), set: (k, val) => store.kvSet(k, val) }, nativeImage, dock: app.dock || null,
+    windows: () => BrowserWindow.getAllWindows(), isWin: plat.IS_WIN, log });
+  if (app.isPackaged || appIcon.current() !== ICON_PADRAO) appIcon.apply();
+  { const tpl = buildAppMenu({ isMac: !plat.IS_WIN, onCheckUpdates: openUpdateDialog }); if (tpl) Menu.setApplicationMenu(Menu.buildFromTemplate(tpl)); }
   registerIpc();
   createMain();
   if (process.env.BANCADA_SMOKE) smoke(process.env.BANCADA_SMOKE);

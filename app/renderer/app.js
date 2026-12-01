@@ -1812,6 +1812,8 @@
       const skipDef = h('input', { type: 'checkbox', checked: !!st.claude_skip_default });
       const theme = h('select', { class: 'aurora-input' }, [['system', WIN ? 'Igual ao Windows' : `Igual ao ${HOST}`], ['light', 'Claro'], ['dark', 'Escuro']].map(([v2, l]) => h('option', { value: v2, text: l, selected: st.theme === v2 })));
       c.append(h('h2', { text: 'Ajustes' }),
+        // v0.9: "Buscar atualizações" à vista, logo no topo
+        window.UpdateUI && !window.__REMOTE ? window.UpdateUI.topBar() : null,
         h('h3', { class: 'sec', text: 'Assistentes de IA' }),
         h('p', { class: 'muted small', text: WIN ? 'Instale e conecte as IAs com um clique. Os terminais da Bancada acham cada uma sozinhos.' : `Instale e conecte as IAs com um clique. Os terminais da Bancada acham cada uma sozinhos, mesmo que o ${T.terminal} dê "command not found".` }),
         aiSection({ after: settingsModal }),
@@ -1825,6 +1827,8 @@
         window.CameraUI ? window.CameraUI.settingsSection(checkLine) : null,
         window.UpdateUI && !window.__REMOTE ? h('h3', { class: 'sec', text: 'Atualização' }) : null,
         window.UpdateUI && !window.__REMOTE ? window.UpdateUI.settingsSection() : null,
+        window.IconUI && !window.__REMOTE ? h('h3', { class: 'sec', text: 'Ícone da Bancada' }) : null,
+        window.IconUI && !window.__REMOTE ? window.IconUI.settingsSection() : null,
         h('h3', { class: 'sec', text: 'Motores' }),
         h('p', { class: 'muted small', text: 'Opcional. O motor é uma pasta com instruções para a IA (CLAUDE.md, skills, comandos): o Claude de cada projeto abre dentro dela, focado no projeto. A Bancada confere a pasta toda vez que abre e quando ela muda.' }),
         enginesSection(async () => { await loadEngines(); if (S.view === 'project') { renderHead(); renderPanel(); } }),

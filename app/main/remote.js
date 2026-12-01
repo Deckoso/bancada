@@ -36,7 +36,9 @@ const BLOCKED = new Set(['app:pickFolder', 'app:openInCursor', 'app:importPrompt
   // v0.9 recorte: sem prévia (shot:send/cancel saíram); shot:undo também é só do computador
   'shot:screen', 'shot:undo', 'shot:abort', 'shot:status',
   // v0.8: atualização é do computador
-  'update:status', 'update:check', 'update:setAuto',
+  'update:status', 'update:check', 'update:setAuto', 'update:installNow', 'update:openReleases',
+  // v0.9: o ícone da Bancada (Dock/barra de tarefas) é do computador; o celular não muda isso
+  'icon:get', 'icon:set',
   // v0.9 tarefa isolada: criar, ver o resumo, concluir (merge) e descartar (apaga cópia e branch) só no próprio computador
   'tasks:create', 'tasks:summary', 'tasks:conclude', 'tasks:discard',
   // v0.9 github: no celular só VER o estado da nuvem (github:estado, em REMOTE_OK). Guardar, mandar, trazer, criar, contas,
@@ -211,6 +213,7 @@ class Remote {
         // data-host: o sistema do computador (o celular precisa para pôr aspas certas no caminho colado no terminal)
         // atualização é só do computador: o script nem vai para o celular
         .replace('<script src="update-ui.js"></script>\n', '')
+        .replace('<script src="icon-ui.js"></script>\n', '')
         .replace('<script src="dom.js"></script>', `<script src="remote-bridge.js" data-host="${process.platform === 'win32' ? 'win32' : 'darwin'}"></script>\n<script src="dom.js"></script>`)
         .replace('<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="styles.css">\n<link rel="apple-touch-icon" href="/apple-touch-icon.png">\n<meta name="apple-mobile-web-app-title" content="Bancada">\n<link rel="stylesheet" href="mobile.css">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'));
     }
