@@ -9,6 +9,7 @@ const plat = require('./platform');
 const { pendingLaunches } = require('./activity');
 const openingContext = require('./opening-context');   // v0.9 sinais: SessionStart
 const { permScript, DEFAULT_WAIT_SEC } = require('./perm');   // v0.9 permissão
+const compat = require('./claude-compat');   // v1.0 perm: eventos conforme a versão do Claude
 
 const MAX_LOG = 256 * 1024;
 const STALE_MS = 10 * 60 * 1000;      // trabalhando sem evento por 10 min → "?" (ex.: Esc no meio, que não dispara Stop)
@@ -221,8 +222,10 @@ function nextState(cur, ev, waitingSince = 0) {
 }
 
 class ClaudeHooks {
-  constructor({ dir, onState, onEvent, onReset = null, permWaitSec = DEFAULT_WAIT_SEC, win = plat.IS_WIN, now = Date.now, busy = null, exe = process.execPath, env = process.env, extra = null }) {
+  constructor({ dir, onState, onEvent, onReset = null, claudeVersion = undefined, permWaitSec = DEFAULT_WAIT_SEC, win = plat.IS_WIN, now = Date.now, busy = null, exe = process.execPath, env = process.env, extra = null }) {
     this.dir = dir; this.win = win; this.eventsDir = path.join(dir, 'events');
+    // v1.0 perm (T3.4): versão do Claude Code ([a,b,c], texto, null = não detectada). undefined = declara todos os eventos (testes/legado)
+    this.claudeVersion = claudeVersion;
     this.onReset = onReset || (() => {});                          // v0.9 permissão: terminal fechado → cartões dele somem
     this.permWaitSec = Math.max(1, Math.min(3600, Math.round(Number(permWaitSec) || DEFAULT_WAIT_SEC)));   // quanto o hook de permissão espera o cartão
     this.exe = exe; this.env = env;            // Windows: executável da Bancada (modo Node) e variáveis para o hook.cmd
@@ -238,7 +241,18 @@ class ClaudeHooks {
 
   get settingsFile() { return path.join(this.dir, 'settings.json'); }
 
-  setup() {
+  // v1.0 perm (T3.4): eventos que a versão do Claude conhece (undefined = todos; null/desconhecida = conjunto mínimo seguro)
+  declared() { return this.claudeVersion === undefined ? EVENTS.concat() : compat.eventsFor(this.claudeVersion).filter(e => EVENTS.includes(e)); }
+  knows(ev) { return this.claudeVersion === undefined || compat.eventsFor(this.claudeVersion).includes(ev); }
+  // chamado quando a versão do Claude foi (re)detectada: se mudou, o arquivo de ajustes é reescrito (vale nas próximas aberturas)
+  setClaudeVersion(version) {
+    const was = compat.versionKey(this.claudeVersion), now = compat.versionKey(version);
+    this.claudeVersion = compat.normalize(version);
+    if (was === now || this.claudeVersion === undefined) return false;
+    this.setup({ keepEvents: true }); return true;
+  }
+
+  setup({ keepEvents = false } = {}) {
     fs.mkdirSync(this.eventsDir, { recursive: true, mode: 0o700 });
     try { fs.chmodSync(this.dir, 0o700); fs.chmodSync(this.eventsDir, 0o700); } catch {}
     // v0.9 sinais: contexto de abertura (context/<terminal>.txt); arquivos de terminais que sumiram há mais de 7 dias saem
@@ -253,23 +267,23 @@ class ClaudeHooks {
       fs.writeFileSync(js, fs.readFileSync(path.join(__dirname, 'hook.js')), { mode: 0o600 });
       const cmd = path.join(this.dir, 'hook.cmd');
       fs.writeFileSync(cmd, hookCmd(this.exe, this.env), { mode: 0o600 });
-      for (const ev of EVENTS) {
+      for (const ev of this.declared()) {
         const h = { type: 'command', command: plat.sys32('cmd.exe'), args: ['/d', '/c', cmd, ev], timeout: 10 };
         if (!SYNC_EVENTS.has(ev)) h.async = true;
         hooks[ev] = [{ hooks: [h] }];
       }
       // v0.9 sinais: o mesmo hook.js imprime o contexto de abertura no SessionStart
-      hooks.SessionStart = [{ hooks: [{ type: 'command', command: plat.sys32('cmd.exe'), args: ['/d', '/c', cmd, 'SessionStart'], timeout: 10 }] }];
+      if (this.knows('SessionStart')) hooks.SessionStart = [{ hooks: [{ type: 'command', command: plat.sys32('cmd.exe'), args: ['/d', '/c', cmd, 'SessionStart'], timeout: 10 }] }];
       // v0.9 permissão: 2º hook do PermissionRequest espera a decisão do cartão (o 1º só registra o estado "esperando você")
       fs.writeFileSync(path.join(this.dir, 'perm.json'), JSON.stringify({ waitSec: this.permWaitSec }), { mode: 0o600 });
-      hooks.PermissionRequest[0].hooks.push({ type: 'command', command: plat.sys32('cmd.exe'), args: ['/d', '/c', cmd, 'PermWait'], timeout: this.permWaitSec + 10 });
+      if (hooks.PermissionRequest) hooks.PermissionRequest[0].hooks.push({ type: 'command', command: plat.sys32('cmd.exe'), args: ['/d', '/c', cmd, 'PermWait'], timeout: this.permWaitSec + 10 });
     } else if (this.win) {
       // Windows (reserva): PowerShell chamado direto (forma "exec", sem shell — funciona com ou sem o Git Bash). Em segundo plano
       // (async) para o Claude não esperar o PowerShell abrir a cada ferramenta; só o Stop espera, para o "terminou"
       // chegar por último.
       const emit = path.join(this.dir, 'emit.ps1');
       fs.writeFileSync(emit, '\ufeff' + emitScriptPs(this.eventsDir), { mode: 0o600 });
-      for (const ev of EVENTS) {
+      for (const ev of this.declared()) {
         const h = { type: 'command', command: plat.powershellExe(), args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', emit, ev], timeout: 10 };
         if (!SYNC_EVENTS.has(ev)) h.async = true;
         hooks[ev] = [{ hooks: [h] }];
@@ -277,28 +291,31 @@ class ClaudeHooks {
       // v0.9 sinais: contexto de abertura (SessionStart) em PowerShell
       const ctxPs = path.join(this.dir, 'context.ps1');
       fs.writeFileSync(ctxPs, '\ufeff' + openingContext.contextScriptPs(ctxDir), { mode: 0o600 });
-      hooks.SessionStart = [{ hooks: [{ type: 'command', command: plat.powershellExe(), args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ctxPs, 'SessionStart'], timeout: 10 }] }];
+      if (this.knows('SessionStart')) hooks.SessionStart = [{ hooks: [{ type: 'command', command: plat.powershellExe(), args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ctxPs, 'SessionStart'], timeout: 10 }] }];
     } else {
       const emit = path.join(this.dir, 'emit.sh');
       fs.writeFileSync(emit, emitScript(this.eventsDir), { mode: 0o700 });
       fs.chmodSync(emit, 0o700);
-      for (const ev of EVENTS) hooks[ev] = [{ hooks: [{ type: 'command', command: `/bin/sh ${q(emit)} ${ev}`, timeout: 5 }] }];
+      for (const ev of this.declared()) hooks[ev] = [{ hooks: [{ type: 'command', command: `/bin/sh ${q(emit)} ${ev}`, timeout: 5 }] }];
       // v0.9 sinais: contexto de abertura (SessionStart) — imprime o texto que a Bancada escreveu para este terminal
       const ctx = path.join(this.dir, 'context.sh');
       fs.writeFileSync(ctx, openingContext.contextScript(ctxDir), { mode: 0o700 }); fs.chmodSync(ctx, 0o700);
-      hooks.SessionStart = [{ hooks: [{ type: 'command', command: `/bin/sh ${q(ctx)}`, timeout: 5 }] }];
+      if (this.knows('SessionStart')) hooks.SessionStart = [{ hooks: [{ type: 'command', command: `/bin/sh ${q(ctx)}`, timeout: 5 }] }];
       // v0.9 permissão: 2º hook do PermissionRequest espera a decisão do cartão (o 1º só registra o estado "esperando você")
       const perm = path.join(this.dir, 'perm.sh');
       fs.writeFileSync(perm, permScript(path.join(this.dir, 'perm'), this.permWaitSec), { mode: 0o700 }); fs.chmodSync(perm, 0o700);
-      hooks.PermissionRequest[0].hooks.push({ type: 'command', command: `/bin/sh ${q(perm)}`, timeout: this.permWaitSec + 10 });
+      if (hooks.PermissionRequest) hooks.PermissionRequest[0].hooks.push({ type: 'command', command: `/bin/sh ${q(perm)}`, timeout: this.permWaitSec + 10 });
     }
     // v0.4: as ferramentas de cartão só perguntam ao usuário: liberadas sem pedir permissão. v1.0 perm: 'pendencias' lê e remove/conclui;
     // o que ela ACRESCENTA vira só uma proposta (approvals.js) que a pessoa aprova no cartão (F-006)
     const permissions = { allow: ['mcp__bancada__lista', 'mcp__bancada__perguntar', 'mcp__bancada__pendencias'] };
     let more = {}; try { more = (this.extra && this.extra()) || {}; } catch {}
-    fs.writeFileSync(this.settingsFile, JSON.stringify({ hooks, permissions, ...more }, null, 1), { mode: 0o600 });
-    // eventos de sessões antigas não valem: começa limpo
-    for (const f of fs.readdirSync(this.eventsDir)) if (f.endsWith('.log')) { try { fs.unlinkSync(path.join(this.eventsDir, f)); } catch {} }
+    // atômico (escreve noutro nome e renomeia): um Claude abrindo agora nunca lê o arquivo pela metade (v1.0 perm: reescreve ao detectar outra versão)
+    const tmp = `${this.settingsFile}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ hooks, permissions, ...more }, null, 1), { mode: 0o600 });
+    fs.renameSync(tmp, this.settingsFile);
+    // eventos de sessões antigas não valem: começa limpo (reescrever só por mudança de versão não apaga os terminais em uso)
+    if (!keepEvents) for (const f of fs.readdirSync(this.eventsDir)) if (f.endsWith('.log')) { try { fs.unlinkSync(path.join(this.eventsDir, f)); } catch {} }
     return this.settingsFile;
   }
 

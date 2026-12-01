@@ -21,6 +21,7 @@ const { AskBroker } = require('./asks');
 const openingContext = require('./opening-context');   // v0.9 sinais
 const { CodexBridge } = require('./codex-bridge');       // v0.9 codex
 const { PermBroker } = require('./perm');               // v0.9 permissão
+const compat = require('./claude-compat');             // v1.0 perm: eventos e modo conforme a versão do Claude
 const { Approvals } = require('./approvals');           // v1.0 perm: propostas da IA que a pessoa aprova num cartão
 const { AttentionSources } = require('./attention-sources');   // v0.9 permissão (fonte da fila "Quem precisa de mim")
 const { AttentionHub } = require('./attention-hub');   // v0.9 atenção: fila, resumo em lote, agentes demais, esfriando
@@ -173,6 +174,16 @@ function secureWebPrefs() {
     allowRunningInsecureContent: false,
     spellcheck: false,
   };
+}
+
+// v1.0 perm (T3.4): versão do Claude Code instalada (cache por arquivo; BANCADA_CLAUDE_VERSION força uma, para provas).
+// Guarda no banco para a próxima abertura já começar certa e reescreve os ajustes dos hooks se a versão mudou.
+async function syncClaudeVersion() {
+  const bin = ai && ai.find('claude');
+  const v = await compat.detectVersion(bin, { run: (b, a, o) => ai.run(b, a, o) });
+  if (v || !store.kvGet('claude_version', null)) store.kvSet('claude_version', v);
+  if (hooks) hooks.setClaudeVersion(v || compat.normalize(store.kvGet('claude_version', null)));
+  return v;
 }
 
 function isOurFrame(event) { return isOurUrl(event.senderFrame && event.senderFrame.url); }
@@ -462,7 +473,7 @@ function registerIpc() {
   handle('attention:signal', (kind) => { gate.signal(kind === 'switch' ? 'switch' : 'type'); return true; });
   handle('terminals:remove', (id) => { hooks.reset(v.id(id)); ptys.kill(v.id(id)); store.removeTerminal(v.id(id)); if (store.getChat(id)) store.deleteChat(id); /* v0.9 conversa: fechar a aba tira da lista */ return true; });
 
-  handle('pty:create', (o) => {
+  handle('pty:create', async (o) => {
     const opts = v.ptyCreate(o);
     const row = store.getTerminal(opts.id);
     // login de uma IA (Ajustes → Assistentes de IA): o comando sai do catálogo; a página só escolhe qual IA
@@ -488,6 +499,7 @@ function registerIpc() {
       // v0.9 sinais: contexto de abertura (onde parei + próximo passo + pendências) que o hook SessionStart entrega ao Claude
       if (row.startup === 'bancada:claude' && !chatRow) { try { openingContext.prepareForTerminal(store, project, row.id); if (approvals) openingContext.proposeUntrusted(approvals, project, row.id); /* v1.0 perm */ } catch (e) { log.warn('main', 'contexto de abertura: ' + errText(e)); } }
       seenTerm(row.id);   // v0.9 permissão: abrir o terminal = ver
+      if (row.startup === 'bancada:claude') await syncClaudeVersion();   // v1.0 perm: hooks e modo conforme a versão instalada (cache: instantâneo)
       const spec = launchSpec({ store, terminal: row, project: chatRow ? store.getProject(CHAT_PROJECT) : project, workDir: task ? task.path : null, isolated: !!task, task, promptDir: path.join(USER_DIR, 'foco'), hooksSettings: hooks.settingsFile,
         extraDirs: chatRow ? [ANEXOS_DIR, chats.dataDir] : [ANEXOS_DIR], chat: chatRow ? { appendFile: chats.agentFile() } : null, openingContext: chats ? chats.takeContext(row.id) : null,
         bins: { claude: ai.find('claude'), codex: ai.find('codex'), google: ai.find('google') },
@@ -946,7 +958,7 @@ app.whenReady().then(() => {
   // v0.8: medidor de limite — a barra de status do Claude (encadeada com a do usuário) grava os números em hooks/limits
   const statusLine = statusMeter.install({ dir: path.join(USER_DIR, 'hooks') });
   if (!statusLine) log.warn('main', 'medidor de limite desligado: caminho da pasta de dados não serve para a barra de status');
-  hooks = new ClaudeHooks({ dir: path.join(USER_DIR, 'hooks'), onState: onClaudeState, onEvent: (id, ev) => { if (activity) activity.poke(id, ev); if (perm) perm.onEvent(id, ev); },
+  hooks = new ClaudeHooks({ claudeVersion: compat.normalize(store.kvGet('claude_version', null)), dir: path.join(USER_DIR, 'hooks'), onState: onClaudeState, onEvent: (id, ev) => { if (activity) activity.poke(id, ev); if (perm) perm.onEvent(id, ev); },
     onReset: (id) => { if (perm) perm.dropTerm(id); }, permWaitSec: store.kvGet('perm_wait_sec', 600),   // v0.9 permissão
     busy: (id) => !!(activity && activity.busy(id)), extra: () => (statusLine ? { statusLine } : {}) });
   hooks.setup(); hooks.start();
@@ -979,6 +991,7 @@ app.whenReady().then(() => {
   if (!process.env.BANCADA_SMOKE) setTimeout(() => { if (voice.status().model.present) voice.recheck().finally(() => voice.warmup()); }, 45000).unref();
   // BANCADA_AI_HOME: só para teste (instalar numa pasta isolada sem tocar no ~ de verdade)
   ai = new AiTools({ home: process.env.BANCADA_AI_HOME || os.homedir(), onLog: (m) => send('ai:log', m) });
+  syncClaudeVersion().catch(() => {});   // v1.0 perm: descobre a versão do Claude e ajusta os eventos declarados
   ptys = new PtyManager({ send, envPath: (p) => ai.envPath(p) });
   // v0.9 recorte: toda escrita no terminal (digitação, voz, fila…) invalida o "Desfazer" do recorte daquele terminal
   { const w = ptys.write.bind(ptys); ptys.write = (id, data) => { const ok = w(id, data); if (ok) snipUndo.noteInput(id, data); return ok; }; }
