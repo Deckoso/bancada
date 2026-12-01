@@ -47,7 +47,7 @@ test('writeOpeningContext: atômico, 0600/0700, id inválido recusado, texto vaz
 
 test('opção por projeto: padrão ligado; desligado limpa o arquivo do terminal', () => {
   const dir = tmp('ctx2'); oc.configure(dir);
-  const kv = {}; const items = [{ type: 'pending', state: 'active', text: 'p1' }, { type: 'note', state: 'active', text: 'nota' }, { type: 'pending', state: 'done', text: 'feita' }];
+  const kv = {}; const items = [{ type: 'pending', state: 'active', text: 'p1', src: 'user' }, { type: 'note', state: 'active', text: 'nota' }, { type: 'pending', state: 'done', text: 'feita' }];
   const store = fakeStore(kv, items);
   const proj = { id: 'p1', name: 'P', where_stopped: 'aqui' };
   assert.equal(oc.isEnabled(store, 'p1'), true);

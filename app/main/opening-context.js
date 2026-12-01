@@ -116,7 +116,8 @@ function proposeUntrusted(approvals, project, termId = null, opts = {}) {
 // Prepara o contexto de UM terminal que vai abrir (chamado antes do pty). Devolve o texto escrito ('' = nada).
 function prepareForTerminal(store, project, termId) {
   if (!project || !isEnabled(store, project.id)) { clearOpeningContext(termId); return ''; }
-  const pendings = store.listItems(project.id).filter(i => i.type === 'pending' && i.state === 'active');
+  // pentest 2026-12-01: só pendência que a pessoa escreveu ou aprovou (as anotadas antes da 1.0 não têm origem: cartão primeiro)
+  const pendings = store.listItems(project.id).filter(i => i.type === 'pending' && i.state === 'active' && isTrusted(i.src));
   // v1.0 retomar (D-1): decisões só as aprovadas ("onde parei"/próximo passo já são filtrados por isTrusted em buildOpeningText)
   let extra = {};
   try { extra = { decisoes: require('./retomar').approvedDecisions(store, project.id, MAX_DECISIONS) }; } catch {}

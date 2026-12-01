@@ -42,6 +42,7 @@ function importPromptPad(store, file) {
           project_id: target,
           text: String(n.text || '').trim() || '(vazio)',
           type,
+          src: 'user',
           state: STATE_MAP[n.state] || (n.status === 'sent' ? 'sent' : 'active'),
           pinned: !!n.pinned,
           remind_at: n.remindAt || null,

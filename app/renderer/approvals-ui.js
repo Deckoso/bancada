@@ -7,7 +7,7 @@
   const { h, toast } = window.UI;
   const B = window.bancada;
   const GUARD_MS = 600;
-  const LABEL = { pendencia: 'Pendência', decisao: 'Decisão', lembrete: 'Lembrete', nota: 'Anotação' };
+  const LABEL = { pendencia: 'Pendência', pendencia_antiga: 'Pendência antiga (anotada antes da 1.0, pode ter vindo da IA)', decisao: 'Decisão', lembrete: 'Lembrete', nota: 'Anotação' };
   const WITH_DETAIL = new Set(['decisao', 'lembrete']);   // v1.0 retomar: o detalhe é o porquê / a hora entendida (nas notas, é só o rótulo)
   let list = [];
   let goTerm = () => {};

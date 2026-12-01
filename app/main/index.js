@@ -26,7 +26,7 @@ const compat = require('./claude-compat');             // v1.0 perm: eventos e m
 const { frameOk } = require('./ipc-guard');             // v1.0 perm
 const { PendingAlert } = require('./pending-alert');     // v1.0 perm: selo, pulo do Dock e repetição a cada 2 min
 const { Denials } = require('./denials');               // v1.0 perm: cartão "a IA foi barrada" (modo automático)
-const { Approvals } = require('./approvals');           // v1.0 perm: propostas da IA que a pessoa aprova num cartão
+const { Approvals, proposeLegacyPendings } = require('./approvals');           // v1.0 perm: propostas da IA que a pessoa aprova num cartão
 const { AttentionSources } = require('./attention-sources');   // v0.9 permissão (fonte da fila "Quem precisa de mim")
 const { AttentionHub } = require('./attention-hub');   // v0.9 atenção: fila, resumo em lote, agentes demais, esfriando
 const { NotifyGate } = require('./notify-gate');       // v0.9 atenção: Modo foco
@@ -479,7 +479,7 @@ function registerIpc() {
   handle('projects:setActive', (id) => { activeProjectId = store.getProject(v.id(id)) ? id : 'inbox'; if (hub) hub.recordVisit(activeProjectId); if (gate) gate.signal('switch'); return true; });   // v0.9 atenção: visita + trocar de projeto é pausa
 
   handle('items:list', (pid, opts) => store.listItems(v.id(pid), { includeArchived: !!(opts && opts.includeArchived) }));
-  handle('items:create', (it) => { const r = store.createItem(v.itemCreate(it)); send('data:changed', { kind: 'items', project_id: r.project_id }); return r; });
+  handle('items:create', (it) => { const r = store.createItem({ ...v.itemCreate(it), src: 'user' }); send('data:changed', { kind: 'items', project_id: r.project_id }); return r; });
   handle('items:update', (id, patch) => store.updateItem(v.id(id), v.itemPatch(patch)));
   handle('items:delete', (id) => store.deleteItem(v.id(id)));
   handle('items:today', (date) => store.listToday(v.date(date)));
@@ -522,7 +522,7 @@ function registerIpc() {
       const chatRow = chats && row.project_id === CHAT_PROJECT ? store.getChat(row.id) : null;
       if (chatRow) chats.prepareOpen();
       // v0.9 sinais: contexto de abertura (onde parei + próximo passo + pendências) que o hook SessionStart entrega ao Claude
-      if (row.startup === 'bancada:claude' && !chatRow) { try { openingContext.prepareForTerminal(store, project, row.id); if (approvals) openingContext.proposeUntrusted(approvals, project, row.id); /* v1.0 perm */ } catch (e) { log.warn('main', 'contexto de abertura: ' + errText(e)); } }
+      if (row.startup === 'bancada:claude' && !chatRow) { try { openingContext.prepareForTerminal(store, project, row.id); if (approvals) { openingContext.proposeUntrusted(approvals, project, row.id); proposeLegacyPendings(approvals, store, project.id, row.id); } /* v1.0 perm */ } catch (e) { log.warn('main', 'contexto de abertura: ' + errText(e)); } }
       seenTerm(row.id);   // v0.9 permissão: abrir o terminal = ver
       if (row.startup === 'bancada:claude') await syncClaudeVersion();   // v1.0 perm: hooks e modo conforme a versão instalada (cache: instantâneo)
       const spec = launchSpec({ store, terminal: row, project: chatRow ? store.getProject(CHAT_PROJECT) : project, workDir: task ? task.path : null, isolated: !!task, task, promptDir: path.join(USER_DIR, 'foco'), hooksSettings: hooks.settingsFile,
@@ -950,7 +950,7 @@ function registerIpc() {
 
   handle('capture:submit', ({ text, type }) => {
     const r = routeCapture(v.text(text, 20000));
-    const item = store.createItem({ project_id: r.project_id, text: r.text, type: ['note', 'idea', 'prompt', 'reminder'].includes(type) ? type : 'note' });
+    const item = store.createItem({ project_id: r.project_id, text: r.text, type: ['note', 'idea', 'prompt', 'reminder'].includes(type) ? type : 'note', src: 'user' });
     send('data:changed', { kind: 'items', project_id: item.project_id });
     return { id: item.id, project: projectLabel(item.project_id) };
   });
