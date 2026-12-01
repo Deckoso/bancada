@@ -763,6 +763,7 @@ body.remote #btn-new-chat { display: none; }
 .apr-detail { font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }   /* v1.0 retomar: porquê da decisão / hora do lembrete */
 .apr-card button:disabled { opacity: .5; cursor: default; }
 #apr-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 12px; font-size: 12px; background: color-mix(in srgb, var(--neon) 12%, transparent); border-bottom: 1px solid var(--neon); }
+/* v1.0.1 */ .apr-strip-all { font-weight: 600; }
 .apr-strip-b { border: 1px solid var(--neon); border-radius: 12px; background: none; color: var(--txt); padding: 2px 10px; font-size: 12px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* v1.0 perm: cartão "A IA foi barrada" (embaixo do painel, acima dos cartões de pergunta e permissão) */

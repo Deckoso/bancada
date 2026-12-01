@@ -178,6 +178,8 @@
       'neg-entendi': 'Fecha este aviso. A IA já foi barrada e segue o trabalho sem fazer aquilo.',
       'neg-deixar': 'Diz ao Claude, só desta vez, que você autoriza aquela ação específica. Use só se você entendeu o que ela faz.',
       'neg-faixa': 'A IA foi barrada neste terminal. Clique para ir até ele e ver o motivo.',
+      'aprov-todas-guardar': 'Guarda de uma vez todas as pendências antigas sugeridas (de todos os projetos). Antes de fazer, a Bancada mostra quantas são e pede a sua confirmação.',
+      'aprov-todas-descartar': 'Joga fora de uma vez todas as pendências antigas sugeridas (de todos os projetos). As anotações originais continuam onde estavam; só a sugestão some. Antes, a Bancada pede a sua confirmação.',
       'aprov-faixa': 'A IA sugeriu guardar algo neste terminal. Clique para ir até ele e decidir.',
     };
   }

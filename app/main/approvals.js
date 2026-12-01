@@ -151,6 +151,18 @@ class Approvals {
     return { id: String(id), state: 'descartado' };
   }
 
+  // v1.0.1: resolve de uma vez TODAS as pendências antigas abertas (a pessoa viu e confirmou; texto novo da IA continua um a um).
+  // action: 'guardar' (aprova: a linha antiga vira "aprovada") | 'descartar'. Devolve { total, feitas, falhas }.
+  decideAllOld(action) {
+    if (action !== 'guardar' && action !== 'descartar') throw err('ação inválida', 'INVALID');
+    const open = this.list({ type: 'pendencia_antiga', limit: 500 });
+    let feitas = 0; let falhas = 0;
+    for (const p of open) {
+      try { if (action === 'guardar') this.approve(p.id); else this.discard(p.id); feitas++; } catch { falhas++; }
+    }
+    return { total: open.length, feitas, falhas };
+  }
+
   sweep() {
     const lim = this.now() - KEEP_MS;
     const r = this.store.db.prepare('DELETE FROM approvals WHERE created_at < ?').run(lim);

@@ -49,6 +49,27 @@
     while (strip.firstChild) strip.removeChild(strip.firstChild);
     strip.appendChild(h('span', { class: 'apr-strip-t', text: hidden.length === 1 ? '💾 1 sugestão para guardar:' : `💾 ${hidden.length} sugestões para guardar:` }));
     for (const p of hidden.slice(0, 4)) strip.appendChild(h('button', { 'data-help': 'aprov-faixa', class: 'apr-strip-b', onclick: () => goTerm(p.project_id, p.term_id) }, `${label(p)}: ${String(p.text).slice(0, 40)}`));
+    // v1.0.1: pendências antigas (anotadas antes da 1.0) resolvidas de uma vez, com confirmação; só no computador; texto novo da IA segue um a um
+    const old = list.filter(p => p.type === 'pendencia_antiga').length;
+    if (old > 1 && B.approvals.bulkOld && !window.__REMOTE) {
+      strip.appendChild(h('button', { 'data-help': 'aprov-todas-guardar', class: 'apr-strip-b apr-strip-all', onclick: () => bulkOld('guardar', old) }, `Guardar todas as antigas (${old})`));
+      strip.appendChild(h('button', { 'data-help': 'aprov-todas-descartar', class: 'apr-strip-b apr-strip-all', onclick: () => bulkOld('descartar', old) }, `Descartar todas as antigas (${old})`));
+    }
+  }
+
+  let bulking = false;
+  async function bulkOld(action, n) {
+    if (bulking) return;
+    const msg = action === 'guardar'
+      ? `Guardar as ${n} pendências antigas?\n\nElas passam a valer como suas, de todos os projetos. Isso não pode ser desfeito em lote.`
+      : `Descartar as ${n} sugestões de pendência antiga?\n\nAs anotações originais continuam nos projetos; só as sugestões somem.`;
+    if (!confirm(msg)) return;
+    bulking = true;
+    try {
+      const r = await B.approvals.bulkOld(action);
+      toast(`${action === 'guardar' ? 'Guardadas' : 'Descartadas'}: ${r.feitas} de ${r.total}.${r.falhas ? ` ${r.falhas} não deu (já tinham sido decididas ou sumiram).` : ''}`);
+    } catch (e) { toast(e.message); }
+    finally { bulking = false; }
   }
 
   async function act(p, fn, el) {

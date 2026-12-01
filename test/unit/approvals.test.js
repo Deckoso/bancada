@@ -198,3 +198,23 @@ test('pendência antiga (banco anterior à 1.0, sem origem) não entra no contex
   assert.doesNotMatch(oc.prepareForTerminal(store, store.getProject(p.id), 'tL5'), /Outra antiga/);
   store.close();
 });
+
+test('v1.0.1: "Guardar/Descartar todas as antigas" resolve só as pendências antigas; texto novo da IA fica esperando', () => {
+  const { ap, store, p } = mk();
+  const { proposeLegacyPendings } = require('../../app/main/approvals');
+  for (const t of ['antiga um', 'antiga dois', 'antiga três']) store.createItem({ project_id: p.id, text: t, type: 'pending' });
+  assert.equal(proposeLegacyPendings(ap, store, p.id, 'tB'), 3);
+  const nova = ap.propose({ type: 'pendencia', project_id: p.id, term_id: 'tB', text: 'texto novo da IA' });
+  assert.throws(() => ap.decideAllOld('apagar'), /inválida/);
+  const r = ap.decideAllOld('guardar');
+  assert.deepEqual(r, { total: 3, feitas: 3, falhas: 0 });
+  assert.equal(ap.list({ type: 'pendencia_antiga' }).length, 0);
+  assert.equal(ap.get(nova.id).state, 'proposto', 'a proposta nova da IA continua esperando a decisão um a um');
+  assert.equal(store.listItems(p.id).filter(i => i.type === 'pending' && i.src === 'approved').length, 3);
+  // descartar: nada vira aprovado; segunda chamada não acha mais nada
+  store.createItem({ project_id: p.id, text: 'antiga quatro', type: 'pending' });
+  assert.equal(proposeLegacyPendings(ap, store, p.id, 'tB'), 1);
+  assert.deepEqual(ap.decideAllOld('descartar'), { total: 1, feitas: 1, falhas: 0 });
+  assert.deepEqual(ap.decideAllOld('descartar'), { total: 0, feitas: 0, falhas: 0 });
+  assert.equal(store.listItems(p.id).filter(i => i.src === 'approved').length, 3);
+});

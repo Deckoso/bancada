@@ -551,6 +551,7 @@ function registerIpc() {
     return approvals.approve(v.text(id, 40), { text: e.text == null ? null : v.text(e.text, 600), detail: e.detail == null ? null : v.text(e.detail, 1200) });
   });
   handle('approvals:discard', (id) => approvals.discard(v.text(id, 40)));
+  handle('approvals:bulkOld', (action) => approvals.decideAllOld(v.text(action, 20)));   // v1.0.1: só no computador (BLOCKED no celular)
   handle('denials:list', () => denials.list());
   handle('denials:dismiss', (id) => denials.dismiss(v.text(id, 40)));
   handle('denials:allowOnce', (id) => denials.allowOnce(v.text(id, 40)));   // só no computador (BLOCKED no celular)
