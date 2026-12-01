@@ -22,6 +22,7 @@ const openingContext = require('./opening-context');   // v0.9 sinais
 const { CodexBridge } = require('./codex-bridge');       // v0.9 codex
 const { PermBroker } = require('./perm');               // v0.9 permissão
 const compat = require('./claude-compat');             // v1.0 perm: eventos e modo conforme a versão do Claude
+const { Denials } = require('./denials');               // v1.0 perm: cartão "a IA foi barrada" (modo automático)
 const { Approvals } = require('./approvals');           // v1.0 perm: propostas da IA que a pessoa aprova num cartão
 const { AttentionSources } = require('./attention-sources');   // v0.9 permissão (fonte da fila "Quem precisa de mim")
 const { AttentionHub } = require('./attention-hub');   // v0.9 atenção: fila, resumo em lote, agentes demais, esfriando
@@ -119,6 +120,7 @@ let limits = null;    // v0.8: medidor de limite (barra de status do Claude)
 let attn = null;      // v0.9 permissão: fontes da fila "Quem precisa de mim"
 let hub = null, gate = null;   // v0.9 atenção
 let perm = null;      // v0.9 permissão: cartões de pedido de permissão do Claude
+let denials = null;  // v1.0 perm: IA barrada pelo modo automático (PermissionDenied)
 let approvals = null; // v1.0 perm: propostas da IA (pendência/decisão/nota) esperando aprovação
 let codex = null;     // v0.9 codex: app-server do Codex (limite do plano), só com terminal Codex aberto
 let voice = null;     // v0.8: voz → texto (whisper.cpp local, um processo por frase)
@@ -503,12 +505,13 @@ function registerIpc() {
       const spec = launchSpec({ store, terminal: row, project: chatRow ? store.getProject(CHAT_PROJECT) : project, workDir: task ? task.path : null, isolated: !!task, task, promptDir: path.join(USER_DIR, 'foco'), hooksSettings: hooks.settingsFile,
         extraDirs: chatRow ? [ANEXOS_DIR, chats.dataDir] : [ANEXOS_DIR], chat: chatRow ? { appendFile: chats.agentFile() } : null, openingContext: chats ? chats.takeContext(row.id) : null,
         bins: { claude: ai.find('claude'), codex: ai.find('codex'), google: ai.find('google') },
-        bridge: { mcpConfig: (tid, pid) => asks.configFor(tid, pid), pluginDir: path.join(USER_DIR, PLUGIN_DIR_NAME) }, initialPrompt });
+        bridge: { mcpConfig: (tid, pid) => asks.configFor(tid, pid), pluginDir: path.join(USER_DIR, PLUGIN_DIR_NAME) }, initialPrompt,
+        level: levelState((k, d) => store.kvGet(k, d)).level || 'iniciante', claudeVersion: compat.normalize(store.kvGet('claude_version', null)) /* v1.0 perm: modo conforme o nível */ });
       if (spec.sessionId) { store.setTerminalSession(row.id, spec.sessionId); store.pinSession(spec.sessionId, project.id, row.id); }
       if (chatRow) chats.noteLaunch(row.id, { cwd: spec.cwd, sessionId: spec.sessionId });   // v0.9 conversa
       const r = ptys.create({ ...opts, projectId: project.id, name: row.name, cwd: spec.cwd, startup: spec.command, exec: spec.exec || null,
         extraEnv: task ? { PORT: String(task.port), BANCADA_TASK: task.name } : null });
-      return { ...r, warning: spec.warning || null, engine: spec.engine ? spec.engine.name : null };
+      return { ...r, warning: spec.warning || null, engine: spec.engine ? spec.engine.name : null, permissionMode: spec.permissionMode || null /* v1.0 perm: a faixa do terminal mostra o modo */ };
     }
     return ptys.create({ ...opts, startup: null });
   });
@@ -525,6 +528,9 @@ function registerIpc() {
     return approvals.approve(v.text(id, 40), { text: e.text == null ? null : v.text(e.text, 600), detail: e.detail == null ? null : v.text(e.detail, 1200) });
   });
   handle('approvals:discard', (id) => approvals.discard(v.text(id, 40)));
+  handle('denials:list', () => denials.list());
+  handle('denials:dismiss', (id) => denials.dismiss(v.text(id, 40)));
+  handle('denials:allowOnce', (id) => denials.allowOnce(v.text(id, 40)));   // só no computador (BLOCKED no celular)
   handle('asks:list', () => asks.list());
   handle('asks:answer', (id, payload) => {
     if (JSON.stringify(payload || {}).length > 32 * 1024) throw Object.assign(new Error('resposta grande demais'), { code: 'INVALID' });
@@ -958,8 +964,8 @@ app.whenReady().then(() => {
   // v0.8: medidor de limite — a barra de status do Claude (encadeada com a do usuário) grava os números em hooks/limits
   const statusLine = statusMeter.install({ dir: path.join(USER_DIR, 'hooks') });
   if (!statusLine) log.warn('main', 'medidor de limite desligado: caminho da pasta de dados não serve para a barra de status');
-  hooks = new ClaudeHooks({ claudeVersion: compat.normalize(store.kvGet('claude_version', null)), dir: path.join(USER_DIR, 'hooks'), onState: onClaudeState, onEvent: (id, ev) => { if (activity) activity.poke(id, ev); if (perm) perm.onEvent(id, ev); },
-    onReset: (id) => { if (perm) perm.dropTerm(id); }, permWaitSec: store.kvGet('perm_wait_sec', 600),   // v0.9 permissão
+  hooks = new ClaudeHooks({ claudeVersion: compat.normalize(store.kvGet('claude_version', null)), dir: path.join(USER_DIR, 'hooks'), onState: onClaudeState, onEvent: (id, ev) => { if (activity) activity.poke(id, ev); if (perm) perm.onEvent(id, ev); if (denials) denials.onEvent(id, ev); /* v1.0 perm */ },
+    onReset: (id) => { if (perm) perm.dropTerm(id); if (denials) denials.dropTerm(id); }, permWaitSec: store.kvGet('perm_wait_sec', 600),   // v0.9 permissão
     busy: (id) => !!(activity && activity.busy(id)), extra: () => (statusLine ? { statusLine } : {}) });
   hooks.setup(); hooks.start();
   // v0.9 permissão: o hook grava o pedido em hooks/perm/<terminal>; aqui vira cartão (Mac e celular)
@@ -1021,6 +1027,10 @@ app.whenReady().then(() => {
     closeTerminal: (id) => { hooks.reset(id); ptys.kill(id); store.removeTerminal(id); },
     askTerminal: (id, text) => claudeAlive(id) && ptys.paste(id, text) && !!setTimeout(() => { if (claudeAlive(id)) ptys.write(id, '\r'); }, 120),
     notify: (ev, payload) => { if (ev === 'chat:open') sendLocal(ev, payload); else send(ev, payload); } }).setup();
+  // v1.0 perm (T3.2/T3.3): "a IA foi barrada" — "Deixar desta vez" só no intermediário, cola a autorização no terminal (só se o Claude está lá)
+  denials = new Denials({ onChange: (l) => send('denials:changed', l), level: () => levelState((k, d) => store.kvGet(k, d)).level || 'iniciante',
+    info: (id) => { const r = store.getTerminal(id); return { project: r ? r.project_id : null }; },
+    paste: (id, text) => isClaudeFg(ptys.foreground(id)) && ptys.paste(id, text) && !!setTimeout(() => { if (isClaudeFg(ptys.foreground(id))) ptys.write(id, '\r'); }, 120) });
   // v1.0 perm (T3.1): propostas da IA. Criado ANTES do AskBroker (a ferramenta de pendências propõe em vez de gravar)
   approvals = new Approvals({ store, onChange: (l) => { send('approvals:changed', l); if (attn) attn.touch(); }, onItems: (pid) => send('data:changed', { kind: 'items', project_id: pid }) });
   try { approvals.sweep(); } catch {}
@@ -1096,6 +1106,7 @@ app.on('will-quit', () => {
   if (codex) codex.stop();   // v0.9 codex
   if (perm) perm.stop();     // v0.9 permissão
   if (approvals) approvals.stop();   // v1.0 perm
+  if (denials) denials.stop();
   if (engines) engines.stop();
   if (hooks) hooks.stop();
   if (activity) activity.stop();

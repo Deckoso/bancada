@@ -93,6 +93,7 @@ contextBridge.exposeInMainWorld('bancada', {
     contas: call('github:contas'), trocarConta: call('github:trocarConta'), finishLogin: call('github:finishLogin'), instalar: call('github:instalar'),
     cancelar: call('github:cancelar'), repos: call('github:repos'), raiz: call('github:raiz'), clonar: call('github:clonar'), onLog: on('github:log') },
   // v1.0 perm: propostas da IA que a pessoa aprova (approvals.js)
+  denials: { list: call('denials:list'), dismiss: call('denials:dismiss'), allowOnce: call('denials:allowOnce'), onChanged: on('denials:changed') },
   approvals: { list: call('approvals:list'), approve: call('approvals:approve'), discard: call('approvals:discard'), onChanged: on('approvals:changed') },
   // v0.9 github (fim)
   onDataChanged: on('data:changed'),

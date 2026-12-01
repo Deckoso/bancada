@@ -168,12 +168,39 @@ function parseLine(line) {
   return { event: m[1], at: m[2].length > 11 ? Number(m[2]) : Number(m[2]) * 1000, session_id: pick('session_id'), transcript_path: pick('transcript_path'), notification_type: pick('notification_type'), message: pick('message'), tool: pick('tool_name'), agent_id: pick('agent_id'), agent_type: pick('agent_type'),
     agent_transcript_path: pick('agent_transcript_path'), trigger: pick('trigger'), bg_tasks: bg.list,
     // v0.9 sinais: só valem no StopFailure (error, error_details, last_assistant_message) e no SessionEnd (reason)
+    // v1.0 perm: modo de permissão vigente (campo comum de todo evento) e, no PermissionDenied, o que foi barrado e por quê
+    permission_mode: PERM_MODES.has(pick('permission_mode')) ? pick('permission_mode') : null,
+    denied: m[1] === 'PermissionDenied' ? parseDenied(raw, pick) : null,
     error: m[1] === 'StopFailure' ? pick('error') : null, error_details: m[1] === 'StopFailure' ? pick('error_details') : null,
     last_message: m[1] === 'StopFailure' ? pick('last_assistant_message') : null, reason: m[1] === 'SessionEnd' ? pick('reason') : null };
 }
 
 // Tarefas em segundo plano ainda rodando nesta conversa, pela transcrição (reserva para quando o Stop não traz o
 // background_tasks). Usa o MESMO detector de lançamentos da faixa e do Escritório (activity.js: launchId).
+// v1.0 perm (T3.3): PermissionDenied traz tool_name, tool_input e reason. O payload pode vir cortado (> 8000 bytes): então o que sobra é
+// a ferramenta e o motivo, sem o detalhe do comando.
+const PERM_MODES = new Set(['default', 'manual', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions']);
+function parseDenied(raw, pick) {
+  let input = null;
+  try { const j = JSON.parse(raw); if (j && typeof j.tool_input === 'object' && j.tool_input) input = j.tool_input; } catch {}
+  return { tool: pick('tool_name'), reason: pick('reason'), input };
+}
+// Notification: texto em português por tipo (versões novas mandam notification_type; antigas, só a mensagem em inglês)
+const NOTIFY_INFO = new Set(['idle_prompt', 'elicitation_complete', 'elicitation_response', 'agent_completed', 'quota_auto_resume_fired', 'plugin_notification']);   // não pedem nada da pessoa
+function notificationMessage(ev) {
+  const raw = String(ev.message || '').replace(/\s+/g, ' ').trim();
+  switch (ev.notification_type) {
+    case 'permission_prompt': { const m = /needs your permission to use (.+)$/i.exec(raw); return m ? `quer permissão para usar ${m[1]}` : 'quer permissão'; }
+    case 'elicitation_dialog': case 'elicitation_url_dialog': return 'um programa conectado pede uma informação sua';
+    case 'agent_needs_input': return 'um agente em segundo plano está esperando você';
+    case 'quota_auto_resume_stale': return 'o limite de uso zerou enquanto o computador dormia: aperte Enter no terminal para continuar';
+    case 'quota_auto_resume_disabled': return 'o Claude parou de esperar o limite de uso zerar: peça de novo quando quiser continuar';
+    case 'auth_storage_failure': return 'entrou no Claude, mas o login não foi guardado neste computador';
+    case 'idle_prompt': return 'esperando seu próximo pedido';
+    default: { const m = /^Claude needs your permission to use (.+)$/.exec(raw); return m ? `quer permissão para usar ${m[1]}` : (/waiting for your input/i.test(raw) ? 'aguardando sua resposta' : raw.slice(0, 120)); }
+  }
+}
+
 function pendingBackground(transcript) { return pendingLaunches(transcript).length; }
 
 // v0.9 sinais: StopFailure → 'limit' | 'auth' | 'error'
@@ -214,7 +241,7 @@ function nextState(cur, ev, waitingSince = 0) {
     case 'Notification':
       // idle_prompt = "esperando seu próximo pedido" depois de terminar: não é pedido de permissão
       if (ev.notification_type === 'auth_success') return cur === 'auth' ? 'idle' : null;
-      if (ev.notification_type === 'idle_prompt') return null;
+      if (NOTIFY_INFO.has(ev.notification_type)) return null;     // v1.0 perm (T3.3): avisos que não pedem nada de você não viram "esperando"
       return 'waiting';
     case 'Stop': return ev.background > 0 ? 'background' : 'done';
     default: return null;
@@ -387,6 +414,8 @@ class ClaudeHooks {
     // "compactando" começa no PreCompact e termina no PostCompact (ou em qualquer outro evento, que já prova que acabou)
     cur.compacting = ev.event === 'PreCompact' ? ev.at : (ev.event === 'Notification' ? cur.compacting : 0);
     if (ev.transcript_path) cur.transcript = ev.transcript_path;
+    const modeChanged = !!ev.permission_mode && ev.permission_mode !== cur.mode;   // v1.0 perm: o modo vigente também chega com todo evento
+    if (ev.permission_mode) cur.mode = ev.permission_mode;
     cur.lastEventAt = ev.now = this.now();
     // lista oficial do que segue rodando (Stop e SubagentStop); sem ela, a transcrição decide
     if (ev.bg_tasks && (ev.event === 'Stop' || ev.event === 'SubagentStop')) cur.bg = { at: ev.at, list: ev.bg_tasks };
@@ -396,7 +425,7 @@ class ClaudeHooks {
     try { this.onEvent(id, ev); } catch {}
     const next = nextState(cur.state, ev, cur.state === 'waiting' ? cur.since : 0);
     // v0.9 sinais: começou/terminou a compactação sem mudar o estado → avisa a tela (bolinha "compactando")
-    if ((!next || next === cur.state) && wasCompacting !== !!cur.compacting && cur.state) return this.set(id, cur.state, { message: cur.message || null, reset: cur.reset || null });
+    if ((!next || next === cur.state) && (wasCompacting !== !!cur.compacting || modeChanged) && cur.state) return this.set(id, cur.state, { message: cur.message || null, reset: cur.reset || null });
     if (!next || next === cur.state) return;
     // v0.9 sinais: texto e hora de volta do limite
     if (ev.event === 'StopFailure') {
@@ -405,7 +434,7 @@ class ClaudeHooks {
       return this.set(id, next, { message: msg, reset: next === 'limit' ? resetHint(txt) : null });
     }
     if (ev.event === 'SessionEnd') return this.set(id, next, { message: 'conversa encerrada' });
-    const message = ev.event === 'Notification' ? ev.message : ev.event === 'PermissionRequest' ? `quer permissão para usar ${ev.tool || 'uma ferramenta'}` : ASKS.has(ev.tool) ? (ev.tool === 'ExitPlanMode' ? 'plano para aprovar' : ev.tool === 'mcp__bancada__lista' ? 'tem uma lista para você marcar' : 'tem uma pergunta para você') : null;
+    const message = ev.event === 'Notification' ? notificationMessage(ev) : ev.event === 'PermissionRequest' ? `quer permissão para usar ${ev.tool || 'uma ferramenta'}` : ASKS.has(ev.tool) ? (ev.tool === 'ExitPlanMode' ? 'plano para aprovar' : ev.tool === 'mcp__bancada__lista' ? 'tem uma lista para você marcar' : 'tem uma pergunta para você') : null;
     this.set(id, next, { message });
   }
 
@@ -443,7 +472,7 @@ class ClaudeHooks {
     if (state !== 'working' && state !== 'waiting' && state !== 'background') cur.workingSince = null;
     Object.assign(cur, { state, since: now, message, reset, lastEventAt: cur.lastEventAt || now });
     this.states.set(id, cur);
-    this.onState({ id, state, prev, since: now, workedMs, message, reset, compacting: !!cur.compacting, transcript: cur.transcript || null });
+    this.onState({ id, state, prev, since: now, workedMs, message, reset, compacting: !!cur.compacting, mode: cur.mode || null, transcript: cur.transcript || null });
   }
 
   // o usuário olhou o terminal: "terminou" vira normal
@@ -456,9 +485,9 @@ class ClaudeHooks {
     try { fs.unlinkSync(path.join(this.eventsDir, `${id}.log`)); } catch {}
   }
   get(id) { return this.states.get(id) || null; }
-  list() { return [...this.states.entries()].map(([id, s]) => ({ id, state: s.state, since: s.since, message: s.message || null, reset: s.reset || null, compacting: !!s.compacting })); }
+  list() { return [...this.states.entries()].map(([id, s]) => ({ id, state: s.state, since: s.since, message: s.message || null, reset: s.reset || null, compacting: !!s.compacting, mode: s.mode || null })); }
   // lista oficial de tarefas em segundo plano ainda rodando (do último Stop/SubagentStop), ou null se não veio
   background(id) { const s = this.states.get(id); return s && s.bg ? { at: s.bg.at, list: runningOf(s.bg.list) } : null; }
 }
 
-module.exports = { ClaudeHooks, parseLine, nextState, failState, resetHint, emitScript, emitScriptPs, pendingBackground, clipPayload, bgTasks, cmdExePath, cmdLauncher, hookCmd, CMD_UNSAFE };
+module.exports = { notificationMessage, ClaudeHooks, parseLine, nextState, failState, resetHint, emitScript, emitScriptPs, pendingBackground, clipPayload, bgTasks, cmdExePath, cmdLauncher, hookCmd, CMD_UNSAFE };

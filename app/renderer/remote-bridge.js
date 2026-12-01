@@ -119,6 +119,7 @@
     // v0.9 github: o celular só vê o estado da nuvem; o resto é do computador
     github: { estado: call('github:estado'), guardar: null, mandar: null, trazer: null, criar: null, contas: null, trocarConta: null, finishLogin: null, instalar: null, cancelar: null, repos: null, raiz: null, clonar: null, onLog: () => () => {} },
     // v1.0 perm: propostas da IA (guardar/editar/descartar) também no celular
+    denials: { list: call('denials:list'), dismiss: call('denials:dismiss'), allowOnce: null, onChanged: on('denials:changed') },
     approvals: { list: call('approvals:list'), approve: call('approvals:approve'), discard: call('approvals:discard'), onChanged: on('approvals:changed') },
     onDataChanged: on('data:changed'),
     onMorning: on('morning:open'),

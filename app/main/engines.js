@@ -7,6 +7,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { isTrusted } = require('./opening-context');   // v1.0 perm
+const compat = require('./claude-compat');             // v1.0 perm
 
 const MAX_READ = 8 * 1024;
 const MAX_FILES = 400;
@@ -175,7 +176,9 @@ const NOT_INSTALLED = (name) => `${name} não está instalado neste ${plat.MACHI
 // workDir/isolated/task (v0.9 tarefa isolada): o Claude roda DENTRO da cópia da tarefa, sem motor
 function launchSpec({ store, terminal, project, promptDir, hooksSettings = null, extraDirs = [], bins = null, bridge = null, initialPrompt = null, win = plat.IS_WIN, workDir = null, isolated = false, task = null,
   // v0.9 conversa: chat = { appendFile } (Conversa Simples: o papel do agente central) · openingContext = texto de abertura (levar/criar projeto)
-  chat = null, openingContext = null }) {
+  chat = null, openingContext = null,
+  // v1.0 perm (T3.2, D-2/D-3): nível da pessoa ('iniciante' | 'intermediario'; quem chama passa 'iniciante' se ainda não escolheu) e versão do Claude ([a,b,c] | null)
+  level = 'intermediario', claudeVersion = null }) {
   const engineCfg = isolated ? null : store.engineFor(project);
   // v0.9 várias pastas: o terminal guarda a pasta escolhida (só vale se ainda é uma pasta do projeto)
   const chosen = terminal.cwd && (project.paths || []).includes(terminal.cwd) ? terminal.cwd : null;
@@ -205,7 +208,13 @@ function launchSpec({ store, terminal, project, promptDir, hooksSettings = null,
     parts.push({ v: claude, quote: !!bins });
     flag(resume ? '--resume' : '--session-id'); val(sid);
     flag('-n'); val(`${project.name} · ${terminal.name}`);
-    if (terminal.skip_perms) flag('--dangerously-skip-permissions');   // escolha do usuário, por terminal
+    // v1.0 perm (D-2/D-3): iniciante (ou nível ainda não escolhido) = modo AUTOMÁTICO do Claude (o classificador barra o perigoso) e
+    // NUNCA "sem permissões", mesmo que o terminal tenha ficado salvo assim. Intermediário mantém a escolha da pessoa por terminal.
+    // O modo automático só é pedido onde a versão do Claude o conhece (senão `--permission-mode auto` derrubaria a abertura).
+    const beginner = level !== 'intermediario';
+    let permissionMode = null;
+    if (beginner) { if (compat.supportsAutoMode(claudeVersion)) { flag('--permission-mode'); val('auto'); permissionMode = 'auto'; } }
+    else if (terminal.skip_perms) { flag('--dangerously-skip-permissions'); permissionMode = 'bypassPermissions'; }   // escolha do usuário, por terminal
     // no motor, a pasta do projeto entra por --add-dir; sem motor, o Claude já roda dentro dela
     if (projDir && engine) { flag('--add-dir'); val(projDir); }
     for (const d of extraDirs) { flag('--add-dir'); val(d); }          // ex.: anexos/ (imagens coladas no terminal)
@@ -231,7 +240,7 @@ function launchSpec({ store, terminal, project, promptDir, hooksSettings = null,
     if (initialPrompt) { flag('--'); val(String(initialPrompt).slice(0, 4000)); }
     // exec: o pty roda o claude direto (nada digitado no shell); ao sair do claude, fica um shell na mesma pasta
     const cwd = engine ? engine.path : (projDir || terminal.cwd || os.homedir());
-    return { cwd, exec: plat.renderCommand({ env, tokens: parts }, win), command: null, sessionId: sid, engine, warning };
+    return { cwd, exec: plat.renderCommand({ env, tokens: parts }, win), command: null, sessionId: sid, engine, warning, permissionMode };
   }
   return { cwd: terminal.cwd || projDir, command: token };
 }
