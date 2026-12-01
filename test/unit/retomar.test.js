@@ -6,7 +6,8 @@ const fs = require('fs'); const os = require('os'); const path = require('path')
 const { spawn } = require('child_process');
 const { open } = require('../../app/main/db');
 const { AskBroker } = require('../../app/main/asks');
-const { Retomar, propor, aprovar, descartar, ondeLines, approvedDecisions, aiApproval, appendDecisionFile } = require('../../app/main/retomar');
+const { Retomar, ondeLines, approvedDecisions, appendDecisionFile } = require('../../app/main/retomar');
+const { Approvals } = require('../../app/main/approvals');
 const { buildOpeningText, prepareForTerminal, configure } = require('../../app/main/opening-context');
 const A = require('../../app/main/attention');
 const { AttentionSources } = require('../../app/main/attention-sources');
@@ -18,45 +19,46 @@ function mk(extra = {}) {
   const p = store.createProject({ name: 'Loja', paths: [proj] });
   const clock = { t: new Date(2025, 11, 2, 14, 30, 0).getTime() };
   const timers = []; const notes = []; const sent = [];
-  const r = new Retomar({ store, now: () => clock.t, notify: (t, b, pl) => notes.push({ t, b, pl }), send: (c, d) => sent.push([c, d]),
+  const approvals = new Approvals({ store, now: () => clock.t });
+  const r = new Retomar({ store, approvals, now: () => clock.t, notify: (t, b, pl) => notes.push({ t, b, pl }), send: (c, d) => sent.push([c, d]),
     setT: (fn, ms) => { const h = { ms, cleared: false, unref() {} }; h.fn = () => { h.cleared = true; fn(); }; timers.push(h); return h; }, clearT: (h) => { if (h) h.cleared = true; }, ...extra });
-  return { dir, store, proj, p, r, clock, timers, notes, sent };
+  return { dir, store, proj, p, r, clock, timers, notes, sent, approvals };
 }
 const live = (timers) => timers.filter(t => !t.cleared);
 
-// ---------- D-1: proposto → aprovado ----------
-test('D-1: decisão nasce proposta, só vale depois de aprovada; DECISOES.md só depois', () => {
-  const { store, p, proj, r } = mk();
-  const prop = propor(store, 'decisao', 'Usar SQLite', p.id, { porque: 'Zero servidor' });
-  assert.equal(prop.estado, 'proposto');
-  assert.equal(store.db.prepare('SELECT estado FROM decisions WHERE id=?').get(prop.id).estado, 'proposto');
+// ---------- D-1: proposta (approvals.js) → aprovado ----------
+test('D-1: decisão da IA nasce PROPOSTA em approvals, só vale depois de aprovada; DECISOES.md só depois', () => {
+  const { store, p, proj, r, approvals } = mk();
+  assert.match(r.proporIA('decisao', { decisao: 'Usar SQLite', porque: 'Zero servidor' }, { project: p.id, term: 't1' }), /PROPOSTA.*NÃO está guardada/);
+  const prop = approvals.list({ type: 'decisao' })[0];
+  assert.equal(prop.state, 'proposto'); assert.equal(prop.detail, 'Zero servidor');
+  assert.equal(store.db.prepare('SELECT COUNT(*) c FROM decisions').get().c, 0);       // nada na lista de decisões
   assert.equal(approvedDecisions(store, p.id).length, 0);
   assert.equal(fs.existsSync(path.join(proj, 'DECISOES.md')), false);
-  const row = aprovar(store, 'decisao', prop.id);
-  const f = r.writeFile(row);
-  assert.equal(f.ok, true);
+  const res = approvals.approve(prop.id);
+  assert.equal(res.result.arquivo, true);
   const md = fs.readFileSync(path.join(proj, 'DECISOES.md'), 'utf8');
   assert.match(md, /^# Decisões/);
   assert.match(md, /## \d{4}-\d{2}-\d{2} · Usar SQLite\n\n\*\*Porquê:\*\* Zero servidor\n/);
-  assert.equal(approvedDecisions(store, p.id).length, 1);
-  assert.throws(() => aprovar(store, 'decisao', prop.id), /já foi respondido/);   // não aprova duas vezes
+  const d = approvedDecisions(store, p.id); assert.equal(d.length, 1); assert.equal(d[0].source, 'ia');
+  assert.throws(() => approvals.approve(prop.id), /já foi decidida/);               // não aprova duas vezes
+  assert.equal(r.listDecisoes({ projeto: p.id })[0].texto, 'Usar SQLite');          // a aba continua listando
 });
-test('descartar: proposta vira descartada e não entra em lugar nenhum', () => {
-  const { store, p } = mk();
-  const prop = propor(store, 'decisao', 'X', p.id, {});
-  assert.equal(descartar(store, 'decisao', prop.id), true);
-  assert.equal(approvedDecisions(store, p.id).length, 0);
-  assert.throws(() => aprovar(store, 'decisao', prop.id), /já foi respondido/);
+test('descartar: a proposta vira descartada e não entra em lugar nenhum', () => {
+  const { store, p, r, approvals } = mk();
+  r.proporIA('decisao', { decisao: 'X', porque: 'y' }, { project: p.id });
+  approvals.discard(approvals.list({ type: 'decisao' })[0].id);
+  assert.equal(approvedDecisions(store, p.id).length, 0); assert.equal(store.db.prepare('SELECT COUNT(*) c FROM decisions').get().c, 0);
 });
 test('DECISOES.md: título de uma linha (sem injetar cabeçalho), acrescenta sem apagar, não segue link simbólico', () => {
-  const { store, p, proj, r } = mk();
-  const a = aprovar(store, 'decisao', propor(store, 'decisao', '# Título\n## injetado', p.id, { porque: 'a\nb' }).id);
-  assert.equal(a.text.includes('\n'), false);
-  r.writeFile(a);
-  r.writeFile(aprovar(store, 'decisao', propor(store, 'decisao', 'Segunda', p.id, {}).id));
+  const { store, p, proj, r, approvals } = mk();
+  r.proporIA('decisao', { decisao: '# Título\n## injetado', porque: 'a\nb' }, { project: p.id });
+  r.proporIA('decisao', { decisao: 'Segunda', porque: '' }, { project: p.id });
+  for (const x of approvals.list({ type: 'decisao' })) approvals.approve(x.id);
   const md = fs.readFileSync(path.join(proj, 'DECISOES.md'), 'utf8');
   assert.equal((md.match(/^## /gm) || []).length, 2);
   assert.match(md, /Segunda/); assert.match(md, /\(não informado\)/);
+  assert.equal(store.db.prepare("SELECT text FROM decisions WHERE text LIKE '%injetado%'").get().text.includes('\n'), false);
   // link simbólico para fora: recusa
   const alvo = path.join(os.tmpdir(), `alvo-${process.pid}.txt`); fs.writeFileSync(alvo, 'intacto');
   const proj2 = fs.mkdtempSync(path.join(os.tmpdir(), 'ret2-')); fs.symlinkSync(alvo, path.join(proj2, 'DECISOES.md'));
@@ -64,28 +66,75 @@ test('DECISOES.md: título de uma linha (sem injetar cabeçalho), acrescenta sem
   assert.equal(res.ok, false); assert.equal(fs.readFileSync(alvo, 'utf8'), 'intacto');
   assert.equal(appendDecisionFile(path.join(proj2, 'nao-existe'), { text: 'x', why: '' }).ok, false);
 });
-test('contexto de abertura: só decisões APROVADAS; "onde parei" escrito por IA só depois de aprovado', () => {
-  const { store, p, dir } = mk();
+test('decisão escrita pela pessoa na aba vale na hora (sem cartão) e vai para o DECISOES.md', () => {
+  const { store, p, proj, r, approvals } = mk();
+  const c = r.criarDecisao({ texto: 'Tema escuro', porque: 'olhos', projeto: p.id });
+  assert.equal(c.arquivo, true); assert.equal(approvals.list().length, 0);
+  assert.equal(store.db.prepare('SELECT source FROM decisions').get().source, 'usuario');
+  assert.match(fs.readFileSync(path.join(proj, 'DECISOES.md'), 'utf8'), /Tema escuro/);
+});
+test('contexto de abertura: só decisões APROVADAS; "onde parei" escrito por IA só depois de aprovado (origem approved)', () => {
+  const { store, p, dir, r, approvals } = mk();
   store.db.prepare("UPDATE projects SET where_stopped='Terminei o login', where_stopped_src='ai', where_stopped_at=1, next_step='Fazer o carrinho', next_step_src='ai' WHERE id=?").run(p.id);
-  aprovar(store, 'decisao', propor(store, 'decisao', 'Usar SQLite', p.id, { porque: 'simples' }).id);
-  propor(store, 'decisao', 'PROPOSTA-NAO-APROVADA', p.id, {});
+  r.proporIA('decisao', { decisao: 'Usar SQLite', porque: 'simples' }, { project: p.id });
+  approvals.approve(approvals.list({ type: 'decisao' })[0].id);
+  r.proporIA('decisao', { decisao: 'PROPOSTA-NAO-APROVADA', porque: 'x' }, { project: p.id });
   configure(path.join(dir, 'hooks'));
-  const proj = store.getProject(p.id);
-  const txt = prepareForTerminal(store, proj, 'tCtx1');
+  const txt = prepareForTerminal(store, store.getProject(p.id), 'tCtx1');
   assert.match(txt, /Decisões já tomadas/); assert.match(txt, /Usar SQLite/);
   assert.doesNotMatch(txt, /PROPOSTA-NAO-APROVADA/);
   assert.doesNotMatch(txt, /Terminei o login/); assert.doesNotMatch(txt, /carrinho/);   // escrito por IA, sem aprovação
-  const r = new Retomar({ store });
-  r.ondeAprovar(p.id);
-  const txt2 = prepareForTerminal(store, store.getProject(p.id), 'tCtx2');
+  assert.equal(r.onde(p.id).precisaAprovar, true);
+  assert.equal(r.ondeAprovar(p.id), true);                                              // o botão do cartão "onde parei"
+  const pr = store.getProject(p.id); assert.equal(pr.where_stopped_src, 'approved'); assert.equal(pr.next_step_src, 'approved');
+  assert.equal(r.onde(p.id).precisaAprovar, false);
+  assert.equal(approvals.list({ type: 'nota' }).length, 0);                             // nada sobra aberto: um só cartão, já decidido
+  assert.equal(approvals.list({ type: 'nota', state: 'aprovado' }).length, 2);          // e deixou rastro na API comum
+  const txt2 = prepareForTerminal(store, pr, 'tCtx2');
   assert.match(txt2, /Onde parou: Terminei o login/); assert.match(txt2, /Fazer o carrinho/);
   // a IA reescreve o resumo depois: volta a exigir aprovação
-  store.db.prepare("UPDATE projects SET where_stopped='Outra coisa' WHERE id=?").run(p.id);
-  assert.equal(aiApproval(store, store.getProject(p.id)).whereOk, false);
-  // texto escrito pelo usuário ou heurístico nunca é barrado
+  store.db.prepare("UPDATE projects SET where_stopped='Outra coisa', where_stopped_src='ai' WHERE id=?").run(p.id);
+  assert.doesNotMatch(prepareForTerminal(store, store.getProject(p.id), 'tCtx3'), /Outra coisa/);
+  // texto escrito pelo usuário nunca é barrado
   store.db.prepare("UPDATE projects SET where_stopped_src='user' WHERE id=?").run(p.id);
-  assert.equal(aiApproval(store, store.getProject(p.id)).whereOk, true);
+  assert.match(prepareForTerminal(store, store.getProject(p.id), 'tCtx4'), /Outra coisa/);
   assert.match(buildOpeningText({ name: 'X', where_stopped: 'a' }, [], { decisoes: [{ text: 'd1' }] }), /d1/);
+});
+test('"onde parei": o cartão do terminal (proposta aberta) e o botão do projeto são a MESMA proposta — nunca dois', () => {
+  const { store, p, r, approvals } = mk();
+  store.db.prepare("UPDATE projects SET where_stopped='Terminei o login', where_stopped_src='ai' WHERE id=?").run(p.id);
+  const { proposeUntrusted } = require('../../app/main/opening-context');
+  assert.equal(proposeUntrusted(approvals, store.getProject(p.id), 'tA'), 1);          // cartão do terminal
+  assert.equal(approvals.list({ type: 'nota' }).length, 1);
+  r.ondeAprovar(p.id);                                                                  // botão do projeto: aprova a que já existia
+  assert.equal(approvals.list({ type: 'nota', state: 'aprovado' }).length, 1);
+  assert.equal(approvals.list({ type: 'nota' }).length, 0); assert.equal(store.getProject(p.id).where_stopped_src, 'approved');
+  // descartou antes (once) e depois usa o botão: o botão ainda funciona (a pessoa está vendo o texto)
+  store.db.prepare("UPDATE projects SET where_stopped='Outro texto', where_stopped_src='ai' WHERE id=?").run(p.id);
+  proposeUntrusted(approvals, store.getProject(p.id), 'tA'); approvals.discard(approvals.list({ type: 'nota' })[0].id);
+  r.ondeAprovar(p.id);
+  assert.equal(store.getProject(p.id).where_stopped_src, 'approved');
+});
+test('lembrete da IA: proposta com data entendida; só agenda ao aprovar; hora que passou até lá recusa sem perder a proposta', () => {
+  const { store, p, r, approvals, clock } = mk();
+  assert.throws(() => r.proporIA('lembrete', { texto: 'x', quando: 'qualquer hora' }, { project: p.id }), /Não entendi o "quando"/);
+  assert.match(r.proporIA('lembrete', { texto: 'Testar o login', quando: 'amanhã às 10h' }, { project: p.id }), /PROPOSTO.*às 10:00.*NÃO está agendado/);
+  const prop = approvals.list({ type: 'lembrete' })[0];
+  assert.match(prop.detail, /às 10:00/); assert.equal(r.listLembretes().length, 0);
+  assert.equal(store.db.prepare('SELECT COUNT(*) c FROM reminders').get().c, 0);
+  approvals.approve(prop.id, { text: 'Testar o login no celular' });
+  const l = r.listLembretes(); assert.equal(l.length, 1); assert.equal(l[0].texto, 'Testar o login no celular'); assert.equal(l[0].origem, 'ia');
+  assert.equal(new Date(l[0].quando).getHours(), 10);
+  r.proporIA('lembrete', { texto: 'Outro', quando: 'daqui 2 horas' }, { project: p.id });
+  clock.t += 3 * 3600000;
+  const late = approvals.list({ type: 'lembrete' })[0];
+  assert.throws(() => approvals.approve(late.id), /já passou/);
+  assert.equal(approvals.get(late.id).state, 'proposto'); assert.equal(r.listLembretes().length, 1);
+});
+test('decisao sem projeto (terminal da Conversa Simples) é recusada com texto claro', () => {
+  const { r } = mk();
+  assert.throws(() => r.proporIA('decisao', { decisao: 'x', porque: 'y' }, { project: null }), /não pertence a um projeto/);
+  assert.throws(() => r.proporIA('decisao', { decisao: '', porque: 'y' }, { project: 'inbox' }), /não pertence a um projeto|Diga a decisão/);
 });
 
 // ---------- onde parei ----------
@@ -101,7 +150,7 @@ test('onde parei: 3 linhas com resumo + pendências + último commit; vazio quan
   assert.match(o.linhas[0].texto, /Login pronto — último commit: feat: login/);
   assert.match(o.linhas[1].texto, /3 pendências: Testar no celular · Ajustar o logo · e mais 1/);
   assert.match(o.linhas[2].texto, /Fazer o carrinho/);
-  assert.equal(o.fechado, false); assert.equal(o.precisaAprovar, false);
+  assert.equal(o.fechado, false); assert.equal(o.precisaAprovar, true);   // próximo passo sem origem do usuário
   r.ondeFechar(p.id);
   assert.equal(r.onde(p.id).fechado, true);                              // não reaparece no mesmo dia
   clock.t += 24 * 3600 * 1000;
@@ -188,74 +237,48 @@ function mkAsk() {
   const m = mk();
   m.store.saveTerminal({ id: 'tR1', project_id: m.p.id, name: 'Claude', startup: 'bancada:claude' });
   m.pasted = [];
-  m.retomar = new Retomar({ store: m.store, notify: () => {}, send: () => {}, setT: () => ({ unref() {} }), clearT: () => {} });
-  m.broker = new AskBroker({ dir: path.join(m.dir, 'ask'), store: m.store, retomar: m.retomar, onChange: () => {}, paste: () => true }).setup();
+  m.broker = new AskBroker({ dir: path.join(m.dir, 'ask'), store: m.store, retomar: m.r, approvals: m.approvals, onChange: () => {}, paste: () => true }).setup();
   return m;
 }
 
-test('MCP real: decisao → cartão → aprovado → DECISOES.md e banco; recusar não grava', async () => {
-  const { broker, store, p, proj } = mkAsk();
+test('MCP real: decisao → proposta (um só cartão, o de approvals) → aprovado → DECISOES.md e banco; descartar não grava', async () => {
+  const { broker, store, p, proj, approvals } = mkAsk();
   const s = server(broker, 'tR1', p.id);
+  broker.start();
   try {
     await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't' } });
-    const call = s.rpc('tools/call', { name: 'decisao', arguments: { decisao: 'Usar SQLite em vez de Postgres', porque: 'Sem servidor para manter' } });
-    const ask = await until(() => { broker.scan(); return broker.list()[0]; });
-    assert.equal(ask.kind, 'acao'); assert.equal(ask.acao, 'decisao'); assert.equal(ask.args.texto, 'Usar SQLite em vez de Postgres');
-    assert.equal(store.db.prepare("SELECT estado FROM decisions").get().estado, 'proposto');
+    const res0 = await s.rpc('tools/call', { name: 'decisao', arguments: { decisao: 'Usar SQLite em vez de Postgres', porque: 'Sem servidor para manter' } });
+    assert.match(res0.result.content[0].text, /Decisão PROPOSTA.*NÃO está guardada/);
+    assert.equal(broker.list().length, 0, 'nenhum cartão de pergunta: o cartão é o de approvals');
+    const prop = approvals.list({ type: 'decisao' });
+    assert.equal(prop.length, 1); assert.equal(prop[0].term_id, 'tR1'); assert.equal(prop[0].detail, 'Sem servidor para manter');
+    assert.equal(store.db.prepare('SELECT COUNT(*) c FROM decisions').get().c, 0);
     assert.equal(fs.existsSync(path.join(proj, 'DECISOES.md')), false);                 // nada escrito antes do clique
-    await broker.answer(ask.id, { acao: 'confirmar', texto: 'Usar SQLite', porque: 'Sem servidor' }, { remote: true });   // celular também aprova
-    const res = await call;
-    assert.match(res.result.content[0].text, /Decisão aprovada e guardada em DECISOES\.md do projeto "Loja": Usar SQLite/);
+    approvals.approve(prop[0].id, { text: 'Usar SQLite' });
     assert.equal(store.db.prepare("SELECT estado, text FROM decisions").get().estado, 'aprovado');
-    assert.match(fs.readFileSync(path.join(proj, 'DECISOES.md'), 'utf8'), /Usar SQLite\n\n\*\*Porquê:\*\* Sem servidor/);
+    assert.match(fs.readFileSync(path.join(proj, 'DECISOES.md'), 'utf8'), /Usar SQLite\n\n\*\*Porquê:\*\* Sem servidor para manter/);
 
-    const call2 = s.rpc('tools/call', { name: 'decisao', arguments: { decisao: 'Outra', porque: 'x' } });
-    const ask2 = await until(() => { broker.scan(); return broker.list()[0]; });
-    await broker.answer(ask2.id, { acao: 'recusar' });
-    assert.match((await call2).result.content[0].text, /NÃO aprovou/);
+    await s.rpc('tools/call', { name: 'decisao', arguments: { decisao: 'Outra', porque: 'x' } });
+    approvals.discard(approvals.list({ type: 'decisao' })[0].id);
     assert.equal(store.db.prepare("SELECT COUNT(*) c FROM decisions WHERE estado='aprovado'").get().c, 1);
-    assert.equal(store.db.prepare("SELECT COUNT(*) c FROM decisions WHERE estado='descartado'").get().c, 1);
-
-    // Esc no Claude (pedido cancelado): a proposta morre
-    const call3 = s.rpc('tools/call', { name: 'decisao', arguments: { decisao: 'Cancelada', porque: 'x' } }); void call3;
-    const ask3 = await until(() => { broker.scan(); return broker.list()[0]; });
-    s.notify('notifications/cancelled', { requestId: s.lastId() });
-    await until(() => { broker.scan(); return broker.list().length === 0; });
-    assert.equal(store.db.prepare("SELECT estado FROM decisions WHERE text='Cancelada'").get().estado, 'descartado');
-    assert.ok(ask3);
-  } finally { s.proc.kill(); }
+  } finally { broker.stop(); s.proc.kill(); }
 });
 
-test('MCP real: lembrete → cartão mostra a data entendida → aprovado agenda; hora inválida vira erro para o Claude', async () => {
-  const { broker, store, p, retomar } = mkAsk();
+test('MCP real: lembrete → proposta mostra a data entendida → aprovado agenda; hora inválida vira erro para o Claude', async () => {
+  const { broker, store, p, r, approvals } = mkAsk();
   const s = server(broker, 'tR1', p.id);
-  broker.start();                                                                        // vigia a pasta, como no app (o erro volta sem cartão)
+  broker.start();                                                                        // vigia a pasta, como no app
   try {
     await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't' } });
     const bad = await s.rpc('tools/call', { name: 'lembrete', arguments: { texto: 'x', quando: 'qualquer hora' } });
     assert.equal(bad.result.isError, true); assert.match(bad.result.content[0].text, /Não entendi o "quando"/);
-    const call = s.rpc('tools/call', { name: 'lembrete', arguments: { texto: 'Testar o login', quando: 'amanhã às 10h' } });
-    const ask = await until(() => { broker.scan(); return broker.list()[0]; });
-    assert.equal(ask.acao, 'lembrete'); assert.match(ask.args.entendido, /às 10:00/); assert.equal(ask.args.ambiguo, false);
-    assert.equal(store.db.prepare("SELECT estado FROM reminders").get().estado, 'proposto');
-    assert.equal(retomar.listLembretes().length, 0);                                    // proposto não é lembrete ainda
-    await broker.answer(ask.id, { acao: 'confirmar', texto: 'Testar o login', quando: 'amanhã às 10h' });
-    const res = await call;
-    assert.match(res.result.content[0].text, /Lembrete criado para .* às 10:00: Testar o login/);
-    const l = retomar.listLembretes();
+    const ok = await s.rpc('tools/call', { name: 'lembrete', arguments: { texto: 'Testar o login', quando: 'amanhã às 10h' } });
+    assert.match(ok.result.content[0].text, /PROPOSTO para .*às 10:00/);
+    const prop = approvals.list({ type: 'lembrete' })[0];
+    assert.match(prop.detail, /às 10:00/);
+    assert.equal(store.db.prepare("SELECT COUNT(*) c FROM reminders").get().c, 0);       // proposta não é lembrete ainda
+    approvals.approve(prop.id);
+    const l = r.listLembretes();
     assert.equal(l.length, 1); assert.equal(l[0].estado, 'ativo'); assert.equal(new Date(l[0].quando).getHours(), 10);
-    // corrigir a hora no cartão: hora que não entende devolve erro e o cartão continua
-    const call2 = s.rpc('tools/call', { name: 'lembrete', arguments: { texto: 'Outro', quando: 'daqui 2 horas' } }); void call2;
-    const ask2 = await until(() => { broker.scan(); return broker.list()[0]; });
-    await assert.rejects(() => broker.answer(ask2.id, { acao: 'confirmar', quando: 'blablabla' }), /Não entendi essa hora/);
-    assert.equal(broker.list().length, 1);
-    await broker.answer(ask2.id, { acao: 'confirmar', quando: 'sexta 15h' });
-    assert.equal(retomar.listLembretes().length, 2);
   } finally { broker.stop(); s.proc.kill(); }
-});
-
-test('decisao sem projeto (terminal da Conversa Simples) é recusada com texto claro', () => {
-  const { r } = mk();
-  assert.throws(() => r.card('decisao', { decisao: 'x', porque: 'y' }, { project: null }), /não pertence a um projeto/);
-  assert.throws(() => r.card('decisao', { decisao: '', porque: 'y' }, { project: 'inbox' }), /não pertence a um projeto|Diga a decisão/);
 });

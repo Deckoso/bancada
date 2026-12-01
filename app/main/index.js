@@ -1115,7 +1115,7 @@ app.whenReady().then(() => {
   approvals = new Approvals({ store, onChange: (l) => { send('approvals:changed', l); if (attn) attn.touch(); }, onItems: (pid) => send('data:changed', { kind: 'items', project_id: pid }) });
   try { approvals.sweep(); } catch {}
   // v1.0 retomar: lembretes avisam pelo sistema (portão do Modo foco NÃO se aplica: foi a pessoa que pediu a hora) e entram na fila de atenção
-  retomar = new Retomar({ store, send: (ch, d) => send(ch, d), onChange: () => { if (attn) attn.touch(); },
+  retomar = new Retomar({ store, approvals, send: (ch, d) => send(ch, d), onChange: () => { if (attn) attn.touch(); },
     notify: (title, body, payload) => { if (!Notification.isSupported()) return; const n = new Notification({ title, body }); n.on('click', () => { showMain(); sendLocal('attention:open', true); /* a fila mostra o lembrete */ }); n.show(); } });
   asks = new AskBroker({ approvals, chat: chats, retomar, dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => { send('asks:changed', list); if (attn) attn.touch(); },
     onItems: (pid) => send('data:changed', { kind: 'items', project_id: pid }),

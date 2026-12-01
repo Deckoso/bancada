@@ -76,7 +76,7 @@
   async function send(a, payload, el) {
     for (const b of el.querySelectorAll('button')) b.disabled = true;
     // v0.9 conversa: cartão de ação (criar/levar/guardar/mandar) é confirmado pelo canal do computador; no celular, o remoto
-    try { await ((a.kind === 'acao' && !RETOMAR_ACOES.has(a.acao) && B.asks.answerLocal) || B.asks.answer)(a.id, payload); drafts.delete(a.id); }   // v1.0 retomar: decisão/lembrete também se aprova pelo celular
+    try { await ((a.kind === 'acao' && B.asks.answerLocal) || B.asks.answer)(a.id, payload); drafts.delete(a.id); }
     catch (e) { for (const b of el.querySelectorAll('button')) b.disabled = false; toast(/GONE/.test(e.message) ? 'Esse cartão já foi respondido ou fechado.' : e.message); }
   }
   async function dismiss(a, el) {
@@ -164,7 +164,7 @@
     guardar: (a) => `Guardar uma versão de "${a.args.projeto.nome}"?`, mandar: (a) => `Mandar "${a.args.projeto.nome}" para a nuvem?` };
   const HELP_ACAO = { levar: 'Copia o resumo desta conversa para o projeto e abre um terminal lá, já sabendo do assunto.', criar: 'Cria a pasta do projeto com tudo organizado e abre um terminal nela. Nada vai para a internet.',
     guardar: 'Guarda uma versão das mudanças só neste computador.', mandar: 'Envia as versões guardadas para o GitHub, a nuvem.' };
-  function acaoTitle(a) { const f = ACAO_TITLE[a.acao]; return f ? f(a) : (RETOMAR_TITLE[a.acao] || 'Confirmar'); }
+  function acaoTitle(a) { const f = ACAO_TITLE[a.acao]; return f ? f(a) : 'Confirmar'; }
   function pacoteView(p) {
     const rows = [];
     if (p.objetivo) rows.push(h('div', {}, h('b', { text: 'Objetivo: ' }), p.objetivo));
@@ -174,7 +174,6 @@
     return rows.length ? h('div', { class: 'ask-pacote' }, rows) : null;
   }
   function buildAcao(a, more) {
-    if (RETOMAR_ACOES.has(a.acao)) return buildRetomar(a, more);   // v1.0 retomar
     const d = draft(a); let el;
     const gitOnly = a.acao === 'guardar' || a.acao === 'mandar';
     const blocked = gitOnly && window.__REMOTE;
@@ -209,43 +208,6 @@
     return el;
   }
   // v0.9 conversa (fim)
-
-  // ---- v1.0 retomar (D-1): o que a IA propõe (decisão, lembrete) só vale depois deste cartão ----
-  const RETOMAR_ACOES = new Set(['decisao', 'lembrete']);
-  const RETOMAR_TITLE = { decisao: 'Guardar esta decisão?', lembrete: 'Criar este lembrete?' };
-  function buildRetomar(a, more) {
-    const d = draft(a); let el;
-    const body = []; let payload; let label;
-    if (a.acao === 'decisao') {
-      if (d.rt == null) { d.rt = a.args.texto; d.rp = a.args.porque || ''; }
-      const t = h('input', { class: 'ask-geral', maxlength: '300', value: d.rt, 'data-autofocus': '', oninput: (e) => { d.rt = e.target.value; } });
-      const w = h('textarea', { class: 'ask-text', rows: '2', maxlength: '600', oninput: (e) => { d.rp = e.target.value; } }); w.value = d.rp;
-      body.push(h('div', { class: 'ask-q', text: a.args.projeto.temPasta ? `A IA propôs esta decisão para "${a.args.projeto.nome}". Se você aprovar, ela vai para o DECISOES.md do projeto e o Claude passa a abrir sabendo dela.` : `A IA propôs esta decisão para "${a.args.projeto.nome}". Se você aprovar, ela fica guardada na Bancada (o projeto não tem pasta para o DECISOES.md) e o Claude passa a abrir sabendo dela.` }),
-        h('label', { class: 'ask-field' }, h('span', { text: 'Decisão' }), t), h('label', { class: 'ask-field' }, h('span', { text: 'Porquê' }), w));
-      payload = () => ({ acao: 'confirmar', texto: d.rt, porque: d.rp }); label = 'Guardar decisão';
-    } else {
-      if (d.rt == null) { d.rt = a.args.texto; d.rq = a.args.quando || ''; d.rs = { entendido: a.args.entendido, ambiguo: a.args.ambiguo, motivo: a.args.motivo }; }
-      const t = h('input', { class: 'ask-geral', maxlength: '300', value: d.rt, oninput: (e) => { d.rt = e.target.value; } });
-      const prev = h('div', { class: 'lem-prev small' });
-      const paint = () => { prev.className = `lem-prev small ${d.rs.ambiguo ? 'warn' : ''}`; prev.textContent = d.rs.ok === false ? 'Não entendi essa hora.' : `Vou avisar: ${d.rs.entendido}${d.rs.ambiguo ? `. Confira a data (${d.rs.motivo}).` : ''}`; };
-      let timer = null;
-      const q = h('input', { class: 'ask-geral', maxlength: '200', value: d.rq, 'data-autofocus': '', oninput: (e) => {
-        d.rq = e.target.value; clearTimeout(timer);
-        timer = setTimeout(async () => { try { const r = await B.lembretes.parse(d.rq); d.rs = r && r.ok ? { entendido: r.entendido, ambiguo: r.ambiguo, motivo: r.motivo } : { ok: false }; paint(); } catch {} }, 200);
-      } });
-      paint();
-      body.push(h('div', { class: 'ask-q', text: `A IA pediu um lembrete${a.args.projeto.nome ? ` em "${a.args.projeto.nome}"` : ''}. Confira a data antes de aprovar.` }),
-        h('label', { class: 'ask-field' }, h('span', { text: 'Do que lembrar' }), t), h('label', { class: 'ask-field' }, h('span', { text: 'Quando' }), q), prev);
-      payload = () => ({ acao: 'confirmar', texto: d.rt, quando: d.rq });
-      label = 'Criar lembrete';
-    }
-    const foot = [h('span', { class: 'grow' }),
-      h('button', { class: 'ask-ghost', 'data-help': 'Não guarda nada e a conversa continua.', onclick: () => send(a, { acao: 'recusar' }, el) }, 'Agora não'),
-      h('button', { class: 'ask-send', 'data-help': a.acao === 'decisao' ? 'Guarda a decisão no projeto. Só depois disso a IA passa a saber dela.' : 'Marca o aviso na hora combinada.', onclick: () => send(a, payload(), el) }, label)];
-    el = shell(a, more, RETOMAR_TITLE[a.acao], body, foot);
-    return el;
-  }
-  // v1.0 retomar (fim)
 
   window.AskUI = { init, paint, count, forTerm };
 })();

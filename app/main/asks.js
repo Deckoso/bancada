@@ -15,7 +15,7 @@ const ADIAR_RE = /^adiar\b/i;
 // v0.9 conversa: ferramentas novas do mcp-server
 const QUICK_KINDS = new Set(['projetos', 'resumo', 'github_estado']);
 const CARD_KINDS = new Set(['levar_para_projeto', 'criar_projeto', 'github_guardar', 'github_mandar']);
-const RETOMAR_KINDS = new Set(['decisao', 'lembrete']);   // v1.0 retomar: cartões de aprovação (D-1), atendidos por retomar.js
+const RETOMAR_KINDS = new Set(['decisao', 'lembrete']);   // v1.0 retomar: viram propostas em approvals.js (D-1), montadas por retomar.js
 
 const clip = (s, n) => String(s == null ? '' : s).replace(/\s+$/g, '').slice(0, n);
 const line = (s, n) => clip(String(s == null ? '' : s).replace(/[\r\n]+/g, ' '), n);
@@ -51,7 +51,7 @@ function writeAtomic(file, data) {
 class AskBroker {
   // store: db da Bancada · paste(termId, text): cola no terminal (conversa morreu) · execPath: binário que roda o servidor
   constructor({ dir, store, onChange, paste, onItems, chat = null, retomar = null, approvals = null, execPath = process.execPath, serverSrc = path.join(__dirname, 'mcp-server.js') }) {
-    this.retomar = retomar;   // v1.0 retomar: serviço dos cartões decisao/lembrete (retomar.js)
+    this.retomar = retomar;   // v1.0 retomar: monta as propostas decisao/lembrete (retomar.js → approvals.js)
     this.approvals = approvals;   // v1.0 perm: propostas da IA (approvals.js); sem ele 'adicionar' é recusado (nunca grava sem cartão)
     this.chat = chat;   // v0.9 conversa: serviço do agente central (chat.js); sem ele as ferramentas novas respondem que não estão disponíveis
     this.dir = dir; this.store = store; this.onChange = onChange || (() => {}); this.paste = paste || (() => {}); this.onItems = onItems || (() => {});
@@ -93,7 +93,7 @@ class AskBroker {
     let files; try { files = fs.readdirSync(this.asksDir); } catch { return; }
     let changed = false;
     const present = new Set(files);
-    for (const [name, a] of this.open) if (!present.has(name)) { this.dropped(a); this.open.delete(name); changed = true; }   // cancelado (Esc)
+    for (const [name, a] of this.open) if (!present.has(name)) { this.open.delete(name); changed = true; }   // cancelado (Esc)
     for (const name of files) {
       if (this.open.has(name) || this.seen.has(name) || !NAME_RE.test(name)) continue;
       const r = this.load(name);
@@ -148,17 +148,14 @@ class AskBroker {
     return 'quick';
   }
 
-  // v1.0 retomar (D-1): decisão e lembrete propostos pela IA viram um cartão; só o clique grava (retomar.confirm). Síncrono.
+  // v1.0 retomar (D-1): decisão e lembrete propostos pela IA viram PROPOSTAS no módulo comum (approvals.js): o cartão é o "Guardar isto
+  // para as próximas conversas?" e só o clique grava. Responde na hora (como as pendências): o Claude não fica esperando.
   loadRetomar(name, raw, base) {
     if (!this.retomar) { this.write(name, { ok: false, text: 'Decisões e lembretes não estão disponíveis nesta Bancada.' }); return 'quick'; }
-    if (this.open.size >= MAX_OPEN) { this.write(name, { ok: false, text: 'Há cartões demais abertos na Bancada. Espere o usuário responder os outros.' }); return 'quick'; }
-    let c;
-    try { c = this.retomar.card(raw.kind, raw.args || {}, { project: base.project, term: raw.term }); }
-    catch (e) { this.write(name, { ok: false, text: String((e && e.message) || e).slice(0, 600) }); return 'quick'; }
-    return { ...base, at: Date.now(), kind: 'acao', acao: c.acao, args: c.args, card: c, busy: false };   // o scan() guarda em this.open
+    try { this.write(name, { ok: true, text: this.retomar.proporIA(raw.kind, raw.args || {}, { project: base.project, term: raw.term }) }); }
+    catch (e) { this.write(name, { ok: false, text: String((e && e.message) || e).slice(0, 600) }); }
+    return 'quick';
   }
-  // o cartão acabou sem resposta (cancelado, fechado, app reaberto): a proposta do retomar morre junto
-  dropped(a) { if (a && a.card && a.card.svc === 'retomar' && this.retomar) { try { this.retomar.dismissed(a.card); } catch {} } }
 
   write(name, ans) { writeAtomic(path.join(this.answersDir, name), JSON.stringify(ans)); }
 
@@ -180,8 +177,7 @@ class AskBroker {
     if (a.busy) { const e = new Error('esse cartão já está sendo atendido'); e.code = 'BUSY'; throw e; }
     a.busy = true;
     let r;
-    const svc = a.card && a.card.svc === 'retomar' ? this.retomar : this.chat;   // v1.0 retomar: aprovar decisão/lembrete vale também pelo celular
-    try { r = await svc.confirm(a.card, payload, a.term, { remote }); }
+    try { r = await this.chat.confirm(a.card, payload, a.term, { remote }); }
     catch (e) { a.busy = false; throw e; }            // ex.: LOCAL_ONLY — o cartão continua aberto
     // recusa e erro de nome/pasta voltam para a tela corrigir; o resto fecha o cartão
     if (r && r.retry) { a.busy = false; const e = new Error(r.text); e.code = 'RETRY'; throw e; }
@@ -191,7 +187,6 @@ class AskBroker {
 
   dismiss(id) {
     const a = this.open.get(String(id)); if (!a) return false;
-    this.dropped(a);
     this.finish(a, 'O usuário fechou o cartão sem responder. Não insista; siga ou pergunte por texto se for indispensável.');
     return true;
   }

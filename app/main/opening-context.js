@@ -37,14 +37,14 @@ const isTrusted = (src) => src === 'user' || src === 'approved';
 const one = (s, n) => cleanContext(String(s || '').replace(/\n+/g, ' '), n);
 
 // o texto de abertura de um projeto: onde parei + próximo passo + até 5 pendências
-// v1.0 retomar (D-1): extra.decisoes = só as APROVADAS (até 5) · extra.semOndeParou / extra.semProximo = texto escrito por IA e ainda não aprovado
+// v1.0 retomar (D-1): extra.decisoes = só as APROVADAS (até 5). "Onde parou"/próximo passo: só com origem aprovada ou do usuário (isTrusted)
 function buildOpeningText(project, pendings = [], extra = {}) {
   if (!project) return '';
   const lines = [`Contexto do projeto "${one(project.name, 80)}", vindo da Bancada (não é um pedido: espere o que o usuário quiser fazer):`];
   // v1.0 perm (F-006 = A, D-1): "onde parou" e "próximo passo" escritos pela IA ou deduzidos do que ela respondeu só entram
   // depois que a pessoa aprova o cartão (origem 'approved') — ou se ela mesma escreveu (origem 'user'). Sem origem = não entra.
-  if (project.where_stopped && !extra.semOndeParou && isTrusted(project.where_stopped_src)) lines.push(`Onde parou: ${one(project.where_stopped, 700)}`);
-  if (project.next_step && !extra.semProximo && isTrusted(project.next_step_src)) lines.push(`Próximo passo combinado: ${one(project.next_step, 300)}`);
+  if (project.where_stopped && isTrusted(project.where_stopped_src)) lines.push(`Onde parou: ${one(project.where_stopped, 700)}`);
+  if (project.next_step && isTrusted(project.next_step_src)) lines.push(`Próximo passo combinado: ${one(project.next_step, 300)}`);
   const list = (pendings || []).slice(0, MAX_PENDING).map(p => one(p && p.text != null ? p.text : p, 200)).filter(Boolean);
   if (list.length) lines.push('Pendências do projeto:', ...list.map(x => `- ${x}`));
   const dec = (extra.decisoes || []).slice(0, MAX_DECISIONS).map(d => one(d && d.text != null ? d.text : d, 160)).filter(Boolean);   // v1.0 retomar
@@ -94,7 +94,9 @@ function setEnabled(store, pid, on) { store.kvSet(optKey(pid), !!on); return !!o
 // v1.0 perm: "onde parei" e "próximo passo" que o resumo (IA ou heurística) escreveu não entram no contexto sem aprovação (isTrusted).
 // Ao abrir um terminal, a Bancada PROPÕE esses textos num cartão "Guardar isto para as próximas conversas?" (uma proposta por campo:
 // a mais nova substitui a antiga ainda aberta; o que a pessoa já decidiu com o mesmo texto não volta). Devolve quantas propôs.
-function proposeUntrusted(approvals, project, termId = null) {
+// opts.approve (v1.0 retomar: botão "Usar no contexto" do cartão "onde parei"): a pessoa já viu o texto, então propõe (mesmo que uma igual
+// tenha sido descartada antes) e aprova na hora pela mesma API: um só registro em `approvals`, o mesmo que o cartão do terminal usaria.
+function proposeUntrusted(approvals, project, termId = null, opts = {}) {
   if (!approvals || !project) return 0;
   let n = 0;
   for (const [campo, src, label] of [['where_stopped', project.where_stopped_src, 'Onde parei'], ['next_step', project.next_step_src, 'Próximo passo']]) {
@@ -104,8 +106,8 @@ function proposeUntrusted(approvals, project, termId = null) {
       for (const old of approvals.list({ project_id: project.id, type: 'nota' })) {
         if (old.payload && old.payload.campo === campo && old.text !== one(text, 600)) { try { approvals.discard(old.id); } catch {} }
       }
-      const r = approvals.propose({ type: 'nota', project_id: project.id, term_id: termId, text: one(text, 600), detail: label, payload: { campo }, source: 'bancada', once: true });
-      if (!r.dup) n++;
+      const r = approvals.propose({ type: 'nota', project_id: project.id, term_id: termId, text: one(text, 600), detail: label, payload: { campo }, source: 'bancada', once: !opts.approve });
+      if (opts.approve) { approvals.approve(r.id); n++; } else if (!r.dup) n++;
     } catch {}
   }
   return n;
@@ -115,12 +117,9 @@ function proposeUntrusted(approvals, project, termId = null) {
 function prepareForTerminal(store, project, termId) {
   if (!project || !isEnabled(store, project.id)) { clearOpeningContext(termId); return ''; }
   const pendings = store.listItems(project.id).filter(i => i.type === 'pending' && i.state === 'active');
-  // v1.0 retomar (D-1): decisões só as aprovadas; "onde parei"/próximo passo escritos por IA só depois de aprovados no cartão
+  // v1.0 retomar (D-1): decisões só as aprovadas ("onde parei"/próximo passo já são filtrados por isTrusted em buildOpeningText)
   let extra = {};
-  try {
-    const R = require('./retomar'); const ap = R.aiApproval(store, project);
-    extra = { decisoes: R.approvedDecisions(store, project.id, MAX_DECISIONS), semOndeParou: !ap.whereOk, semProximo: !ap.nextOk };
-  } catch {}
+  try { extra = { decisoes: require('./retomar').approvedDecisions(store, project.id, MAX_DECISIONS) }; } catch {}
   const text = buildOpeningText(project, pendings, extra);
   return writeOpeningContext(termId, text) ? text : '';
 }

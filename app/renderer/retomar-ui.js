@@ -8,6 +8,7 @@
   const T = window.UI.T;
   let opts = {};
   let ondeSeq = 0;
+  let curOnde = null;   // projeto do cartão "onde parei" montado
   let firedCount = 0;
   let decReload = null;   // recarrega a aba Decisões aberta (um só: sem acumular ouvintes)
 
@@ -24,15 +25,17 @@
       try { if (navigator.vibrate && REMOTE) navigator.vibrate([80, 60, 80]); } catch {}
       paintBadge();
     });
+    // o cartão "onde parei" e o cartão do terminal são a MESMA proposta (approvals): aprovou num, some do outro
+    if (B.approvals) B.approvals.onChanged(() => { if (curOnde && document.getElementById('onde-parei')) mountOnde(curOnde); });
     B.retomar.onChanged(() => { paintBadge(); if (document.getElementById('lem-list')) fillLembretes(); if (decReload) decReload(); });
     paintBadge();
   }
 
   // ---------------- T7.1: onde parei em 3 linhas ----------------
-  function unmountOnde() { ondeSeq++; const el = document.getElementById('onde-parei'); if (el) el.remove(); }
+  function unmountOnde() { ondeSeq++; curOnde = null; const el = document.getElementById('onde-parei'); if (el) el.remove(); }
 
   async function mountOnde(pid) {
-    const seq = ++ondeSeq;
+    const seq = ++ondeSeq; curOnde = pid || null;
     const old = document.getElementById('onde-parei'); if (old) old.remove();
     if (!pid || !B.retomar) return;
     let r = null;

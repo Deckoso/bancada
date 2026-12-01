@@ -144,8 +144,8 @@ const TOOLS = [
   {
     name: 'decisao',
     description: 'Propõe GUARDAR uma DECISÃO do projeto deste terminal (algo que ficou decidido e não deve ser rediscutido: tecnologia escolhida, ' +
-      'regra de negócio, o que NÃO fazer). Abre um cartão; só se a pessoa aprovar a decisão vai para o DECISOES.md do projeto e passa a entrar no ' +
-      'contexto das próximas sessões. Use só para decisões de verdade (no máximo 1 por vez, frase curta), nunca para tarefas. Espera a resposta.',
+      'regra de negócio, o que NÃO fazer). Vira um cartão para a pessoa guardar, editar ou descartar; só se ela guardar, a decisão vai para o DECISOES.md do projeto e passa a ' +
+      'entrar no contexto das próximas sessões. Use só para decisões de verdade (no máximo 1 por vez, frase curta), nunca para tarefas. Responde na hora: a decisão ainda NÃO está guardada.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -157,9 +157,9 @@ const TOOLS = [
   },
   {
     name: 'lembrete',
-    description: 'Propõe um LEMBRETE com hora. Abre um cartão mostrando a data entendida; só se a pessoa aprovar ele é agendado (a Bancada avisa na hora, ' +
+    description: 'Propõe um LEMBRETE com hora. Vira um cartão mostrando a data entendida; só se a pessoa guardar ele é agendado (a Bancada avisa na hora, ' +
       'inclusive se estiver fechada na hora e abrir depois). "quando" em português: "amanhã às 10h", "daqui 2 horas", "sexta 15h", "15/12 às 9h". ' +
-      'Use quando a pessoa pedir "me lembra de…". Espera a resposta.',
+      'Use quando a pessoa pedir "me lembra de…". Responde na hora: o lembrete ainda NÃO está agendado.',
     inputSchema: {
       type: 'object',
       properties: {

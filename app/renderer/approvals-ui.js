@@ -7,7 +7,8 @@
   const { h, toast } = window.UI;
   const B = window.bancada;
   const GUARD_MS = 600;
-  const LABEL = { pendencia: 'Pendência', decisao: 'Decisão', nota: 'Anotação' };
+  const LABEL = { pendencia: 'Pendência', decisao: 'Decisão', lembrete: 'Lembrete', nota: 'Anotação' };
+  const WITH_DETAIL = new Set(['decisao', 'lembrete']);   // v1.0 retomar: o detalhe é o porquê / a hora entendida (nas notas, é só o rótulo)
   let list = [];
   let goTerm = () => {};
   const shownAt = new Map();
@@ -78,6 +79,7 @@
         h('div', { class: 'apr-title' }, h('b', { text: 'Guardar isto para as próximas conversas?' }), h('span', { class: 'apr-kind', text: label(p) })),
         more > 1 ? h('span', { class: 'ask-more', text: `+${more - 1}` }) : null),
       body,
+      WITH_DETAIL.has(p.type) && p.detail ? h('div', { class: 'apr-detail', text: (p.type === 'decisao' ? 'Porquê: ' : '') + p.detail }) : null,
       h('div', { class: 'apr-foot' }, foot, h('span', { class: 'apr-hint', text: 'A IA só vai saber disto se você guardar.' })));
     return el;
   }

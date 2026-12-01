@@ -52,7 +52,7 @@ const BLOCKED = new Set(['app:pickFolder', 'app:openInCursor', 'app:importPrompt
   // v0.9 conversa: criar conversa nova e confirmar cartão de git são do computador (o celular só vê a lista e abre; confirma levar/criar por asks:answer)
   'chats:create', 'asks:answerLocal',
   // v1.0 retomar: criar e apagar DECISÃO escrevem/escondem no DECISOES.md da pasta do projeto, e apagar LEMBRETE some com um aviso
-  // marcado: só no computador (o celular aprova a decisão que a IA propôs pelo cartão, e marca o lembrete como feito ou adia)
+  // marcado: só no computador (o celular aprova a decisão que a IA propôs pelo cartão (approvals:approve), e marca o lembrete como feito ou adia)
   'decisoes:criar', 'decisoes:apagar', 'lembretes:apagar',
   // v1.0 perm: colar a autorização de uma ação barrada no terminal é decisão tomada no computador
   'denials:allowOnce']);
@@ -97,7 +97,7 @@ const REMOTE_OK = new Set([
   // v1.0 diff: resumo de "o que mudou" (só leitura; a IA tem teto por hora)
   'changes:summary',
   // v1.0 retomar: ver "onde parei", decisões e lembretes; fechar/aprovar o cartão de "onde parei" (só texto, sem pasta nem arquivo);
-  // criar lembrete (só uma linha no banco, tem teto de 200); marcar feito/adiar. Aprovar decisão/lembrete da IA = asks:answer (já liberado).
+  // criar lembrete (só uma linha no banco, tem teto de 200); marcar feito/adiar. Aprovar decisão/lembrete da IA = approvals:approve (já liberado).
   'retomar:onde', 'retomar:ondeFechar', 'retomar:ondeAprovar', 'decisoes:list', 'lembretes:list', 'lembretes:parse', 'lembretes:criar', 'lembretes:feito', 'lembretes:adiar',
   // v1.0 perm (T3.1): o cartão "Guardar isto para as próximas conversas?" — o celular lista e responde (guardar/editar/descartar).
   // O texto que vale é o que a pessoa viu e aprovou; o limite de tamanho é conferido no index.js (v.text).
