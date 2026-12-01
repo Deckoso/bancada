@@ -180,6 +180,32 @@ const MIGRATIONS = [
      result TEXT
    );
    CREATE INDEX IF NOT EXISTS approvals_open ON approvals(project_id, state);`,
+  // v1.0 orq: Tarefa dividida. Uma divisão = várias partes, cada uma presa a uma Tarefa isolada (tasks) e a um terminal.
+  // O estado (trabalhando/esperando/pronta/juntada) NÃO é guardado: vem dos hooks e da tabela tasks; aqui fica só o que precisa sobreviver.
+  `CREATE TABLE IF NOT EXISTS splits (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL,
+     title TEXT NOT NULL,
+     engine TEXT NOT NULL DEFAULT 'claude',
+     enter INTEGER NOT NULL DEFAULT 0,             -- 1 = a instrução foi enviada com Enter (nível intermediário)
+     created_at INTEGER NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS split_parts (
+     id TEXT PRIMARY KEY,
+     split_id TEXT NOT NULL,
+     idx INTEGER NOT NULL,
+     title TEXT NOT NULL,
+     instruction TEXT NOT NULL,
+     files TEXT NOT NULL DEFAULT '[]',
+     task_id TEXT,
+     term_id TEXT NOT NULL,
+     started INTEGER NOT NULL DEFAULT 0,
+     delivered INTEGER NOT NULL DEFAULT 0,
+     conflict TEXT,                                -- JSON { files, at } do último "Juntar" que bateu em conflito
+     created_at INTEGER NOT NULL
+   );
+   CREATE INDEX IF NOT EXISTS split_parts_split ON split_parts(split_id, idx);
+   CREATE INDEX IF NOT EXISTS split_parts_task ON split_parts(task_id);`,
 ];
 
 function open(file) {

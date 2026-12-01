@@ -170,6 +170,36 @@ const TOOLS = [
     },
   },
   // v1.0 retomar (fim)
+  // v1.0 orq: dividir um pedido grande em partes que rodam em Tarefas isoladas (cartão editável; só o clique cria)
+  {
+    name: 'dividir',
+    description: 'Propõe DIVIDIR um pedido grande em 2 a 5 partes independentes, cada uma numa Tarefa isolada (cópia do projeto em outra branch) com uma IA própria, ' +
+      'trabalhando ao mesmo tempo. Abre um cartão onde a pessoa edita, remove partes e escolhe a IA; só se aprovar as tarefas são criadas. Use para pedidos grandes ' +
+      'que se separam em pedaços que NÃO mexem nos mesmos arquivos. Não use para pedido pequeno nem para etapas que dependem uma da outra. Dentro de um projeto o ' +
+      '"projeto" é opcional (na Conversa Simples é obrigatório). Depois da aprovação, NÃO faça o trabalho das partes: elas rodam em outros terminais. Espera a resposta.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        titulo: { type: 'string', description: 'Nome curto da divisão, ex.: "Tela de treinos"' },
+        projeto: { type: 'string', description: 'Nome do projeto (opcional dentro de um projeto; obrigatório na Conversa Simples)' },
+        partes: {
+          type: 'array', minItems: 2, maxItems: 5,
+          description: 'As partes, independentes entre si',
+          items: {
+            type: 'object',
+            properties: {
+              titulo: { type: 'string', description: 'Título curto da parte (até 60 caracteres)' },
+              instrucao: { type: 'string', description: 'O que esta parte deve fazer, completo o bastante para quem não viu esta conversa (até 2000 caracteres)' },
+              arquivos: { type: 'array', maxItems: 8, items: { type: 'string' }, description: 'Arquivos ou pastas prováveis (ajuda a pessoa a ver se as partes se cruzam)' },
+            },
+            required: ['titulo', 'instrucao'],
+          },
+        },
+      },
+      required: ['partes'],
+    },
+  },
+  // v1.0 orq (fim)
 ];
 
 let seq = 0;

@@ -32,6 +32,7 @@ const { AttentionHub } = require('./attention-hub');   // v0.9 atenção: fila, 
 const { NotifyGate } = require('./notify-gate');       // v0.9 atenção: Modo foco
 const { Retomar } = require('./retomar');                // v1.0 retomar: onde parei, decisões, lembretes
 const { Production } = require('./production');          // v1.0 dash: painel de produção
+const { Orq } = require('./orq');                        // v1.0 orq: Tarefa dividida entre agentes
 const { AiTools, IDS: AI_IDS, firstProjectDir } = require('./ai-tools');
 const files = require('./files');
 const links = require('./links');
@@ -125,6 +126,7 @@ let changes;   // v1.0 diff
 let ai, store, ptys, reader, summarizer, morning, engines, remote, hooks, asks, mainWin, captureWin, tray;
 let retomar = null;   // v1.0 retomar
 let production = null;   // v1.0 dash
+let orq = null;       // v1.0 orq
 let activity = null;
 let pulse = null;
 let servers = null;   // v0.6: sala de servidores do Escritório
@@ -566,6 +568,16 @@ function registerIpc() {
     if (JSON.stringify(payload || {}).length > 32 * 1024) throw Object.assign(new Error('resposta grande demais'), { code: 'INVALID' });
     return asks.answer(v.text(id, 200), payload || {}, { remote: false });
   });
+  // ---- v1.0 orq (E6): Tarefa dividida ----
+  // Canais (classificados em remote.js): orq:list (só leitura, celular vê) · orq:start · orq:pasteInstruction · orq:askResolve · orq:clearConflict · orq:forget (só no computador).
+  // Criar as tarefas é o cartão `dividir` (asks.js → orq.confirm); juntar cada parte é tasks:conclude (o mesmo da Tarefa isolada).
+  handle('orq:list', (o) => orq.list({ projectId: o && o.projectId ? v.id(o.projectId) : null }));
+  handle('orq:start', (o) => { o = o || {}; return orq.startDivide({ projectId: v.id(o.projectId), pedido: v.text(o.pedido, 4000) }); });
+  handle('orq:pasteInstruction', (id) => orq.pasteInstruction(v.id(id)));
+  handle('orq:askResolve', (id) => orq.askResolve(v.id(id)));
+  handle('orq:clearConflict', (id) => orq.clearConflict(v.id(id)));
+  handle('orq:forget', (id) => orq.forget(v.id(id)));
+  // ---- v1.0 orq (fim) ----
   // ---- v1.0 retomar (E7) ----
   // Canais (classificados em remote.js): retomar:onde · retomar:ondeFechar · retomar:ondeAprovar · decisoes:list · decisoes:criar ·
   // decisoes:apagar · lembretes:list · lembretes:parse · lembretes:criar · lembretes:feito · lembretes:adiar · lembretes:apagar
@@ -656,10 +668,11 @@ function registerIpc() {
   handle('tasks:summary', (id) => worktrees.summary(v.id(id)));
   handle('tasks:conclude', async (id, o) => {
     const r = await worktrees.conclude(v.id(id), { ...v.taskConclude(o), beforeRemove: closeTaskTerminals });
+    if (orq) orq.afterConclude(id, r);   // v1.0 orq: conflito de uma parte da Tarefa dividida fica anotado para o painel
     if (r.merged) send('data:changed', { kind: 'tasks', project_id: (store.getTask(id) || {}).project_id });
     return r;
   });
-  handle('tasks:discard', async (id) => worktrees.discard(v.id(id), { beforeRemove: closeTaskTerminals }));
+  handle('tasks:discard', async (id) => { const r = await worktrees.discard(v.id(id), { beforeRemove: closeTaskTerminals }); if (orq) orq.touch(); /* v1.0 orq */ return r; });
   // ---- Arquivos / Mudanças (E2): sempre dentro da pasta do projeto (guarda em files.resolveInside) ----
   const rootOf = (pid, idx) => {
     const p = store.getProject(v.id(pid));
@@ -1153,7 +1166,16 @@ app.whenReady().then(() => {
   // v1.0 dash: produção — amostra a cada 30 s quem trabalha (horas de agente) e calcula o painel sob demanda, com cache
   production = new Production({ store, limitsDir: path.join(USER_DIR, 'hooks'), codex: () => (codex ? codex.state() : null), attention: () => (attn ? attn.snapshot() : null),
     busyTerms: () => { const ids = new Set((hooks ? hooks.list() : []).filter(x => x.state === 'working').map(x => x.id)); for (const t of (ptys ? ptys.list() : [])) if (activity && activity.busy(t.id)) ids.add(t.id); return [...ids]; } }).start();   // trabalhando = o Claude diz "working" ou há ferramenta/tarefa/agente rodando
-  asks = new AskBroker({ approvals, chat: chats, retomar, dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => { send('asks:changed', list); if (attn) attn.touch(); },
+  // v1.0 orq: a IA das partes é a que estiver instalada; o painel e a entrega da instrução acompanham os hooks do Claude
+  orq = new Orq({ store, worktrees, chatProject: CHAT_PROJECT, send: (ch, d) => send(ch, d), open: (p) => sendLocal('orq:open', p),
+    engines: () => [['claude', 'Claude', 'claude'], ['codex', 'Codex', 'codex'], ['agy', 'Google (agy)', 'google']].filter(([, , bin]) => !!ai.find(bin)).map(([id, label]) => ({ id, label })),
+    level: () => levelState((k, d) => store.kvGet(k, d)).level || 'intermediario',
+    hookState: (id) => { const s = hooks.get(id); return s ? s.state : null; },
+    ptyAlive: (id) => ptys.terms.has(id), paste: (id, text) => ptys.paste(id, text), write: (id, data) => ptys.write(id, data),
+    screen: (id) => { const t = ptys.terms.get(id); return t ? { tail: t.tail } : null; },
+    closeTerm: (id) => { hooks.reset(id); ptys.kill(id); store.removeTerminal(id); } });
+  { const os_ = hooks.onState; hooks.onState = (st) => { os_.call(hooks, st); orq.touch(st && st.id); }; }   // o painel acompanha trabalhando/esperando/pronta
+  asks = new AskBroker({ approvals, chat: chats, retomar, orq, dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => { send('asks:changed', list); if (attn) attn.touch(); },
     onItems: (pid) => send('data:changed', { kind: 'items', project_id: pid }),
     // a conversa que perguntou morreu: a resposta vai como mensagem (colagem + Enter) — SÓ se o Claude ainda é o programa
     // em primeiro plano. Se o terminal voltou a ser shell, colar + Enter executaria o texto (que traz itens escritos pelo
@@ -1212,6 +1234,7 @@ app.whenReady().then(() => {
   if (!process.env.BANCADA_SMOKE) registerHotkey();
   reader.start();
   morning.start();
+  orq.start();       // v1.0 orq
   retomar.start();   // v1.0 retomar: avisa o que venceu com a Bancada fechada e arma o único temporizador
   try { require('electron').powerMonitor.on('resume', () => retomar.tick()); } catch {}   // Mac acordou: o temporizador pode ter dormido junto
   if (!process.env.BANCADA_SMOKE || process.env.BANCADA_SMOKE_FEEDBACK) feedback.start();
@@ -1241,6 +1264,7 @@ app.on('will-quit', () => {
   if (morning) morning.stop();
   if (retomar) retomar.stop();   // v1.0 retomar
   if (production) production.stop();   // v1.0 dash
+  if (orq) orq.stop();           // v1.0 orq
   if (gate) gate.clear();   // v0.9 atenção
   if (feedback) feedback.stop();
   if (voice) voice.shutdown();   // download, transcrição em andamento e o WAV dela

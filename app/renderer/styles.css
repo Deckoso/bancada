@@ -846,3 +846,25 @@ body.remote #btn-new-chat { display: none; }
   .pc-projs { grid-template-columns: 1fr; }
   .pc-tr { grid-template-columns: 1fr 70px 90px; }
 }
+
+/* v1.0 orq: Tarefa dividida (aba "Dividida" + cartão `dividir`) */
+.orq-panel, .orq-host { display: flex; flex-direction: column; gap: 10px; padding: 6px 2px; }
+.orq-split { display: flex; flex-direction: column; gap: 8px; }
+.orq-head { display: flex; flex-direction: column; gap: 2px; }
+.orq-part { padding: 8px 10px; border-radius: var(--r-sm); background: var(--glass-2); display: flex; flex-direction: column; gap: 6px; }
+.orq-part.closed { opacity: .55; }
+.orq-part-head { display: flex; align-items: center; gap: 8px; }
+.orq-n { flex: 0 0 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; background: var(--glass-2); font-size: 12px; font-weight: 600; }
+.orq-t { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.orq-chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--glass-2); white-space: nowrap; }
+.orq-chip.st-trabalhando { outline: 1px solid var(--accent, #7c5cff); }
+.orq-chip.st-esperando, .orq-chip.st-conflito { outline: 1px solid var(--warn, #b26a00); color: var(--warn, #b26a00); }
+.orq-chip.st-pronta, .orq-chip.st-juntada { outline: 1px solid var(--ok, #2f8f4e); color: var(--ok, #2f8f4e); }
+.orq-sum > div { overflow-wrap: anywhere; }
+.orq-conf { padding: 6px 8px; border-radius: var(--r-sm); outline: 1px solid var(--warn, #b26a00); }
+.orq-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.orq-ped { width: 100%; resize: vertical; }
+.orq-card-list { display: flex; flex-direction: column; gap: 8px; max-height: 38vh; overflow: auto; }
+.orq-card-part { display: flex; flex-direction: column; gap: 4px; }
+.orq-card-row { display: flex; align-items: center; gap: 6px; }
+.orq-card-row .ask-geral { flex: 1; }

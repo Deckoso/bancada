@@ -123,6 +123,8 @@
     production: { snapshot: call('production:snapshot'), setStuckDays: null },
     // v1.0 retomar: no celular se vê "onde parei", decisões e lembretes (cria/marca/adia lembrete); criar/apagar decisão e apagar lembrete é no computador
     retomar: { onde: call('retomar:onde'), ondeFechar: call('retomar:ondeFechar'), ondeAprovar: call('retomar:ondeAprovar'), onChanged: on('retomar:changed'), onDisparou: on('lembretes:disparou') },
+    // v1.0 orq: no celular o painel "Tarefa dividida" só mostra (sem criar, colar nem juntar)
+    orq: { list: call('orq:list'), start: null, pasteInstruction: null, askResolve: null, clearConflict: null, forget: null, onChanged: on('orq:changed'), onOpen: () => {} },
     decisoes: { list: call('decisoes:list'), criar: null, apagar: null },
     lembretes: { list: call('lembretes:list'), parse: call('lembretes:parse'), criar: call('lembretes:criar'), feito: call('lembretes:feito'), adiar: call('lembretes:adiar'), apagar: null },
     // v1.0 perm: propostas da IA (guardar/editar/descartar) também no celular

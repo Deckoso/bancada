@@ -164,7 +164,7 @@
     guardar: (a) => `Guardar uma versão de "${a.args.projeto.nome}"?`, mandar: (a) => `Mandar "${a.args.projeto.nome}" para a nuvem?` };
   const HELP_ACAO = { levar: 'Copia o resumo desta conversa para o projeto e abre um terminal lá, já sabendo do assunto.', criar: 'Cria a pasta do projeto com tudo organizado e abre um terminal nela. Nada vai para a internet.',
     guardar: 'Guarda uma versão das mudanças só neste computador.', mandar: 'Envia as versões guardadas para o GitHub, a nuvem.' };
-  function acaoTitle(a) { const f = ACAO_TITLE[a.acao]; return f ? f(a) : 'Confirmar'; }
+  function acaoTitle(a) { const f = ACAO_TITLE[a.acao]; return f ? f(a) : (a.acao === 'dividir' ? 'Dividir em tarefas?' : 'Confirmar'); }   // v1.0 orq: dividir
   function pacoteView(p) {
     const rows = [];
     if (p.objetivo) rows.push(h('div', {}, h('b', { text: 'Objetivo: ' }), p.objetivo));
@@ -174,6 +174,7 @@
     return rows.length ? h('div', { class: 'ask-pacote' }, rows) : null;
   }
   function buildAcao(a, more) {
+    if (a.acao === 'dividir') return buildDividir(a, more);   // v1.0 orq
     const d = draft(a); let el;
     const gitOnly = a.acao === 'guardar' || a.acao === 'mandar';
     const blocked = gitOnly && window.__REMOTE;
@@ -208,6 +209,44 @@
     return el;
   }
   // v0.9 conversa (fim)
+
+  // ---- v1.0 orq (D-9): a IA propôs dividir um pedido em partes; só este clique cria as Tarefas isoladas (e só no computador) ----
+  function buildDividir(a, more) {
+    const d = draft(a); let el;
+    const T = window.UI.T;
+    const remote = !!window.__REMOTE;
+    if (!d.parts) { d.parts = a.args.partes.map(p => ({ idx: p.idx, titulo: p.titulo, instrucao: p.instrucao, arquivos: p.arquivos, on: true })); d.engine = a.args.engine; }
+    const list = h('div', { class: 'orq-card-list' });
+    const send_ = h('button', { class: 'ask-send', 'data-autofocus': '', 'data-help': 'cartao-dividir' });
+    const syncBtn = () => { const n = d.parts.filter(p => p.on).length; send_.textContent = n ? `Criar ${n} ${n === 1 ? 'tarefa' : 'tarefas'}` : 'Nenhuma parte'; send_.disabled = !n; };
+    const paintList = () => {
+      while (list.firstChild) list.removeChild(list.firstChild);
+      d.parts.forEach((p, i) => {
+        if (!p.on) return;
+        list.appendChild(h('div', { class: 'orq-card-part' },
+          h('div', { class: 'orq-card-row' }, h('span', { class: 'orq-n', text: String(i + 1) }),
+            h('input', { class: 'ask-geral', maxlength: '60', value: p.titulo, disabled: remote, oninput: (e) => { p.titulo = e.target.value; } }),
+            remote ? null : h('button', { class: 'ask-ghost', title: 'Tirar esta parte da divisão', 'data-help': 'Tira esta parte: nada é criado para ela.', onclick: () => { p.on = false; paintList(); syncBtn(); } }, '✕')),
+          (() => { const t = h('textarea', { class: 'ask-text', rows: '3', maxlength: '2000', disabled: remote, oninput: (e) => { p.instrucao = e.target.value; } }); t.value = p.instrucao; return t; })(),
+          p.arquivos.length ? h('div', { class: 'muted small mono', text: `Arquivos prováveis: ${p.arquivos.join(', ')}` }) : null));
+      });
+    };
+    paintList(); syncBtn();
+    const eng = a.args.engines || [];
+    const sel = eng.length > 1 && !remote ? h('select', { class: 'ask-geral', onchange: (e) => { d.engine = e.target.value; } }, eng.map(x => h('option', { value: x.id, selected: x.id === d.engine, text: x.label }))) : null;
+    const enterTxt = a.args.nivel === 'iniciante' ? 'A instrução de cada parte fica colada no terminal dela: você confere e aperta Enter para começar.' : 'A instrução de cada parte é enviada com Enter e a IA começa sozinha.';
+    const body = [h('div', { class: 'ask-q', text: `A IA propôs dividir "${a.args.titulo}" em partes que rodam ao mesmo tempo, cada uma numa cópia separada de "${a.args.projeto.nome}". Edite, tire o que não quiser e aprove. Cabem até ${a.args.livre} agora.` }),
+      list, sel ? h('label', { class: 'ask-field' }, h('span', { text: 'IA de cada parte' }), sel) : null,
+      h('div', { class: 'muted small', text: `${enterTxt} Juntar cada parte é com você, depois, no painel "Dividida". Nada vai para a internet.` }),
+      remote ? h('div', { class: 'muted small', text: `Confirme no ${T.host}: criar as cópias e abrir as IAs não se faz pelo celular.` }) : null];
+    send_.addEventListener('click', () => send(a, { acao: 'confirmar', engine: d.engine, partes: d.parts.filter(p => p.on).map(p => ({ idx: p.idx, titulo: p.titulo, instrucao: p.instrucao })) }, el));
+    const foot = [h('span', { class: 'grow' }),
+      h('button', { class: 'ask-ghost', 'data-help': 'Não cria nada e a conversa continua.', onclick: () => send(a, { acao: 'recusar' }, el) }, 'Agora não'),
+      remote ? null : send_];
+    el = shell(a, more, 'Dividir em tarefas?', body, foot);
+    return el;
+  }
+  // v1.0 orq (fim)
 
   window.AskUI = { init, paint, count, forTerm };
 })();

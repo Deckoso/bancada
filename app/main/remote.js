@@ -57,7 +57,10 @@ const BLOCKED = new Set(['app:pickFolder', 'app:openInCursor', 'app:importPrompt
   // v1.0 perm: colar a autorização de uma ação barrada no terminal é decisão tomada no computador
   'denials:allowOnce',
   // v1.0 dash: mudar o "parado há X dias" é ajuste do computador (ver a Produção pode: production:snapshot, em REMOTE_OK)
-  'production:setStuckDays']);
+  'production:setStuckDays',
+  // v1.0 orq: abrir a conversa que divide, colar texto nos terminais das partes, anotar/limpar conflito e esquecer uma divisão são do computador
+  // (criar as tarefas é o cartão `dividir`, que também só confirma no computador; o celular só VÊ o painel: orq:list)
+  'orq:start', 'orq:pasteInstruction', 'orq:askResolve', 'orq:clearConflict', 'orq:forget']);
 // e qualquer canal novo dessas famílias, mesmo que esquecido na lista acima
 const BLOCKED_PREFIX = /^(voice|shot|update):/;   // v0.9 github: github:* é bloqueado por lista, exceto github:estado
 BLOCKED.add('win:health');   // v1.0 win: estado do Windows (Controle Inteligente de Aplicativos) é do computador
@@ -109,6 +112,8 @@ const REMOTE_OK = new Set([
   'denials:list', 'denials:dismiss',
   // v1.0 dash: painel de Produção, só leitura (números do banco, do git e da barra de status; nada é escrito nem aberto)
   'production:snapshot',
+  // v1.0 orq: o painel "Tarefa dividida" no celular é só leitura (estado de cada parte)
+  'orq:list',
 ]);
 // v1.0 cel (T9.2): "Pedir tarefa" do celular. Só cola texto (validado em cel.js: tamanho, sem controles) no terminal da IA do projeto;
 // Enter só no nível intermediário e só quando o botão "Enviar já" pede. Faz o mesmo que digitar no terminal, nada além.
@@ -136,7 +141,7 @@ const isLoginTerm = (m) => /^(pty:|terminals:(archive|unarchive|remove|save|newC
 // Arquivos que a página remota pode baixar (lista fechada; nada de caminho vindo do cliente)
 const STATIC = {
   '/': 'index.html', '/index.html': 'index.html', '/styles.css': 'styles.css', '/dom.js': 'dom.js', '/dnd.js': 'dnd.js',
-  '/terminals.js': 'terminals.js', '/layout.js': 'layout.js', '/files-panel.js': 'files-panel.js', '/asks-ui.js': 'asks-ui.js', '/office-model.js': 'office-model.js', '/voice-gesture.js': 'voice-gesture.js', '/voice-ui.js': 'voice-ui.js', '/camera-ui.js': 'camera-ui.js', '/github-ui.js': 'github-ui.js', '/activity-ui.js': 'activity-ui.js', '/app.js': 'app.js', '/remote-bridge.js': 'remote-bridge.js', '/mobile.css': 'mobile.css', '/perm-ui.js': 'perm-ui.js', '/attention-ui.js': 'attention-ui.js', '/chat-ui.js': 'chat-ui.js', '/glossario.js': 'glossario.js', '/diff-comments.js': 'diff-comments.js', '/changes-ui.js': 'changes-ui.js', '/retomar-ui.js': 'retomar-ui.js', '/production-ui.js': 'production-ui.js', '/cel-ui.js': 'cel-ui.js', '/sistema-ui.js': 'sistema-ui.js', '/acabou-ui.js': 'acabou-ui.js',
+  '/terminals.js': 'terminals.js', '/layout.js': 'layout.js', '/files-panel.js': 'files-panel.js', '/asks-ui.js': 'asks-ui.js', '/office-model.js': 'office-model.js', '/voice-gesture.js': 'voice-gesture.js', '/voice-ui.js': 'voice-ui.js', '/camera-ui.js': 'camera-ui.js', '/github-ui.js': 'github-ui.js', '/activity-ui.js': 'activity-ui.js', '/app.js': 'app.js', '/remote-bridge.js': 'remote-bridge.js', '/mobile.css': 'mobile.css', '/perm-ui.js': 'perm-ui.js', '/attention-ui.js': 'attention-ui.js', '/chat-ui.js': 'chat-ui.js', '/glossario.js': 'glossario.js', '/diff-comments.js': 'diff-comments.js', '/changes-ui.js': 'changes-ui.js', '/retomar-ui.js': 'retomar-ui.js', '/production-ui.js': 'production-ui.js', '/cel-ui.js': 'cel-ui.js', '/sistema-ui.js': 'sistema-ui.js', '/acabou-ui.js': 'acabou-ui.js', '/orq-ui.js': 'orq-ui.js',
   '/vendor/xterm.js': 'vendor/xterm.js', '/vendor/xterm.css': 'vendor/xterm.css', '/vendor/addon-fit.js': 'vendor/addon-fit.js',
   '/vendor/addon-web-links.js': 'vendor/addon-web-links.js', '/vendor/addon-unicode11.js': 'vendor/addon-unicode11.js', '/vendor/aurora-tokens.css': 'vendor/aurora-tokens.css',
   '/office3d.js': 'office3d.js', '/md-view.js': 'md-view.js', '/vendor/three/three.module.js': 'vendor/three/three.module.js', '/vendor/three/three.core.js': 'vendor/three/three.core.js', '/vendor/three/OrbitControls.js': 'vendor/three/OrbitControls.js',

@@ -79,6 +79,12 @@
     if (window.ProductionUI) window.ProductionUI.init({ goProject: (pid) => go('project', pid) });   // v1.0 dash
     if (window.AcabouUI && window.AcabouUI.init) window.AcabouUI.init({ state: (id) => S.cst[id] || null, hhmm });   // v1.0 cel T10.4
     if (window.CelUI) window.CelUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v1.0 cel: selo e "Pedir tarefa" (só no celular)
+    // v1.0 orq: Tarefa dividida (aba "Dividida", botão "Dividir em tarefas"; as tarefas de cada parte são as Tarefas isoladas de sempre)
+    if (window.OrqUI) window.OrqUI.init({ activeProject: () => S.activeId, goTerm: (pid, tid) => goTerminal(pid, tid),
+      onTabsChange: () => { if (S.view === 'project') { if (S.panelTab === 'split' && !window.OrqUI.hasFor(S.activeId)) { S.panelTab = 'project'; save('bancada.panelTab', 'project'); } renderPanel(); } },
+      onOpen: async ({ projectId, termIds }) => { await loadProjects(); delete S.layout[projectId]; S.panelTab = 'split'; save('bancada.panelTab', 'split'); await goTerminal(projectId, (termIds || [])[0]); },
+      reopenTerm: async (pid, task, name) => { const p = proj(pid); if (!p) return; await openTaskClaude(p, task, name); await goTerminal(pid, S.activeTab[pid]); },
+      concludeTask: (task) => concludeModal(task), discardTask: (task) => discardTask(task) });
     // v0.9 atenção: painel "Quem precisa de mim", Modo foco, resumo em lote, agentes demais e "esfriando"
     if (window.AttentionUI) window.AttentionUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid), goProject: (pid) => go('project', pid), onCooling: () => renderSide() });
     // v0.8: 🎤 no cabeçalho do painel (o texto cai no terminal sem Enter)
@@ -342,6 +348,7 @@
       actions.appendChild(h('button', { 'data-help': 'tarefas-abertas', class: `aurora-btn aurora-btn--glass sm ${orph ? 'task-warn' : ''}`, title: 'Tarefas isoladas deste projeto', onclick: () => tasksModal(p) }, `Tarefas · ${myTasks.length}${orph ? ` (${orph} sem pasta)` : ''}`));
     }
     if (dir && !window.__REMOTE) actions.appendChild(h('button', { 'data-help': 'abrir-cursor', class: 'aurora-btn aurora-btn--glass sm', onclick: () => B.app.openInCursor(dir).catch(e => toast(e.message)) }, 'Abrir no Cursor'));
+    if (window.OrqUI && dir) { const bd = window.OrqUI.dividirButton(p); if (bd) actions.appendChild(bd); }   // v1.0 orq
     if (window.RetomarUI) actions.appendChild(window.RetomarUI.lembrarButton(p));   // v1.0 retomar
     actions.appendChild(h('button', { 'data-help': 'ajustes-projeto', class: 'aurora-btn aurora-btn--glass sm icon', title: 'Ajustes do projeto', onclick: () => projectSettingsModal(p) }, '⋯'));
     head.appendChild(actions);
@@ -938,8 +945,17 @@
     // abas do painel: Projeto (cartões) · Arquivos · Mudanças (E2)
     const seg = h('div', { class: 'panel-seg' });
     const tabsDef = [['project', 'Projeto'], ['files', 'Arquivos'], ['changes', 'Mudanças'], ['office', 'Escritório'], ['decisions', 'Decisões']];   // v1.0 retomar: + Decisões
+    if (window.OrqUI && window.OrqUI.hasFor(p.id)) tabsDef.push(['split', 'Dividida']);   // v1.0 orq: só enquanto o projeto tem tarefa dividida aberta
+    else if (S.panelTab === 'split') S.panelTab = 'project';
     for (const [k, l] of tabsDef) seg.appendChild(h('button', { 'data-help': 'aba-' + k, class: `seg-btn ${S.panelTab === k ? 'on' : ''}`, dataset: { k }, onclick: () => { S.panelTab = k; save('bancada.panelTab', k); renderPanel(); } }, l));
     panel.appendChild(seg);
+    if (S.panelTab === 'split' && window.OrqUI) {   // v1.0 orq
+      if (window.ActivityUI) window.ActivityUI.Office.unmount(); if (window.FilesPanel) window.FilesPanel.stop();
+      const host = h('div', { class: 'orq-host' });
+      panel.appendChild(host);
+      window.OrqUI.renderPanel(host, p);
+      return;
+    }
     if (S.panelTab === 'decisions' && window.RetomarUI) {   // v1.0 retomar
       if (window.ActivityUI) window.ActivityUI.Office.unmount(); if (window.FilesPanel) window.FilesPanel.stop();
       const host = h('div', { class: 'dec-host' });

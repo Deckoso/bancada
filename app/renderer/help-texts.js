@@ -64,6 +64,17 @@
       // v1.0 retomar
       'aba-decisions': 'As decisões que você já aprovou neste projeto, com busca. A IA lê elas ao abrir o projeto, para não perguntar tudo de novo.',
       'onde-fechar': 'Esconde este resumo até amanhã.',
+      // v1.0 orq
+      'aba-split': 'Acompanhe cada parte da tarefa dividida: se a IA está trabalhando, se espera você ou se já terminou, e o que ela mudou.',
+      'dividir-tarefas': 'Para um pedido grande: a IA propõe dividir em 2 a 5 partes, cada uma numa cópia separada do projeto, trabalhando ao mesmo tempo. Você aprova antes.',
+      'dividir-abrir': 'Abre uma IA neste projeto com o seu pedido. Ela propõe as partes num cartão; nada é criado até você aprovar.',
+      'dividida-terminal': 'Vai para o terminal desta parte, onde a IA dela está trabalhando.',
+      'dividida-ia-resumo': 'Pede à IA um resumo do que esta parte mudou, em poucas linhas. Sem clicar, você vê só um resumo simples feito pela própria Bancada.',
+      'dividida-colar': 'Cola de novo no terminal a instrução desta parte, sem apertar Enter. Você confere e envia.',
+      'dividida-resolver': 'Cola no terminal desta parte um pedido para a IA resolver o conflito. Você lê e aperta Enter.',
+      'dividida-juntar': 'Junta o que esta parte fez na sua branch principal, só neste computador. Antes de juntar, a Bancada mostra o que muda.',
+      'dividida-descartar': 'Apaga esta parte: a cópia e a branch somem, com tudo que a IA fez nela e não foi juntado.',
+      'cartao-dividir': 'Confirma e cria uma cópia do projeto e um terminal para cada parte. Nada vai para a internet.',
       'onde-aprovar': 'Deixa o Claude abrir este projeto já sabendo o que a IA resumiu aqui. Sem o seu OK, ele não recebe esse texto.',
       'lembrar': 'Marca um aviso numa hora. Escreva do seu jeito: "amanhã às 10h testar o login".',
       'lembrar-criar': 'Cria o lembrete com a hora que a Bancada entendeu (ela mostra antes, para você conferir).',
