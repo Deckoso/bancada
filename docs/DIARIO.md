@@ -17,6 +17,18 @@ Formato:
 
 ---
 
+## 2026-12-01 (1.0.1) — Deckoso (Claude)
+- **Mudou:** (1) `--add-dir` das pastas extras trocado por `permissions.additionalDirectories` num arquivo de ajustes por
+  terminal (`hooks/launch/<id>.json` = cópia do `hooks/settings.json` + as pastas): `app/main/launch-dirs.js` (novo),
+  `engines.js` `launchSpec` (`launchSettingsDir`, `trusts`), `index.js`. No motor, a pasta do projeto só vai por settings se o
+  Claude ainda não confia nela (lê `~/.claude.json`, somente leitura). (2) `terminals.js`: depois de criar a pty reenvia o
+  tamanho do xterm (corrida com o painel mudando de largura); `Terminals.size(id)` para diagnóstico. (3) Faixa de sugestões:
+  `approvals:bulkOld` (BLOCKED no celular), `Approvals.decideAllOld`, botões em `approvals-ui.js`.
+- **Testado:** `npm test`; e2e com o Claude 2.1.333 real: `test/e2e/resume-dir-dialog-claude.js` (antes: diálogo; depois: sem
+  diálogo e Read do PNG sem pedir permissão) e `test/e2e/term-size-race.js` (app oculto, dados temporários: antes pty 113 col × xterm 64; depois iguais).
+- **Pendente:** a faixa nova e o tamanho da tabela não foram vistos numa janela real do dono (tudo foi medido sem mostrar janela).
+- **Para a outra pessoa:** o Claude grava a confiança das pastas temporárias dos e2e no `~/.claude.json` dele (efeito dos testes que abrem o Claude de verdade).
+
 ## 2026-12-01 (1.0) — Deckoso (Claude)
 **Bancada 1.0 "pronta para todos"** (branch `v1.0`, blueprint BP-2026-12-01-001), em 8 frentes paralelas em worktrees + junção:
 - **Windows:** causa do print que não chegava (o Claude Code apaga `\X` de caminho colado → colamos com `/` e aspas, imagem

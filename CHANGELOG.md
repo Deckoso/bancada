@@ -3,6 +3,23 @@
 Versões mais novas no topo. Os arquivos de cada versão ficam na página de
 [versões (Releases)](https://github.com/Deckoso/bancada/releases), com o `SHA256SUMS.txt` para conferir.
 
+## 1.0.1
+
+**Correções**
+- **O Claude não pergunta mais "Adding a new directory" toda vez que você reabre a Bancada.** Ao reabrir um terminal, a
+  conversa volta (`--resume`), mas antes aparecia o diálogo "Is this a directory you created or one you trust?" para a
+  pasta de anexos (onde caem os recortes de tela), com "No, exit" marcado: dar Enter fechava o Claude. Agora essas pastas
+  entram pelo arquivo de ajustes que a Bancada já entrega ao Claude (`permissions.additionalDirectories`), que dá o mesmo
+  acesso aos arquivos sem o diálogo. Com motor, a pasta do projeto também (quando o Claude ainda não confia nela; se ele
+  já confia, continua como antes, para as skills da pasta seguirem carregando). A Bancada não escreve nos ajustes do
+  Claude do usuário: só no arquivo dela, por terminal.
+- **Tabela do Claude "quebrada" no terminal.** Quando o painel mudava de largura enquanto o terminal estava abrindo, o
+  processo nascia com a largura antiga e ficava maior que a área visível; o Claude desenhava tabelas largas demais e a
+  linha quebrava. Agora, ao ligar o processo, a Bancada reenvia o tamanho de agora.
+- **Faixa "💾 N sugestões para guardar":** novos botões **Guardar todas as antigas** e **Descartar todas as antigas**
+  (com confirmação e a contagem), só para as pendências anotadas antes da 1.0. Texto novo da IA continua um a um. Só no
+  computador (não aparece no celular).
+
 ## 1.0.0 (em preparação)
 
 > Quem tem a 0.8.0 recebe pela atualização automática (ou Ajustes → Procurar atualização) e ela instala quando você
