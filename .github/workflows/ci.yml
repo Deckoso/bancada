@@ -1,0 +1,45 @@
+# CI da Bancada: testes no Windows e no Mac de verdade (runners do GitHub). Sem segredos, não publica nada.
+# No Windows também roda o que não dá para provar no Mac: provas da pasta windows-ci e o app empacotado sem assinatura.
+name: ci
+on:
+  push:
+    branches: [v1.0, main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  testes:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: instalar dependências
+        run: npm ci
+        env:
+          BANCADA_CI: '1'
+      - name: sintaxe do processo principal
+        shell: bash
+        run: for f in app/main/*.js; do node --check "$f"; done
+      - name: testes
+        run: npm test
+      - name: provas do Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if [ -d test/windows-ci ]; then
+            for f in test/windows-ci/*.test.js; do ELECTRON_RUN_AS_NODE=1 npx electron --test "$f"; done
+          fi
+      - name: app empacotado (Windows, sem assinatura)
+        if: runner.os == 'Windows'
+        run: npx electron-builder --win dir --x64 --publish never -c.directories.output=dist-ci
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
