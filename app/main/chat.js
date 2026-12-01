@@ -178,6 +178,7 @@ class Chats {
     // outra conversa (ou outro terminal) usando a mesma sessão: não é só nossa
     const others = this.store.listChats().filter(c => c.id !== chat.id && c.session_id === chat.session_id);
     if (others.length) return false;
+    try { if (chat.session_id) this.store.forgetSession(chat.engine || 'claude', chat.session_id); } catch {}   // v1.0 perm (F-009): resumo das sessões também esquece
     const file = this.sessionFile(chat, { strict: true }); if (!file) return false;
     try { fs.unlinkSync(file); return true; } catch { return false; }
   }

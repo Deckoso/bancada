@@ -18,7 +18,7 @@ function waitingReason(message) {
   const m = String(message || '');
   if (/plano para aprovar/i.test(m)) return 'plan';
   if (/permiss/i.test(m)) return 'permission';
-  if (/pergunta|lista para você/i.test(m)) return 'question';
+  if (/pergunta|lista para você|pede uma informação|agente em segundo plano/i.test(m)) return 'question';   // v1.0 perm (T3.3): elicitation e agent_needs_input
   return 'other';
 }
 

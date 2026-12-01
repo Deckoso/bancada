@@ -22,6 +22,11 @@ const { AskBroker } = require('./asks');
 const openingContext = require('./opening-context');   // v0.9 sinais
 const { CodexBridge } = require('./codex-bridge');       // v0.9 codex
 const { PermBroker } = require('./perm');               // v0.9 permissão
+const compat = require('./claude-compat');             // v1.0 perm: eventos e modo conforme a versão do Claude
+const { frameOk } = require('./ipc-guard');             // v1.0 perm
+const { PendingAlert } = require('./pending-alert');     // v1.0 perm: selo, pulo do Dock e repetição a cada 2 min
+const { Denials } = require('./denials');               // v1.0 perm: cartão "a IA foi barrada" (modo automático)
+const { Approvals } = require('./approvals');           // v1.0 perm: propostas da IA que a pessoa aprova num cartão
 const { AttentionSources } = require('./attention-sources');   // v0.9 permissão (fonte da fila "Quem precisa de mim")
 const { AttentionHub } = require('./attention-hub');   // v0.9 atenção: fila, resumo em lote, agentes demais, esfriando
 const { NotifyGate } = require('./notify-gate');       // v0.9 atenção: Modo foco
@@ -105,7 +110,8 @@ const HOTKEY_DEFAULT = 'Alt+Space';
 
 // pasta de dados própria (testes) → perfil próprio do Electron, para não colidir com a Bancada aberta
 if (process.env.BANCADA_DATA_DIR) app.setPath('userData', path.join(process.env.BANCADA_DATA_DIR, 'electron'));
-if (!app.requestSingleInstanceLock()) { app.quit(); }
+// v1.0 perm (T3.6): a segunda cópia sai de verdade (antes o resto do arquivo seguia rodando até o app fechar)
+if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 
 // v0.8: registro de problemas (logs/bancada.log, 2 × 1 MB) — erros do principal, da tela e dos processos filhos.
 // Nunca saída de terminal nem prompt. Cada erro também pode puxar o cartão "Travou?" (feedback.js).
@@ -124,6 +130,9 @@ let limits = null;    // v0.8: medidor de limite (barra de status do Claude)
 let attn = null;      // v0.9 permissão: fontes da fila "Quem precisa de mim"
 let hub = null, gate = null;   // v0.9 atenção
 let perm = null;      // v0.9 permissão: cartões de pedido de permissão do Claude
+let alerts = null;   // v1.0 perm: aviso que não deixa perder um pedido esperando
+let denials = null;  // v1.0 perm: IA barrada pelo modo automático (PermissionDenied)
+let approvals = null; // v1.0 perm: propostas da IA (pendência/decisão/nota) esperando aprovação
 let codex = null;     // v0.9 codex: app-server do Codex (limite do plano), só com terminal Codex aberto
 let voice = null;     // v0.8: voz → texto (whisper.cpp local, um processo por frase)
 let shots = null;     // v0.8: recorte de tela → anexos/ → terminal
@@ -180,7 +189,23 @@ function secureWebPrefs() {
   };
 }
 
-function isOurFrame(event) { return isOurUrl(event.senderFrame && event.senderFrame.url); }
+// v1.0 perm (T3.4): versão do Claude Code instalada (cache por arquivo; BANCADA_CLAUDE_VERSION força uma, para provas).
+// Guarda no banco para a próxima abertura já começar certa e reescreve os ajustes dos hooks se a versão mudou.
+async function syncClaudeVersion() {
+  const bin = ai && ai.find('claude');
+  const v = await compat.detectVersion(bin, { run: (b, a, o) => ai.run(b, a, o) });
+  if (v || !store.kvGet('claude_version', null)) store.kvSet('claude_version', v);
+  if (hooks) hooks.setClaudeVersion(v || compat.normalize(store.kvGet('claude_version', null)));
+  return v;
+}
+
+// v1.0 perm (T3.6): além da URL, confere o remetente (quadro principal de uma janela nossa) — ipc-guard.js
+function isOurFrame(event) { return frameOk(event, { isOurUrl, windowOf: (wc) => BrowserWindow.fromWebContents(wc) }); }
+function applyLoginItem() {
+  if (!app.isPackaged) return;
+  const on = store.kvGet('login_item', false) === true;
+  try { app.setLoginItemSettings(plat.IS_WIN ? { openAtLogin: on, args: ['--hidden'] } : { openAtLogin: on, openAsHidden: true }); } catch (e) { log.warn('main', 'abrir ao ligar: ' + errText(e)); }
+}
 function isOurUrl(url) {
   if (typeof url !== 'string' || !url.startsWith('file://')) return false;
   // fileURLToPath: no Windows "file:///C:/…/renderer/x.html" vira "C:\…\renderer\x.html" (o pathname cru era "/C:/…" e
@@ -314,6 +339,7 @@ function createMain() {
   });
   mainWin.loadFile(path.join(RENDERER, 'index.html'));
   // --hidden: aberto pelo Windows ao ligar o PC (no Mac o openAsHidden faz isso)
+  mainWin.on('focus', () => { if (alerts) alerts.calm(); });   // v1.0 perm (T3.5): voltou à Bancada: o Dock para de pular
   mainWin.once('ready-to-show', () => { if (!process.env.BANCADA_HIDDEN && !process.argv.includes('--hidden')) mainWin.show(); });
   // v0.6: janela escondida/minimizada → a sala de servidores consulta 5× menos
   for (const [ev, v] of [['hide', false], ['minimize', false], ['show', true], ['restore', true]]) mainWin.on(ev, () => { if (servers) servers.setVisible(v); if (codex) codex.setVisible(v); /* v0.9 codex */ });
@@ -467,7 +493,7 @@ function registerIpc() {
   handle('attention:signal', (kind) => { gate.signal(kind === 'switch' ? 'switch' : 'type'); return true; });
   handle('terminals:remove', (id) => { hooks.reset(v.id(id)); ptys.kill(v.id(id)); store.removeTerminal(v.id(id)); if (store.getChat(id)) store.deleteChat(id); /* v0.9 conversa: fechar a aba tira da lista */ return true; });
 
-  handle('pty:create', (o) => {
+  handle('pty:create', async (o) => {
     const opts = v.ptyCreate(o);
     const row = store.getTerminal(opts.id);
     // login de uma IA (Ajustes → Assistentes de IA): o comando sai do catálogo; a página só escolhe qual IA
@@ -491,17 +517,19 @@ function registerIpc() {
       const chatRow = chats && row.project_id === CHAT_PROJECT ? store.getChat(row.id) : null;
       if (chatRow) chats.prepareOpen();
       // v0.9 sinais: contexto de abertura (onde parei + próximo passo + pendências) que o hook SessionStart entrega ao Claude
-      if (row.startup === 'bancada:claude' && !chatRow) { try { openingContext.prepareForTerminal(store, project, row.id); } catch (e) { log.warn('main', 'contexto de abertura: ' + errText(e)); } }
+      if (row.startup === 'bancada:claude' && !chatRow) { try { openingContext.prepareForTerminal(store, project, row.id); if (approvals) openingContext.proposeUntrusted(approvals, project, row.id); /* v1.0 perm */ } catch (e) { log.warn('main', 'contexto de abertura: ' + errText(e)); } }
       seenTerm(row.id);   // v0.9 permissão: abrir o terminal = ver
+      if (row.startup === 'bancada:claude') await syncClaudeVersion();   // v1.0 perm: hooks e modo conforme a versão instalada (cache: instantâneo)
       const spec = launchSpec({ store, terminal: row, project: chatRow ? store.getProject(CHAT_PROJECT) : project, workDir: task ? task.path : null, isolated: !!task, task, promptDir: path.join(USER_DIR, 'foco'), hooksSettings: hooks.settingsFile,
         extraDirs: chatRow ? [ANEXOS_DIR, chats.dataDir] : [ANEXOS_DIR], chat: chatRow ? { appendFile: chats.agentFile() } : null, openingContext: chats ? chats.takeContext(row.id) : null,
         bins: { claude: ai.find('claude'), codex: ai.find('codex'), google: ai.find('google') },
-        bridge: { mcpConfig: (tid, pid) => asks.configFor(tid, pid), pluginDir: path.join(USER_DIR, PLUGIN_DIR_NAME) }, initialPrompt });
+        bridge: { mcpConfig: (tid, pid) => asks.configFor(tid, pid), pluginDir: path.join(USER_DIR, PLUGIN_DIR_NAME) }, initialPrompt,
+        level: levelState((k, d) => store.kvGet(k, d)).level || 'iniciante', claudeVersion: compat.normalize(store.kvGet('claude_version', null)) /* v1.0 perm: modo conforme o nível */ });
       if (spec.sessionId) { store.setTerminalSession(row.id, spec.sessionId); store.pinSession(spec.sessionId, project.id, row.id); }
       if (chatRow) chats.noteLaunch(row.id, { cwd: spec.cwd, sessionId: spec.sessionId });   // v0.9 conversa
       const r = ptys.create({ ...opts, projectId: project.id, name: row.name, cwd: spec.cwd, startup: spec.command, exec: spec.exec || null,
         extraEnv: task ? { PORT: String(task.port), BANCADA_TASK: task.name } : null });
-      return { ...r, warning: spec.warning || null, engine: spec.engine ? spec.engine.name : null };
+      return { ...r, warning: spec.warning || null, engine: spec.engine ? spec.engine.name : null, permissionMode: spec.permissionMode || null /* v1.0 perm: a faixa do terminal mostra o modo */ };
     }
     return ptys.create({ ...opts, startup: null });
   });
@@ -511,6 +539,16 @@ function registerIpc() {
   // v0.9 permissão: pedidos de permissão do Claude (a tela do Mac responde allow | deny | always; o celular, só allow | deny — remote.js)
   handle('perm:list', () => perm.list());
   handle('perm:answer', (id, decision) => perm.answer(v.text(id, 200), v.text(decision, 20)));
+  // v1.0 perm (T3.1): propostas da IA — o cartão "Guardar isto para as próximas conversas?" (Mac e celular)
+  handle('approvals:list', (pid) => approvals.list(pid ? { project_id: v.id(pid) } : {}));
+  handle('approvals:approve', (id, edit) => {
+    const e = edit && typeof edit === 'object' ? edit : {};
+    return approvals.approve(v.text(id, 40), { text: e.text == null ? null : v.text(e.text, 600), detail: e.detail == null ? null : v.text(e.detail, 1200) });
+  });
+  handle('approvals:discard', (id) => approvals.discard(v.text(id, 40)));
+  handle('denials:list', () => denials.list());
+  handle('denials:dismiss', (id) => denials.dismiss(v.text(id, 40)));
+  handle('denials:allowOnce', (id) => denials.allowOnce(v.text(id, 40)));   // só no computador (BLOCKED no celular)
   handle('asks:list', () => asks.list());
   handle('asks:answer', (id, payload) => {
     if (JSON.stringify(payload || {}).length > 32 * 1024) throw Object.assign(new Error('resposta grande demais'), { code: 'INVALID' });
@@ -611,7 +649,8 @@ function registerIpc() {
   handle('files:openInCursor', (pid, idx, rel) => { const abs = files.resolveInside(rootOf(pid, idx), v.text(rel, 2048)); return shell.openExternal(plat.cursorUrl(abs)); });
   handle('git:status', (pid, idx) => gitview.status(rootOf(pid, idx)));
   handle('git:diff', (pid, idx, rel) => gitview.diff(rootOf(pid, idx), v.text(rel, 2048)));
-  handle('git:commit', (pid, idx, list, msg) => gitview.commit(rootOf(pid, idx), v.strList(list, 500, 2048), v.text(msg, 5000)));
+  // v1.0 perm (T3.6): hooks do repositório só no clique local; o remote.js SEMPRE põe { remote: true } no 5º argumento
+  handle('git:commit', (pid, idx, list, msg, ctx) => gitview.commit(rootOf(pid, idx), v.strList(list, 500, 2048), v.text(msg, 5000), { hooks: !(ctx && ctx.remote) }));
   // v1.0 diff: changes:summary(termId | worktreePath, { style: 'tecnico'|'simples', ai: false|'manual' }) → { ok, git, files, lines[≤5], source: 'ia'|'local', reason?, sig }
   // Aceita o id de um terminal OU a pasta de um projeto/Tarefa isolada JÁ conhecidos (nunca um caminho qualquer). Reutilizável por "Dividir tarefa".
   handle('changes:summary', (arg, opts) => {
@@ -838,6 +877,7 @@ function registerIpc() {
     claude_skip_default: store.kvGet('claude_skip_default', false),
     mac_perm_notice_ok: store.kvGet('mac_perm_notice_ok', false),
     shot_native: store.kvGet('shot_native', false),   // v0.9 recorte
+    alert_sound: store.kvGet('alert_sound', false), login_item: store.kvGet('login_item', false),   // v1.0 perm: som na repetição do aviso · abrir ao ligar
     promptpad_available: fs.existsSync(PROMPTPAD_FILE),
     ...levelState((k, d) => store.kvGet(k, d)),   // v0.9 nível: level, level_ask, seen_tips, tips_off
   }));
@@ -846,6 +886,7 @@ function registerIpc() {
     for (const [k, val] of Object.entries(p)) store.kvSet(k, val);
     if ('ai_summary' in p) store.kvSet('ai_summary_asked', true);   // escolha explícita: o cartão "manter?" não aparece
     if ('level' in p) store.kvSet('level_chosen', true);   // v0.9 nível: a pessoa respondeu (o cartão de migração não volta)
+    if ('login_item' in p) applyLoginItem();   // v1.0 perm (T3.6)
     if ('hotkey' in p) registerHotkey();
     if ('morning_time' in p || 'summary_extra' in p) morning.schedule();
     if ('focus_mode' in p && !p.focus_mode) gate.clear();   // v0.9 atenção: saiu do foco = está olhando; o que esperava não vira aviso
@@ -999,8 +1040,8 @@ app.whenReady().then(() => {
   // v0.8: medidor de limite — a barra de status do Claude (encadeada com a do usuário) grava os números em hooks/limits
   const statusLine = statusMeter.install({ dir: path.join(USER_DIR, 'hooks') });
   if (!statusLine) log.warn('main', 'medidor de limite desligado: caminho da pasta de dados não serve para a barra de status');
-  hooks = new ClaudeHooks({ dir: path.join(USER_DIR, 'hooks'), onState: onClaudeState, onEvent: (id, ev) => { if (activity) activity.poke(id, ev); if (perm) perm.onEvent(id, ev); if (changes && ev.event === 'Stop') changes.onStop(id); /* v1.0 diff */ },
-    onReset: (id) => { if (perm) perm.dropTerm(id); if (changes) changes.forget(id); }, permWaitSec: store.kvGet('perm_wait_sec', 600),   // v0.9 permissão
+  hooks = new ClaudeHooks({ claudeVersion: compat.normalize(store.kvGet('claude_version', null)), dir: path.join(USER_DIR, 'hooks'), onState: onClaudeState, onEvent: (id, ev) => { if (activity) activity.poke(id, ev); if (perm) perm.onEvent(id, ev); if (denials) denials.onEvent(id, ev); /* v1.0 perm */ if (changes && ev.event === 'Stop') changes.onStop(id); /* v1.0 diff */ },
+    onReset: (id) => { if (perm) perm.dropTerm(id); if (denials) denials.dropTerm(id); if (changes) changes.forget(id); }, permWaitSec: store.kvGet('perm_wait_sec', 600),   // v0.9 permissão
     busy: (id) => !!(activity && activity.busy(id)), extra: () => (statusLine ? { statusLine } : {}) });
   hooks.setup(); hooks.start();
   // v0.9 permissão: o hook grava o pedido em hooks/perm/<terminal>; aqui vira cartão (Mac e celular)
@@ -1036,6 +1077,7 @@ app.whenReady().then(() => {
   if (!process.env.BANCADA_SMOKE) setTimeout(() => { if (voice.status().model.present) voice.recheck().finally(() => voice.warmup()); }, 45000).unref();
   // BANCADA_AI_HOME: só para teste (instalar numa pasta isolada sem tocar no ~ de verdade)
   ai = new AiTools({ home: process.env.BANCADA_AI_HOME || os.homedir(), onLog: (m) => send('ai:log', m) });
+  syncClaudeVersion().catch(() => {});   // v1.0 perm: descobre a versão do Claude e ajusta os eventos declarados
   ptys = new PtyManager({ send, envPath: (p) => ai.envPath(p) });
   // v0.9 recorte: toda escrita no terminal (digitação, voz, fila…) invalida o "Desfazer" do recorte daquele terminal
   { const w = ptys.write.bind(ptys); ptys.write = (id, data) => { const ok = w(id, data); if (ok) snipUndo.noteInput(id, data); return ok; }; }
@@ -1065,10 +1107,17 @@ app.whenReady().then(() => {
     closeTerminal: (id) => { hooks.reset(id); ptys.kill(id); store.removeTerminal(id); },
     askTerminal: (id, text) => claudeAlive(id) && ptys.paste(id, text) && !!setTimeout(() => { if (claudeAlive(id)) ptys.write(id, '\r'); }, 120),
     notify: (ev, payload) => { if (ev === 'chat:open') sendLocal(ev, payload); else send(ev, payload); } }).setup();
+  // v1.0 perm (T3.2/T3.3): "a IA foi barrada" — "Deixar desta vez" só no intermediário, cola a autorização no terminal (só se o Claude está lá)
+  denials = new Denials({ onChange: (l) => send('denials:changed', l), level: () => levelState((k, d) => store.kvGet(k, d)).level || 'iniciante',
+    info: (id) => { const r = store.getTerminal(id); return { project: r ? r.project_id : null }; },
+    paste: (id, text) => isClaudeFg(ptys.foreground(id)) && ptys.paste(id, text) && !!setTimeout(() => { if (isClaudeFg(ptys.foreground(id))) ptys.write(id, '\r'); }, 120) });
+  // v1.0 perm (T3.1): propostas da IA. Criado ANTES do AskBroker (a ferramenta de pendências propõe em vez de gravar)
+  approvals = new Approvals({ store, onChange: (l) => { send('approvals:changed', l); if (attn) attn.touch(); }, onItems: (pid) => send('data:changed', { kind: 'items', project_id: pid }) });
+  try { approvals.sweep(); } catch {}
   // v1.0 retomar: lembretes avisam pelo sistema (portão do Modo foco NÃO se aplica: foi a pessoa que pediu a hora) e entram na fila de atenção
   retomar = new Retomar({ store, send: (ch, d) => send(ch, d), onChange: () => { if (attn) attn.touch(); },
     notify: (title, body, payload) => { if (!Notification.isSupported()) return; const n = new Notification({ title, body }); n.on('click', () => { showMain(); sendLocal('attention:open', true); /* a fila mostra o lembrete */ }); n.show(); } });
-  asks = new AskBroker({ chat: chats, retomar, dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => { send('asks:changed', list); if (attn) attn.touch(); },
+  asks = new AskBroker({ approvals, chat: chats, retomar, dir: path.join(USER_DIR, 'perguntas'), store, onChange: (list) => { send('asks:changed', list); if (attn) attn.touch(); },
     onItems: (pid) => send('data:changed', { kind: 'items', project_id: pid }),
     // a conversa que perguntou morreu: a resposta vai como mensagem (colagem + Enter) — SÓ se o Claude ainda é o programa
     // em primeiro plano. Se o terminal voltou a ser shell, colar + Enter executaria o texto (que traz itens escritos pelo
@@ -1077,7 +1126,8 @@ app.whenReady().then(() => {
   asks.start();
   attn = new AttentionSources({ perm, asks, hooks, store, lembretes: () => (retomar ? retomar.atencao() : []) });   // v0.9 permissão: fontes da fila "Quem precisa de mim" (a fila em si é de outro épico)
   const resumoDir = path.join(USER_DIR, 'resumo');
-  reader = new SessionReader({ store, ignoreCwds: [resumoDir], onChange: (pids) => { send('sessions:changed', { projects: pids }); summarizer.onSessionsChanged(pids); } });
+  try { store.purgeSessionsUnder(chats.folder); } catch {}   // v1.0 perm (F-009): sobras de conversas soltas no resumo das sessões
+  reader = new SessionReader({ store, ignoreCwds: [resumoDir, chats.folder], onChange: (pids) => { send('sessions:changed', { projects: pids }); summarizer.onSessionsChanged(pids); } });
   summarizer = new Summarizer({ store, reader, workDir: resumoDir, onChange: (pid) => send('data:changed', { kind: 'project', project_id: pid }) });
   // v1.0 diff: "o que mudou" ao fim do turno (resumo local sempre; IA só ligada, com Claude e com teto por hora)
   changes = new ChangesSummary({ gitview, runner: (p) => summarizer.runner(p), aiOn: () => { const st = summarizer.status(); return st.enabled && st.claude; },
@@ -1093,6 +1143,19 @@ app.whenReady().then(() => {
   gate = new NotifyGate({ focus: () => store.kvGet('focus_mode', false) === true, show: gateShow,
     valid: (q) => { const p = q.payload || {}; const s = hooks.get(p.id); return !!s && s.state === q.state && !(q.state === 'done' && s.since <= store.lastSeen(p.id)); } });
   attn.subscribe(() => send('attention:changed', hub.queue()));
+  // v1.0 perm (T3.5): selo + pulo + repetição (UM temporizador, só enquanto há pedido esperando)
+  alerts = new PendingAlert({ dock: app.dock || null, isWin: plat.IS_WIN, win: () => mainWin,
+    count: () => { const sn = attn.snapshot(); return sn.permissions.length + sn.asks.length + sn.waiting.filter(w => !w.hasCard).length; },
+    focused: () => !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && mainWin.isFocused()),
+    focusMode: () => store.kvGet('focus_mode', false) === true, sound: () => store.kvGet('alert_sound', false) === true,
+    notify: ({ title, body, silent }) => { if (!Notification.isSupported()) return; const n = new Notification({ title, body, silent }); n.on('click', showMain); n.show(); },
+    // Windows: o número do selo é desenhado na própria tela (canvas) e vira PNG; sem imagem de fábrica
+    badgeImage: async (n) => {
+      if (!mainWin || mainWin.isDestroyed()) return null;
+      const url = await mainWin.webContents.executeJavaScript(`(() => { const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'); x.fillStyle = '#d98e04'; x.beginPath(); x.arc(16, 16, 15, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = 'bold 20px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(${JSON.stringify(n > 9 ? '9+' : String(n))}, 16, 17); return c.toDataURL('image/png'); })()`);
+      return nativeImage.createFromDataURL(url);
+    } });
+  attn.subscribe(() => alerts.update());
   morning = new Morning({ store, notify: (title, body) => { if (Notification.isSupported()) { const n = new Notification({ title, body }); n.on('click', showMain); n.show(); } },
     onSummary: (slot) => hub.summarize(slot), claim: (key) => hub.claimSlot(key), onTick: () => gate.tick() });
 
@@ -1124,7 +1187,9 @@ app.whenReady().then(() => {
     makeWin: plat.IS_WIN ? () => require('electron-updater').autoUpdater : null });
   updater.start().catch((e) => log.warn('atualização', e.message));
 
-  if (app.isPackaged && store.kvGet('login_item', true)) app.setLoginItemSettings(plat.IS_WIN ? { openAtLogin: true, args: ['--hidden'] } : { openAtLogin: true, openAsHidden: true });
+  // v1.0 perm (T3.6): "Abrir ao ligar" é opção nos Ajustes. Quem já usava a Bancada fica como estava (ligado); instalação nova, desligado.
+  if (store.kvGet('login_item', null) === null) store.kvSet('login_item', !!store.kvGet('onboarded', false));
+  applyLoginItem();
   app.on('activate', showMain);
   app.on('second-instance', showMain);
 });
@@ -1147,6 +1212,9 @@ app.on('will-quit', () => {
   if (limits) limits.stop();
   if (codex) codex.stop();   // v0.9 codex
   if (perm) perm.stop();     // v0.9 permissão
+  if (approvals) approvals.stop();   // v1.0 perm
+  if (denials) denials.stop();
+  if (alerts) alerts.stop();
   if (engines) engines.stop();
   if (hooks) hooks.stop();
   if (activity) activity.stop();

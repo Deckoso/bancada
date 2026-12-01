@@ -163,12 +163,30 @@ const MIGRATIONS = [
      late INTEGER NOT NULL DEFAULT 0               -- 1 = venceu com a Bancada fechada
    );
    CREATE INDEX reminders_due ON reminders(estado, due_at);`,
+  // v1.0 perm (E3/T3.1): propostas da IA que esperam a pessoa aprovar (approvals.js). state: proposto | aprovado | descartado
+  `CREATE TABLE IF NOT EXISTS approvals (
+     id TEXT PRIMARY KEY,
+     type TEXT NOT NULL,
+     project_id TEXT NOT NULL,
+     term_id TEXT,
+     text TEXT NOT NULL,
+     detail TEXT NOT NULL DEFAULT '',
+     payload TEXT,
+     state TEXT NOT NULL DEFAULT 'proposto',
+     source TEXT NOT NULL DEFAULT 'ia',
+     edited INTEGER NOT NULL DEFAULT 0,
+     created_at INTEGER NOT NULL,
+     decided_at INTEGER,
+     result TEXT
+   );
+   CREATE INDEX IF NOT EXISTS approvals_open ON approvals(project_id, state);`,
 ];
 
 function open(file) {
   const db = new Database(file);
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
+  db.pragma('secure_delete = ON');   // v1.0 perm (F-009): o que é apagado (conversas, resumos) sai do arquivo, não só da lista
   const ver = db.pragma('user_version', { simple: true });
   for (let i = ver; i < MIGRATIONS.length; i++) {
     db.exec('BEGIN');
@@ -443,6 +461,21 @@ class Store {
     return this.getChat(id);
   }
   getChat(id) { return this.db.prepare('SELECT * FROM chats WHERE id=?').get(String(id)) || null; }
+  // v1.0 perm (F-009): a conversa foi apagada; pedido, resposta e título dela também saem do resumo das sessões
+  forgetSession(source, sessionId) {
+    const rows = this.db.prepare('SELECT file FROM sessions_digest WHERE source=? AND session_id=?').all(String(source), String(sessionId));
+    this.db.prepare('DELETE FROM sessions_digest WHERE source=? AND session_id=?').run(String(source), String(sessionId));
+    for (const r of rows) this.db.prepare('DELETE FROM scan_cursor WHERE file=?').run(r.file);
+    return rows.length;
+  }
+  // sessões cuja pasta de trabalho está dentro de `dir` (ex.: a pasta da Conversa Simples): nunca foram "de projeto"
+  purgeSessionsUnder(dir) {
+    const d = String(dir || ''); if (d.length < 4) return 0;
+    const rows = this.db.prepare('SELECT source, session_id, file FROM sessions_digest WHERE substr(cwd, 1, ?) = ?').all(d.length, d);
+    for (const r of rows) { this.db.prepare('DELETE FROM sessions_digest WHERE source=? AND session_id=?').run(r.source, r.session_id); this.db.prepare('DELETE FROM scan_cursor WHERE file=?').run(r.file); }
+    return rows.length;
+  }
+
   listChats() { return this.db.prepare("SELECT * FROM chats WHERE status='active' ORDER BY last_at DESC, created_at DESC").all(); }
   updateChat(id, patch) {
     const ok = ['session_id', 'engine', 'cwd', 'title', 'last_at', 'summary_id', 'status', 'levada_para'];

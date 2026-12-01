@@ -23,13 +23,13 @@ test('cleanContext: sem controle, sem invisíveis, teto de 2.000 e sem partir pa
 
 test('buildOpeningText: onde parei + próximo passo + no máximo 5 pendências; nada a contar = vazio', () => {
   const pend = Array.from({ length: 9 }, (_, i) => ({ text: `pendência ${i + 1}\nlinha dois` }));
-  const t = oc.buildOpeningText({ name: 'Meu app', where_stopped: 'parei no login', next_step: 'ligar o banco' }, pend);
+  const t = oc.buildOpeningText({ name: 'Meu app', where_stopped: 'parei no login', where_stopped_src: 'user', next_step: 'ligar o banco', next_step_src: 'approved' }, pend);
   assert.match(t, /Onde parou: parei no login/); assert.match(t, /Próximo passo combinado: ligar o banco/);
   assert.equal((t.match(/^- /gm) || []).length, 5); assert.doesNotMatch(t, /pendência 6/);
   assert.match(t, /pendência 1 linha dois/, 'cada pendência numa linha só');
   assert.ok(t.length <= oc.MAX_CHARS);
   assert.equal(oc.buildOpeningText({ name: 'Vazio' }, []), '');
-  const huge = oc.buildOpeningText({ name: 'N', where_stopped: 'y'.repeat(9000), next_step: 'z'.repeat(9000) }, pend);
+  const huge = oc.buildOpeningText({ name: 'N', where_stopped: 'y'.repeat(9000), where_stopped_src: 'user', next_step: 'z'.repeat(9000), next_step_src: 'user' }, pend);
   assert.ok(huge.length <= oc.MAX_CHARS);
 });
 

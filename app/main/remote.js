@@ -53,7 +53,9 @@ const BLOCKED = new Set(['app:pickFolder', 'app:openInCursor', 'app:importPrompt
   'chats:create', 'asks:answerLocal',
   // v1.0 retomar: criar e apagar DECISÃO escrevem/escondem no DECISOES.md da pasta do projeto, e apagar LEMBRETE some com um aviso
   // marcado: só no computador (o celular aprova a decisão que a IA propôs pelo cartão, e marca o lembrete como feito ou adia)
-  'decisoes:criar', 'decisoes:apagar', 'lembretes:apagar']);
+  'decisoes:criar', 'decisoes:apagar', 'lembretes:apagar',
+  // v1.0 perm: colar a autorização de uma ação barrada no terminal é decisão tomada no computador
+  'denials:allowOnce']);
 // e qualquer canal novo dessas famílias, mesmo que esquecido na lista acima
 const BLOCKED_PREFIX = /^(voice|shot|update):/;   // v0.9 github: github:* é bloqueado por lista, exceto github:estado
 BLOCKED.add('win:health');   // v1.0 win: estado do Windows (Controle Inteligente de Aplicativos) é do computador
@@ -97,6 +99,11 @@ const REMOTE_OK = new Set([
   // v1.0 retomar: ver "onde parei", decisões e lembretes; fechar/aprovar o cartão de "onde parei" (só texto, sem pasta nem arquivo);
   // criar lembrete (só uma linha no banco, tem teto de 200); marcar feito/adiar. Aprovar decisão/lembrete da IA = asks:answer (já liberado).
   'retomar:onde', 'retomar:ondeFechar', 'retomar:ondeAprovar', 'decisoes:list', 'lembretes:list', 'lembretes:parse', 'lembretes:criar', 'lembretes:feito', 'lembretes:adiar',
+  // v1.0 perm (T3.1): o cartão "Guardar isto para as próximas conversas?" — o celular lista e responde (guardar/editar/descartar).
+  // O texto que vale é o que a pessoa viu e aprovou; o limite de tamanho é conferido no index.js (v.text).
+  'approvals:list', 'approvals:approve', 'approvals:discard',
+  // v1.0 perm: o celular vê e dispensa o aviso "a IA foi barrada"; "deixar desta vez" (denials:allowOnce) é só do computador
+  'denials:list', 'denials:dismiss',
 ]);
 // v0.9 permissão: o celular só responde com (id do pedido, "allow" | "deny") — nada de "always" nem argumento a mais
 const PERM_ID_RE = /^[A-Za-z0-9_-]{1,80}~p\d{9,13}-\d{1,10}$/;
@@ -106,8 +113,15 @@ function permArgsBad(args) {
   if (args[1] !== 'allow' && args[1] !== 'deny') return 'o celular só pode permitir ou negar';
   return null;
 }
-// terminal de login das IAs (ai-login-*): nem abrir, nem digitar, nem ver pelo celular
-const isLoginTerm = (m) => /^pty:/.test(m.ch) && m.args && (/^ai-login-/.test(String(m.args[0] && typeof m.args[0] === 'object' ? m.args[0].id : m.args[0])));
+// v1.0 perm (D-7, F-013): pelo celular, ajustes só os inofensivos (tema, Modo foco, dicas). Nada que mude permissão, atalho, nível, IA ou aviso.
+const REMOTE_SETTINGS = new Set(['theme', 'focus_mode', 'tips_off', 'seen_tips']);
+function settingsArgsBad(args) {
+  if (!Array.isArray(args) || args.length !== 1 || !args[0] || typeof args[0] !== 'object' || Array.isArray(args[0])) return 'ajuste inválido';
+  const bad = Object.keys(args[0]).filter(k => !REMOTE_SETTINGS.has(k));
+  return bad.length ? `pelo celular só dá para mudar tema, Modo foco e dicas (não: ${bad.slice(0, 3).join(', ')})` : null;
+}
+// terminal de login das IAs (ai-login-*): nem abrir, nem digitar, nem ver pelo celular. v1.0 perm (F-011): também arquivar/fechar/reabrir/salvar
+const isLoginTerm = (m) => /^(pty:|terminals:(archive|unarchive|remove|save|newConversation|initialPrompt)$)/.test(m.ch) && m.args && (/^ai-login-/.test(String(m.args[0] && typeof m.args[0] === 'object' ? m.args[0].id : m.args[0])));
 
 // Arquivos que a página remota pode baixar (lista fechada; nada de caminho vindo do cliente)
 const STATIC = {
@@ -117,6 +131,7 @@ const STATIC = {
   '/vendor/addon-web-links.js': 'vendor/addon-web-links.js', '/vendor/addon-unicode11.js': 'vendor/addon-unicode11.js', '/vendor/aurora-tokens.css': 'vendor/aurora-tokens.css',
   '/office3d.js': 'office3d.js', '/md-view.js': 'md-view.js', '/vendor/three/three.module.js': 'vendor/three/three.module.js', '/vendor/three/three.core.js': 'vendor/three/three.core.js', '/vendor/three/OrbitControls.js': 'vendor/three/OrbitControls.js',
   '/assets/bancada-logo-128.png': 'assets/bancada-logo-128.png', '/apple-touch-icon.png': 'assets/bancada-logo-128.png',
+  '/approvals-ui.js': 'approvals-ui.js', '/denials-ui.js': 'denials-ui.js', '/pending-ui.js': 'pending-ui.js',   // v1.0 perm
 };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png' };
 
@@ -290,6 +305,8 @@ class Remote {
     const reply = (r) => { if (client.ws.readyState === 1) client.ws.send(JSON.stringify({ id: m.id, ...r })); };
     if (BLOCKED.has(m.ch) || BLOCKED_PREFIX.test(String(m.ch)) || !REMOTE_OK.has(m.ch)) return reply({ ok: false, error: 'não disponível no acesso remoto', code: 'REMOTE_BLOCKED' });
     if (m.ch === 'github:estado') m.args = [Array.isArray(m.args) ? m.args[0] : undefined];   // revisão v0.9 HIGH-1: o celular não dispara fetch
+    if (m.ch === 'git:commit') { const a = m.args.slice(0, 4); while (a.length < 4) a.push(undefined); m.args = [...a, { remote: true }]; }   // v1.0 perm (T3.6): o commit do celular nunca roda os hooks do repositório
+    if (m.ch === 'settings:set') { const bad = settingsArgsBad(m.args); if (bad) return reply({ ok: false, error: bad, code: 'INVALID' }); }   // v1.0 perm (D-7)
     if (m.ch === 'perm:answer') { const bad = permArgsBad(m.args); if (bad) return reply({ ok: false, error: bad, code: 'INVALID' }); }   // v0.9 permissão
     const fn = this.handlers.get(m.ch);
     if (!fn) return reply({ ok: false, error: 'canal desconhecido', code: 'ERR' });
@@ -304,4 +321,4 @@ class Remote {
   }
 }
 
-module.exports = { Remote, tailscaleIp, BLOCKED, BLOCKED_PREFIX, REMOTE_OK, PORT_DEFAULT, isLoginTerm, permArgsBad };
+module.exports = { Remote, tailscaleIp, BLOCKED, BLOCKED_PREFIX, REMOTE_OK, PORT_DEFAULT, isLoginTerm, permArgsBad, settingsArgsBad, REMOTE_SETTINGS };

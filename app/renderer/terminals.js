@@ -280,7 +280,7 @@
     let r = null;
     if (!t.alive) r = await spawn(t);
     else requestAnimationFrame(() => fitOne(t, true));
-    return { id: t.id, warning: r && r.warning };
+    return { id: t.id, warning: r && r.warning, permissionMode: r && r.permissionMode };   // v1.0 perm: a faixa mostra o modo
   }
 
   async function spawn(t) {

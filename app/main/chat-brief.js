@@ -5,6 +5,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { isTrusted } = require('./opening-context');   // v1.0 perm
 
 const MAX_CHARS = 6000;
 const DEBOUNCE_MS = 1500;
@@ -16,8 +17,9 @@ function projectLine(p) {
   const parts = [`**${clean(p.name, 60)}**`];
   const dir = (p.paths || [])[0];
   parts.push(`pasta: ${dir ? clean(dir, 160) : '(sem pasta)'}`);
-  if (p.where_stopped) parts.push(`onde parei: ${clean(p.where_stopped, 160)}`);
-  if (p.next_step) parts.push(`próximo passo: ${clean(p.next_step, 120)}`);
+  // v1.0 perm (F-006 = A): só o que a pessoa escreveu ou aprovou (texto da IA não vira contexto sem cartão)
+  if (p.where_stopped && isTrusted(p.where_stopped_src)) parts.push(`onde parei: ${clean(p.where_stopped, 160)}`);
+  if (p.next_step && isTrusted(p.next_step_src)) parts.push(`próximo passo: ${clean(p.next_step, 120)}`);
   parts.push(p.status === 'focus' ? 'em foco' : 'na estante');
   return `- ${parts.join(' · ')}`;
 }

@@ -109,7 +109,7 @@ class Summarizer {
   // Pode o app sobrescrever o que está no cartão? Só se não foi o usuário, ou se a sessão é mais nova que a edição dele.
   canWrite(project, sessionAt, field = 'where') {
     const src = field === 'where' ? project.where_stopped_src : project.next_step_src;
-    if (src !== 'user') return true;
+    if (src !== 'user' && src !== 'approved') return true;   // v1.0 perm: texto que a pessoa escreveu ou aprovou não é apagado sozinho
     return !!(sessionAt && project.where_stopped_at && sessionAt > project.where_stopped_at);
   }
 

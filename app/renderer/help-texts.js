@@ -153,6 +153,14 @@
       'mudou-ver': 'Abre a lista do que mudou, arquivo por arquivo.',
       'mudou-fechar-cartao': 'Esconde este resumo. Ele volta no próximo turno da IA.',
       'glossario-abrir': 'Abre a lista de palavras que aparecem na Bancada, cada uma com uma explicação curta.',
+      // v1.0 perm: a IA sugeriu guardar algo; só entra nas próximas conversas se você aprovar
+      'aprov-guardar': 'Guarda esta anotação para as próximas conversas. Só depois disso a IA passa a saber dela.',
+      'aprov-editar': 'Deixa você corrigir o texto antes de guardar. Depois clique em Guardar.',
+      'aprov-descartar': 'Joga a sugestão fora. Nada é guardado e a IA não fica sabendo.',
+      'neg-entendi': 'Fecha este aviso. A IA já foi barrada e segue o trabalho sem fazer aquilo.',
+      'neg-deixar': 'Diz ao Claude, só desta vez, que você autoriza aquela ação específica. Use só se você entendeu o que ela faz.',
+      'neg-faixa': 'A IA foi barrada neste terminal. Clique para ir até ele e ver o motivo.',
+      'aprov-faixa': 'A IA sugeriu guardar algo neste terminal. Clique para ir até ele e decidir.',
     };
   }
 

@@ -12,11 +12,24 @@ const { resolveInside } = require('./files');
 const MAX_DIFF = 1024 * 1024;
 const MAX_ENTRIES = 2000;
 
-function run(root, args, { timeout = 8000, maxBuffer = 4 * 1024 * 1024, input } = {}) {
+// v1.0 perm (T3.6): os hooks do repositório (pre-commit, husky…) rodam programas do projeto: só quando a pessoa clica em Guardar
+// NESTE computador (hooks:true). Pelo celular, e em tudo o que a Bancada faz sozinha, ficam desligados (core.hooksPath vazio).
+function noHooksEnv(env) {
+  const n = Number(env.GIT_CONFIG_COUNT) || 0;
+  env[`GIT_CONFIG_KEY_${n}`] = 'core.hooksPath'; env[`GIT_CONFIG_VALUE_${n}`] = process.platform === 'win32' ? 'NUL' : '/dev/null';
+  env.GIT_CONFIG_COUNT = String(n + 1);
+  return env;
+}
+// pasta do executável: nunca conteúdo de projeto (no Windows um git.exe na pasta atual seria achado primeiro — LC-WIN-01)
+const BIN_CWD = path.dirname(process.execPath);
+
+function run(root, args, { timeout = 8000, maxBuffer = 4 * 1024 * 1024, input, hooks = false } = {}) {
   const safe = gitSafe(root);
   if (!safe.ok) return Promise.resolve({ ok: false, out: '', err: safe.reason, paused: true });
   return new Promise((resolve) => {
-    const p = execFile('git', [...SAFE_GIT, '-C', root, ...args], { timeout, maxBuffer, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' } },
+    const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
+    if (!hooks) noHooksEnv(env);
+    const p = execFile('git', [...SAFE_GIT, '-C', root, ...args], { cwd: BIN_CWD, timeout, maxBuffer, env },
       (err, stdout, stderr) => resolve({ ok: !err, out: String(stdout || ''), err: String(stderr || (err && err.message) || '') }));
     if (input != null) { p.stdin.end(input); }
   });
@@ -84,7 +97,7 @@ function resolveInsideOrDeleted(root, rel) {
 }
 
 // commit só dos arquivos escolhidos, que precisam estar na lista de mudanças. Sem push.
-async function commit(root, files, message) {
+async function commit(root, files, message, { hooks = false } = {}) {
   const msg = String(message || '').trim();
   if (!msg) { const e = new Error('escreva a mensagem do commit'); e.code = 'INVALID'; throw e; }
   const st = await status(root);
@@ -103,7 +116,7 @@ async function commit(root, files, message) {
   const add = await run(root, ['add', '-A', '--', ...paths]);
   if (!add.ok) { const e = new Error('git add falhou: ' + add.err.slice(0, 300)); e.code = 'GIT'; throw e; }
   // a mensagem vai por stdin (-F -): sem limite de linha de comando e sem interpretar nada
-  const c = await run(root, ['commit', '-F', '-', '--', ...paths], { input: msg, timeout: 60000 });
+  const c = await run(root, ['commit', '-F', '-', '--', ...paths], { input: msg, timeout: 60000, hooks: hooks === true });
   if (!c.ok) { const e = new Error('git commit falhou: ' + (c.err || c.out).slice(0, 400)); e.code = 'GIT'; throw e; }
   const h = await run(root, ['log', '-1', '--format=%h']);
   return { hash: h.out.trim(), files: pick.length };
@@ -133,4 +146,4 @@ async function snapshot(root) {
   return { git: true, branch: st.branch, files, diffText: df.out.slice(0, MAX_SNAP_DIFF), truncated: df.out.length > MAX_SNAP_DIFF };
 }
 
-module.exports = { status, diff, commit, parseStatus, snapshot, parseNumstat };
+module.exports = { status, diff, commit, parseStatus, snapshot, parseNumstat, noHooksEnv };

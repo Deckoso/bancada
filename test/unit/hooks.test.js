@@ -47,7 +47,7 @@ test('ciclo: prompt → trabalhando; permissão → esperando; aprovado → trab
   emit(dir, 't1', 'Stop', {}); h.scan();
   emit(dir, 't1', 'Notification', { message: 'Claude is waiting for your input', notification_type: 'idle_prompt' }); h.scan();
   assert.deepEqual(got.map(e => e.state), ['working', 'waiting', 'working', 'done']);
-  assert.equal(got[1].message, 'Claude needs your permission to use Bash');
+  assert.equal(got[1].message, 'quer permissão para usar Bash');
   assert.equal(h.get('t1').transcript, '/tmp/s.jsonl');
   h.seen('t1'); assert.equal(h.get('t1').state, 'idle');
   h.reset('t1'); assert.equal(h.get('t1'), null); assert.equal(got.at(-1).state, 'off');
