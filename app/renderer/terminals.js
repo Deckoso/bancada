@@ -300,6 +300,9 @@
     try {
       const r = await window.bancada.pty.create({ id: t.id, projectId: t.projectId, name: t.name, cwd: t.cwd, cols: t.term.cols || 100, rows: t.term.rows || 30, startup: t.startup || null });
       t.alive = true; t.sizedOnce = true;
+      // v1.0.1: o painel pode ter mudado de largura ENQUANTO a pty era criada (o ResizeObserver só ajusta o xterm, pois ainda não havia pty): a pty nasceu
+      // com a largura antiga e ficava maior que a visível para sempre, e o Claude desenhava tabelas largas demais ("quebradas"). Reenvia o tamanho de agora.
+      fitOne(t, true);
       if (r && r.warning) t.term.write(`\x1b[33m${r.warning}\x1b[0m\r\n`);
       if (window.App) window.App.onTerminalsChanged();
       return r;
@@ -336,5 +339,8 @@
   function focus(id) { const t = terms.get(id); if (t) t.term.focus(); }
   function has(id) { return terms.has(id); }
 
-  window.Terminals = { init, open, stashExcept, close, restart, isAlive, liveCount, focus, has, paste, quote, sendImageFile };
+  // v1.0.1: tamanho de agora do xterm (diagnóstico e prova: tem de ser igual ao da pty)
+  function size(id) { const t = terms.get(id); return t ? { cols: t.term.cols, rows: t.term.rows } : null; }
+
+  window.Terminals = { size, init, open, stashExcept, close, restart, isAlive, liveCount, focus, has, paste, quote, sendImageFile };
 })();
