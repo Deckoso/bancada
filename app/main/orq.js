@@ -46,6 +46,21 @@ function claudeScreenReady(tail) {
   return main >= 0 && main > dialog;
 }
 
+// ---------- a IA (e não o shell) está em primeiro plano? (função pura; o index.js passa a pty e os hooks) ----------
+// A instrução de uma parte é texto escrito pela IA. Colada + Enter num terminal que voltou a ser o shell (a IA saiu, não abriu,
+// caiu), $(...) dentro dela roda como comando. Mac/Linux: pelo nome do programa em primeiro plano (o Claude nativo aparece como
+// a versão, 2.1.319); Codex/Google: qualquer programa que não seja um shell. Windows: o primeiro plano não é conhecido — só o
+// Claude, e só com os hooks dele vivos naquele terminal; Codex/Google no Windows não recebem colagem automática.
+const SHELL_FG = /^-?(zsh|bash|sh|dash|fish|ksh|mksh|tcsh|csh|login|pwsh|powershell|cmd)(\.exe)?$/i;
+const CLAUDE_FG = (n) => /^claude$/i.test(n) || /^\d+\.\d+\.\d+$/.test(n);
+function agentInFront(id, engine, { foreground, alive, hookOf, win = false }) {
+  if (!alive(id)) return false;
+  if (win) return engine === 'claude' && !!hookOf(id);
+  let fg = ''; try { fg = String(foreground(id) || ''); } catch {}
+  if (!fg || SHELL_FG.test(fg)) return false;
+  return engine === 'claude' ? CLAUDE_FG(fg) : true;
+}
+
 // ---------- o que a IA manda: validação (função pura) ----------
 function normPartes(args, { min = MIN_PARTES } = {}) {
   args = args && typeof args === 'object' ? args : {};
@@ -67,7 +82,10 @@ function normPartes(args, { min = MIN_PARTES } = {}) {
 }
 
 // o que vai colado no terminal de cada parte (a pessoa vê e pode editar antes de apertar Enter, no nível iniciante)
+// nome de branch vem do repositório (base) e vai num texto colado no terminal: só caracteres comuns (como no resolveText)
+const branchName = (b) => String(b || '').replace(/[^A-Za-z0-9._/-]/g, '').slice(0, 80);
 function instructionText({ parte, n, total, branch, base, titulo }) {
+  branch = branchName(branch) || 'desta tarefa'; base = branchName(base);
   const out = [`Você é a parte ${n} de ${total} de uma tarefa dividida pela Bancada${titulo ? `: "${line(titulo, 80)}"` : ''}.`,
     `Trabalhe SÓ na sua parte, nesta cópia isolada do projeto (branch ${branch}). As outras partes rodam ao mesmo tempo em outras cópias: não mexa no que é delas.`,
     '', `Sua parte: ${parte.titulo}`, parte.instrucao];
@@ -77,7 +95,7 @@ function instructionText({ parte, n, total, branch, base, titulo }) {
 }
 
 function resolveText({ branch, base, files }) {
-  const b = String(base || '').replace(/[^A-Za-z0-9._/-]/g, '').slice(0, 80) || 'a branch principal';
+  const b = branchName(base) || 'a branch principal'; branch = branchName(branch) || 'desta tarefa';
   const f = (files || []).map(x => line(x, 120)).filter(Boolean).slice(0, 10);
   return [`Ao juntar esta tarefa em ${b} houve conflito${f.length ? ` nestes arquivos: ${f.join(', ')}` : ''}.`,
     `Resolva aqui, nesta cópia (branch ${branch}): 1) rode "git merge ${b}" e resolva os conflitos mantendo o que as duas partes querem;`,
@@ -94,10 +112,12 @@ class Orq {
   // hookState(termId) → estado do Claude naquele terminal | null · ptyAlive(id) · screen(id) → { tail } da pty (ou null)
   // paste(id, texto) · write(id, dados)
   // send(canal, dado) → tela (e celular) · open(payload) → só a tela do computador · closeTerm(id) · newId()
+  // programOk(termId, engineId) → a IA (e não o shell) é o programa em primeiro plano daquele terminal. A instrução é texto
+  // escrito pela IA (ferramenta dividir): colada + Enter num shell, $(...) dentro dela roda como comando. Na dúvida, não cola.
   constructor({ store, worktrees, engines = () => [{ id: 'claude', label: 'Claude' }], level = () => 'intermediario', hookState = () => null,
-    ptyAlive = () => false, screen = () => null, paste = () => false, write = () => false, send = () => {}, open = () => {}, closeTerm = () => {}, newId = uid, now = Date.now,
+    ptyAlive = () => false, screen = () => null, paste = () => false, write = () => false, programOk = () => false, send = () => {}, open = () => {}, closeTerm = () => {}, newId = uid, now = Date.now,
     setI = setInterval, clearI = clearInterval, setT = setTimeout, chatProject = null, projects = null } = {}) {
-    Object.assign(this, { store, worktrees, engines, level, hookState, ptyAlive, screen, paste, write, send, open, closeTerm, newId, now, setI, clearI, setT, chatProject });
+    Object.assign(this, { store, worktrees, engines, level, hookState, ptyAlive, screen, paste, write, programOk, send, open, closeTerm, newId, now, setI, clearI, setT, chatProject });
     this.projects = projects || (() => store.listProjects());
     this.waiting = new Map();      // termId -> { text, enter, partId, since, sawSession, sawAt, aliveAt }
     this.timer = null; this.pushT = null;
@@ -206,7 +226,7 @@ class Orq {
     const task = this.store.getTask(part.task_id);
     if (!task) return;
     const text = instructionText({ parte: { titulo: part.title, instrucao: part.instruction, arquivos: safeJson(part.files, []) }, n: part.idx + 1, total, branch: task.branch, base: task.base_branch, titulo: split && split.title });
-    this.wait(part.term_id, { text, enter, partId: part.id, claude: engineId === 'claude' });
+    this.wait(part.term_id, { text, enter, partId: part.id, claude: engineId === 'claude', engine: engineId });
   }
   wait(termId, o) {
     this.waiting.set(termId, { ...o, since: this.now(), aliveAt: 0, readyAt: 0 });
@@ -222,15 +242,18 @@ class Orq {
       if (alive) { if (w.claude) { const sc = this.screen(termId); if (sc && claudeScreenReady(sc.tail)) { if (!w.readyAt) w.readyAt = t; ready = t - w.readyAt >= STABLE_MS; } else w.readyAt = 0; } else ready = t - w.aliveAt >= NON_CLAUDE_MS; }
       if (!ready) continue;
       this.waiting.delete(termId);
-      this.deliver(termId, w.text, w.enter, w.partId);
+      // a IA saiu (o terminal voltou a ser o shell): não cola. O painel oferece "Colar instrução" depois que ela for aberta de novo
+      if (!this.programOk(termId, w.engine || (w.claude ? 'claude' : null))) { this.push(); continue; }
+      this.deliver(termId, w.text, w.enter, w.partId, w.engine || (w.claude ? 'claude' : null));
     }
     if (!this.waiting.size && this.timer) { this.clearI(this.timer); this.timer = null; }
   }
-  deliver(termId, text, enter, partId) {
-    const ok = !!this.paste(termId, text);
+  deliver(termId, text, enter, partId, engine = null) {
+    const ok = this.programOk(termId, engine) && !!this.paste(termId, text);
     if (ok && partId) this.db.prepare('UPDATE split_parts SET delivered=1 WHERE id=?').run(partId);
-    // Enter 120 ms depois, como as outras colagens da Bancada (a TUI precisa terminar de ler a colagem)
-    if (ok && enter) { const x = this.setT(() => { if (this.ptyAlive(termId)) this.write(termId, '\r'); }, 120); if (x && x.unref) x.unref(); }
+    // Enter 120 ms depois, como as outras colagens da Bancada (a TUI precisa terminar de ler a colagem) — e só se a IA
+    // continua em primeiro plano (conferido de novo: ela pode ter saído entre a colagem e o Enter)
+    if (ok && enter) { const x = this.setT(() => { if (this.ptyAlive(termId) && this.programOk(termId, engine)) this.write(termId, '\r'); }, 120); if (x && x.unref) x.unref(); }
     this.push();
     return ok;
   }
@@ -295,6 +318,7 @@ class Orq {
     const { p, s, task } = this.partOf(partId);
     if (!task || task.status !== 'active') throw new OrqError('essa tarefa não está mais aberta', 'GONE');
     if (!this.ptyAlive(p.term_id)) throw new OrqError('abra o terminal desta parte primeiro (botão "Ver terminal")', 'NO_TERM');
+    if (!this.programOk(p.term_id, s.engine)) throw new OrqError('a IA não está aberta neste terminal: abra a IA nele primeiro (a instrução não é colada no shell)', 'NO_AGENT');
     const total = this.db.prepare('SELECT COUNT(*) c FROM split_parts WHERE split_id=?').get(s.id).c;
     const text = instructionText({ parte: { titulo: p.title, instrucao: p.instruction, arquivos: safeJson(p.files, []) }, n: p.idx + 1, total, branch: task.branch, base: task.base_branch, titulo: s.title });
     if (!this.paste(p.term_id, text)) throw new OrqError('não consegui colar no terminal', 'NO_TERM');
@@ -305,9 +329,10 @@ class Orq {
 
   // conflito: pede à IA da parte para resolver (texto colado, SEM Enter: a pessoa lê e aperta)
   askResolve(partId) {
-    const { p, task } = this.partOf(partId);
+    const { p, s, task } = this.partOf(partId);
     if (!task || task.status !== 'active') throw new OrqError('essa tarefa não está mais aberta', 'GONE');
     if (!this.ptyAlive(p.term_id)) throw new OrqError('abra o terminal desta parte primeiro (botão "Ver terminal")', 'NO_TERM');
+    if (!this.programOk(p.term_id, s && s.engine)) throw new OrqError('a IA não está aberta neste terminal: abra a IA nele primeiro (o pedido não é colado no shell)', 'NO_AGENT');
     const c = safeJson(p.conflict, null);
     if (!this.paste(p.term_id, resolveText({ branch: task.branch, base: task.base_branch, files: c && c.files }))) throw new OrqError('não consegui colar no terminal', 'NO_TERM');
     return true;
@@ -351,4 +376,4 @@ class Orq {
 
 function safeJson(s, def) { try { const v = JSON.parse(s); return v == null ? def : v; } catch { return def; } }
 
-module.exports = { Orq, OrqError, claudeScreenReady, normPartes, instructionText, resolveText, dividirPrompt, MAX_ACTIVE, MIN_PARTES, TOKENS };
+module.exports = { Orq, OrqError, agentInFront, SHELL_FG, claudeScreenReady, normPartes, instructionText, resolveText, dividirPrompt, MAX_ACTIVE, MIN_PARTES, TOKENS };

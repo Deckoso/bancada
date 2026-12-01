@@ -32,7 +32,7 @@ const { AttentionHub } = require('./attention-hub');   // v0.9 atenção: fila, 
 const { NotifyGate } = require('./notify-gate');       // v0.9 atenção: Modo foco
 const { Retomar } = require('./retomar');                // v1.0 retomar: onde parei, decisões, lembretes
 const { Production } = require('./production');          // v1.0 dash: painel de produção
-const { Orq } = require('./orq');                        // v1.0 orq: Tarefa dividida entre agentes
+const { Orq, agentInFront } = require('./orq');                        // v1.0 orq: Tarefa dividida entre agentes
 const { AiTools, IDS: AI_IDS, firstProjectDir } = require('./ai-tools');
 const files = require('./files');
 const links = require('./links');
@@ -1169,9 +1169,10 @@ app.whenReady().then(() => {
   // v1.0 orq: a IA das partes é a que estiver instalada; o painel e a entrega da instrução acompanham os hooks do Claude
   orq = new Orq({ store, worktrees, chatProject: CHAT_PROJECT, send: (ch, d) => send(ch, d), open: (p) => sendLocal('orq:open', p),
     engines: () => [['claude', 'Claude', 'claude'], ['codex', 'Codex', 'codex'], ['agy', 'Google (agy)', 'google']].filter(([, , bin]) => !!ai.find(bin)).map(([id, label]) => ({ id, label })),
-    level: () => levelState((k, d) => store.kvGet(k, d)).level || 'intermediario',
+    level: () => levelState((k, d) => store.kvGet(k, d)).level || 'iniciante',   // sem nível escolhido: sem Enter automático (como o resto do app)
     hookState: (id) => { const s = hooks.get(id); return s ? s.state : null; },
     ptyAlive: (id) => ptys.terms.has(id), paste: (id, text) => ptys.paste(id, text), write: (id, data) => ptys.write(id, data),
+    programOk: (id, engine) => agentInFront(id, engine, { foreground: (x) => ptys.foreground(x), alive: (x) => ptys.terms.has(x), hookOf: (x) => hooks.get(x), win: plat.IS_WIN }),
     screen: (id) => { const t = ptys.terms.get(id); return t ? { tail: t.tail } : null; },
     closeTerm: (id) => { hooks.reset(id); ptys.kill(id); store.removeTerminal(id); } });
   { const os_ = hooks.onState; hooks.onState = (st) => { os_.call(hooks, st); orq.touch(st && st.id); }; }   // o painel acompanha trabalhando/esperando/pronta
