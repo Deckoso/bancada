@@ -84,6 +84,7 @@ contextBridge.exposeInMainWorld('bancada', {
   update: { status: call('update:status'), check: call('update:check'), setAuto: call('update:setAuto'), installNow: call('update:installNow'), openReleases: call('update:openReleases'),
     onChanged: on('update:changed'), onOpen: on('update:open') },
   icon: { get: call('icon:get'), set: call('icon:set') },
+  win: { health: call('win:health') },   // v1.0 win
   ai: { installed: call('ai:installed'), status: call('ai:status'), install: call('ai:install'), update: call('ai:update'), cancel: call('ai:cancel'),
     shellCheck: call('ai:shellCheck'), fixShell: call('ai:fixShell'), firstProject: call('ai:firstProject'), onLog: on('ai:log') },
   // v0.9 tarefa isolada

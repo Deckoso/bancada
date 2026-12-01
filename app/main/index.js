@@ -28,6 +28,7 @@ const { AiTools, IDS: AI_IDS, firstProjectDir } = require('./ai-tools');
 const files = require('./files');
 const links = require('./links');
 const { execFile } = require('child_process');
+const winHealth = require('./win-health');   // v1.0 win: Controle Inteligente de Aplicativos (só leitura)
 const voiceWin = require('./voice-win');   // v1.0 win: pasta da voz em %LOCALAPPDATA%, modelo por CPU, mensagens
 const shotPaste = require('./shot-paste');   // v1.0 win: caminho do recorte com barras normais no Windows + Alt+V
 const gitview = require('./gitview');
@@ -662,6 +663,13 @@ function registerIpc() {
   handle('icon:get', () => ({ current: appIcon.current(), options: appIcon.list(), platform: process.platform }));
   handle('icon:set', (id) => ({ current: appIcon.set(v.text(id, 40)) }));
   handle('voice:status', () => voiceStatus());
+  // v1.0 win: o que atrapalha instalar/atualizar no Windows (só lê o registro, uma vez a cada 30 s). Só no computador (BLOCKED no remoto).
+  let winHealthCache = null;
+  handle('win:health', async () => {
+    if (!plat.IS_WIN) return { win: false };
+    if (!winHealthCache || Date.now() - winHealthCache.at > 30000) { const sac = await winHealth.smartAppControl(); winHealthCache = { at: Date.now(), sac }; }
+    return { win: true, sac: winHealthCache.sac, guide: winHealth.sacGuide(winHealthCache.sac) };
+  });
   // ajuda fora da Bancada: só endereços fixos daqui (a página escolhe qual, nunca manda o endereço)
   const HELP_URLS = { vc: 'https://aka.ms/vs/17/release/vc_redist.x64.exe',
     mic: plat.IS_WIN ? 'ms-settings:privacy-microphone' : 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',

@@ -1,0 +1,56 @@
+'use strict';
+// v1.0 win (T0.3 / F-005), SÓ no Windows (CI: windows-latest). No Windows, um nome solto ("git") é procurado PRIMEIRO na pasta
+// atual do processo filho: um git.com / git.exe na raiz de um projeto baixado rodaria sozinho no "estado" da nuvem. A
+// Bancada roda o git com a pasta atual = pasta do executável dela. Isca: cópia do whoami.exe do sistema, que imprime o
+// usuário e não é git; se a Bancada a executasse, o estado do projeto sairia quebrado.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const WIN = process.platform === 'win32';
+const opts = { skip: !WIN, timeout: 120000 };
+
+function repoWithLure() {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'bancada-f005-'));
+  const dir = path.join(base, 'Projeto João');
+  const git = (args, cwd = base) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
+  git(['init', '-q', dir]);
+  git(['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'raiz']);
+  fs.writeFileSync(path.join(dir, 'novo.txt'), 'arquivo novo\n');
+  const whoami = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe');
+  fs.copyFileSync(whoami, path.join(dir, 'git.com'));
+  fs.copyFileSync(whoami, path.join(dir, 'git.exe'));
+  return { base, dir };
+}
+
+test('controle: com a isca na pasta atual, "git" solto roda a isca (o ataque existe neste Windows)', opts, (t) => {
+  const { base, dir } = repoWithLure();
+  try {
+    const out = execFileSync('git', ['--version'], { cwd: dir, encoding: 'utf8', windowsHide: true });
+    t.diagnostic('saída com cwd = projeto: ' + JSON.stringify(out.trim()));
+    assert.doesNotMatch(out, /git version/, 'a isca rodou no lugar do git: é o que o F-005 descreve');
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
+test('F-005: o estado do projeto com git.com/git.exe na raiz usa o git de verdade, não a isca', opts, async (t) => {
+  const { base, dir } = repoWithLure();
+  try {
+    const { GitHub } = require('../../app/main/github');
+    const gh = new GitHub({ win: true });
+    const st = await gh.estadoDir(dir);
+    t.diagnostic('estado: ' + JSON.stringify({ kind: st.kind, git: st.git, changed: st.changed, branch: st.branch }));
+    assert.equal(st.ok, true);
+    assert.equal(st.git, true, 'reconheceu o repositório');
+    assert.notEqual(st.kind, 'erro'); assert.notEqual(st.kind, 'sem-git');
+    assert.equal(st.changed, 1, 'viu o arquivo novo: quem respondeu foi o git de verdade');
+    assert.ok(st.branch, 'sabe a branch');
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
+test('F-005: o winget só roda pelo caminho absoluto (nunca "winget" solto com a pasta atual do projeto)', opts, () => {
+  const { wingetPath } = require('../../app/main/win-health');
+  const p = wingetPath();
+  assert.ok(p === null || path.win32.isAbsolute(p), 'null ou absoluto: ' + p);
+});
