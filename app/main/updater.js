@@ -14,7 +14,10 @@
 //    ao sair com um script destacado (aguarda a Bancada fechar, guarda o antigo em atualizacao/anterior, põe o novo,
 //    confere de novo e reabre). NUNCA reassina: a chave de assinatura não existe na máquina de quem recebe.
 //    Instalado com assinatura local (ad-hoc) ou desconhecida → não troca; mostra "baixe pelo site".
-//  · Os dois: 1 checagem por dia (+ botão "Procurar atualização" nos Ajustes), desligável; versão menor ou igual é
+//  · v0.9: "Buscar atualizações" à vista (topo dos Ajustes, menu do app, bandeja) e "Atualizar agora" (installNow): reinicia e
+//    instala na hora, com as MESMAS conferências (hash do arquivo no Windows; CDHash/DR no script do Mac). Nada disso afrouxa
+//    a segurança: a fonte continua sendo a Release assinada, nunca um branch.
+//  · Os dois: 1 checagem por dia (+ botão "Buscar atualizações"), desligável; versão menor ou igual é
 //    recusada (sem downgrade); rede só HTTPS de SAÍDA para os hosts do GitHub abaixo, redirecionamento conferido a cada
 //    salto; nenhuma porta. Tudo no registro (log.js).
 'use strict';
@@ -374,6 +377,19 @@ class MacUpdater {
   }
 }
 
+// ---------- erros em linguagem de gente (v0.9) ----------
+// kind: 'seguranca' (assinatura/hash/endereço não conferem) · 'manual' (esta cópia não se atualiza sozinha) ·
+//       'offline' (sem internet) · 'github' (GitHub fora ou sem a Release) · 'outro'
+function classifyError(e) {
+  const code = e && e.code ? String(e.code) : '';
+  const m = `${code} ${String((e && e.message) || e || '')}`;
+  if (code === 'MANUAL') return 'manual';
+  if (['SIG', 'HASH', 'SIGN', 'SIZE', 'HOST'].includes(code) || /checksum|sha-?512|assinatura|não confere|nao confere|fora da lista/i.test(m)) return 'seguranca';
+  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|ENETDOWN|EHOSTUNREACH|tempo esgotado|ERR_INTERNET|ERR_NAME|ERR_NETWORK|ERR_CONNECTION|ERR_TIMED_OUT|socket hang up|sem internet/i.test(m)) return 'offline';
+  if (code === 'HTTP' || code === 'NOTFOUND' || /HTTP \d{3}|redirecionamento/i.test(m)) return 'github';
+  return 'outro';
+}
+
 // ---------- Windows (electron-updater) ----------
 // configura o autoUpdater do electron-updater; separado para os testes conferirem cada chave.
 // guard: { expected() → { version, sha512 } | null (do manifesto assinado), onDownloaded(info) } — fornecido pela fachada
@@ -407,7 +423,7 @@ function configureWin(au, { log, onState, current, guard = null }) {
   au.on('download-progress', (p) => onState({ state: 'downloading', pct: Math.floor((p && p.percent) || 0) }));
   // "pronta" só depois de a fachada conferir o arquivo baixado contra o manifesto assinado
   au.on('update-downloaded', (i) => { if (guard) guard.onDownloaded(i); else onState({ state: 'error', error: 'atualização sem conferência: recusada' }); });
-  au.on('error', (e) => { const m = String((e && e.message) || e).split('\n')[0].slice(0, 300); if (log) log.error('atualização', m); onState({ state: 'error', error: /checksum|sha512/i.test(m) ? 'o arquivo baixado não passou na conferência (SHA-512) e foi descartado' : /ERR_BLOCKED_BY_CLIENT/.test(m) ? 'endereço fora da lista permitida' : /ERR_INTERNET|ENOTFOUND|ERR_NAME|ERR_NETWORK/i.test(m) ? 'sem internet?' : m.slice(0, 160) }); });
+  au.on('error', (e) => { const m = String((e && e.message) || e).split('\n')[0].slice(0, 300); if (log) log.error('atualização', m); const msg = /checksum|sha512/i.test(m) ? 'o arquivo baixado não passou na conferência (SHA-512) e foi descartado' : /ERR_BLOCKED_BY_CLIENT/.test(m) ? 'endereço fora da lista permitida' : /ERR_INTERNET|ENOTFOUND|ERR_NAME|ERR_NETWORK/i.test(m) ? 'sem internet?' : m.slice(0, 160); onState({ state: 'error', error: msg, kind: classifyError({ message: msg }) }); });
   return au;
 }
 
@@ -422,13 +438,18 @@ class Updater {
     this.timer = null; this.busy = null; this.win = null;
     this.winExpect = null;   // { version, sha512 } do latest.yml ASSINADO desta checagem
     this.winReady = null;    // { version, file, sha512 } — arquivo baixado e conferido
+    this.installing = false; // 'Atualizar agora' já disparou a instalação (o ao-sair não repete)
+    this.forceNext = false;  // 1ª checagem da abertura ignora o intervalo de 1 dia (há versão pendente)
     if (!packaged) this.st = { state: 'dev', current: currentVersion };
     else if (platform === 'win32' && makeWin) this.win = configureWin(makeWin(), { log, current: currentVersion, onState: (s) => this.set(s),
       guard: { onDownloaded: (i) => this.winDownloaded(i) } });
     else if (platform === 'darwin') this.mac = mac || new MacUpdater({ dir, app, currentVersion, transport, exec, log, publicKey });
   }
   get auto() { return this.kv.get('update_auto', true) !== false; }
-  set(patch) { this.st = { ...this.st, ...patch, current: this.current }; if (patch.state && patch.state !== 'downloading') delete this.st.pct; if (patch.state && patch.state !== 'error') delete this.st.error; this.onChange(this.status()); }
+  set(patch) { this.st = { ...this.st, ...patch, current: this.current }; if (patch.state && patch.state !== 'downloading') delete this.st.pct; if (patch.state && patch.state !== 'error' && patch.state !== 'manual') { delete this.st.error; delete this.st.kind; }
+    // guarda a versão pronta: se a Bancada fechar antes de instalar, na próxima abertura ela volta a aparecer
+    if (patch.state === 'ready' && patch.version) { try { this.kv.set('update_pending', patch.version); } catch {} }
+    this.onChange(this.status()); }
   status() { return { ...this.st, auto: this.auto, lastCheck: this.kv.get('update_last_check', 0) || 0, platform: this.platform }; }
   async start() {
     if (this.st.state === 'dev') return this;
@@ -436,12 +457,17 @@ class Updater {
       const r = await this.mac.restore().catch(() => null); if (r) this.set({ state: 'ready', version: r.version });
       if (this.mac.housekeep) await this.mac.housekeep().catch(() => false);
     }
-    this.schedule(FIRST_MS);
+    // havia uma versão baixada na última abertura e ela ainda não foi instalada: confere de novo logo (no Windows o arquivo
+    // está no cache e volta em segundos), para o aviso "pronta" reaparecer sem esperar o dia seguinte
+    const pend = this.kv.get('update_pending', null);
+    let newer = false; try { newer = !!pend && cmpVersion(pend, this.current) > 0; } catch {}
+    if (pend && !newer) { try { this.kv.set('update_pending', null); } catch {} }
+    if (newer && this.auto && this.win) { this.forceNext = true; this.schedule(15 * 1000); } else this.schedule(FIRST_MS);
     return this;
   }
   schedule(ms) { clearTimeout(this.timer); this.timer = setTimeout(() => this.tick(), ms); if (this.timer.unref) this.timer.unref(); }
   async tick() {
-    try { if (this.auto && this.now() - (this.kv.get('update_last_check', 0) || 0) >= DAY_MS) await this.check(); }
+    try { const force = this.forceNext; this.forceNext = false; if (this.auto && (force || this.now() - (this.kv.get('update_last_check', 0) || 0) >= DAY_MS)) await this.check(); }
     finally { if (this.st.state !== 'stopped') this.schedule(TICK_MS); }
   }
   stop() { clearTimeout(this.timer); this.timer = null; this.st.state = 'stopped'; }
@@ -487,8 +513,8 @@ class Updater {
       this.set(r);
     } catch (e) {
       const code = e && e.code;
-      if (code === 'MANUAL') this.set({ state: 'manual', error: e.message });
-      else this.set({ state: 'error', error: e.message });
+      if (code === 'MANUAL') this.set({ state: 'manual', error: e.message, kind: 'manual' });
+      else this.set({ state: 'error', error: e.message, kind: classifyError(e) });
       if (this.log) this.log[code === 'HASH' || code === 'SIGN' || code === 'SIG' || code === 'HOST' ? 'error' : 'warn']('atualização', e.message);
     }
     return this.status();
@@ -515,15 +541,44 @@ class Updater {
   // ao sair (before-quit): Windows instala SÓ o arquivo conferido (confere de novo, síncrono); Mac dispara a troca
   onBeforeQuit() {
     const w = this.winReady;
-    if (!this.win || !w) return false;
+    if (!this.win || !w || this.installing) return false;
     this.winReady = null;
     let ok = false; try { ok = this.hashFileSync(w.file) === w.sha512; } catch {}
     if (!ok) { try { fs.rmSync(w.file, { force: true }); } catch {} if (this.log) this.log.error('atualização', 'o arquivo conferido mudou antes de instalar: apagado, nada instalado'); return false; }
     try { this.win.quitAndInstall(true, false); return true; } catch (e) { if (this.log) this.log.error('atualização', e.message); return false; }
   }
-  onQuit(pid) { if (this.mac && this.st.state === 'ready') { try { return this.mac.scheduleSwap(pid); } catch (e) { if (this.log) this.log.error('atualização', e.message); } } return false; }
+  // "Atualizar agora" (v0.9): instala na hora e reabre. terminals/working: quantos terminais há abertos e quantos com IA
+  // trabalhando; havendo algum e sem `confirmed`, não faz nada e devolve needsConfirm (a tela pergunta e chama de novo).
+  // quit(): fecha a Bancada (o Windows fecha por conta própria dentro do quitAndInstall).
+  installNow({ confirmed = false, terminals = 0, working = 0, quit = () => {} } = {}) {
+    if (this.st.state !== 'ready' || this.installing) return { ok: false, reason: 'not-ready' };
+    if (terminals > 0 && !confirmed) return { ok: false, needsConfirm: true, terminals, working };
+    if (this.win) {
+      const w = this.winReady;
+      if (!w) return { ok: false, reason: 'not-ready' };
+      let ok = false; try { ok = this.hashFileSync(w.file) === w.sha512; } catch {}
+      if (!ok) {
+        this.winReady = null; try { fs.rmSync(w.file, { force: true }); } catch {}
+        if (this.log) this.log.error('atualização', 'o arquivo conferido mudou antes de instalar: apagado, nada instalado');
+        this.set({ state: 'error', error: 'o arquivo baixado não confere com o manifesto assinado e foi descartado', kind: 'seguranca' });
+        return { ok: false, reason: 'hash' };
+      }
+      this.installing = true; this.winReady = null;
+      try { this.win.quitAndInstall(true, true); return { ok: true }; }   // silencioso e reabrindo
+      catch (e) { this.installing = false; if (this.log) this.log.error('atualização', e.message); this.set({ state: 'error', error: e.message, kind: 'outro' }); return { ok: false, reason: 'erro' }; }
+    }
+    if (!this.mac) return { ok: false, reason: 'not-ready' };
+    let sched = false;
+    try { sched = this.mac.scheduleSwap(process.pid, { reopen: true }); }
+    catch (e) { if (this.log) this.log.error('atualização', e.message); this.set({ state: 'error', error: e.message, kind: 'outro' }); return { ok: false, reason: 'erro' }; }
+    if (!sched) return { ok: false, reason: 'not-ready' };
+    this.installing = true;   // o will-quit não agenda de novo
+    quit();
+    return { ok: true };
+  }
+  onQuit(pid) { if (this.mac && this.st.state === 'ready' && !this.installing) { try { return this.mac.scheduleSwap(pid); } catch (e) { if (this.log) this.log.error('atualização', e.message); } } return false; }
 }
 
-module.exports = { Updater, MacUpdater, configureWin, parseVersion, cmpVersion, parseLatestYml, macAsset, winAsset, hostAllowed, open, download, swapScript,
+module.exports = { Updater, MacUpdater, configureWin, classifyError, parseVersion, cmpVersion, parseLatestYml, macAsset, winAsset, hostAllowed, open, download, swapScript,
   UPDATE_PUBLIC_KEY, manifestMessage, verifyManifest, fetchSignedManifest, fileSha512, fileSha512Sync,
   designatedReq, cdHash, stableDr, bundleOf, placeProblem, ALLOWED_HOSTS, BASE, DAY_MS, FIRST_MS, TICK_MS, OWNER, REPO };
