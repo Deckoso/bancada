@@ -73,6 +73,7 @@
     if (window.ChangesUI) window.ChangesUI.init({ openChanges: (pid) => { if (pid && S.activeId !== pid) { S.activeId = pid; B.projects.setActive(pid).catch(() => {}); renderHead(); } S.panelTab = 'changes'; save('bancada.panelTab', 'changes'); renderPanel(); } });
     if (window.PermUI) window.PermUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v0.9 permissão
     if (window.RetomarUI) window.RetomarUI.init();   // v1.0 retomar
+    if (window.CelUI) window.CelUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v1.0 cel: selo e "Pedir tarefa" (só no celular)
     // v0.9 atenção: painel "Quem precisa de mim", Modo foco, resumo em lote, agentes demais e "esfriando"
     if (window.AttentionUI) window.AttentionUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid), goProject: (pid) => go('project', pid), onCooling: () => renderSide() });
     // v0.8: 🎤 no cabeçalho do painel (o texto cai no terminal sem Enter)
@@ -1595,6 +1596,13 @@
         paint();
       } });
       box.appendChild(h('label', { class: 'field check' }, toggle, h('span', { text: st.running ? `Ligado em ${st.url} · ${st.clients} aparelho(s) conectado(s)` : st.enabled ? `Ligado, esperando o Tailscale${st.tailscale ? '' : ` (desligado neste ${HOST})`}` : 'Desligado' })));
+      // v1.0 cel (T9.3): a conexão é pelo Tailscale (VPN própria, 100.64.0.0/10)? E o guia de "usar fora de casa"
+      if (st.running) box.appendChild(h('p', { class: 'small', text: st.viaTailscale ? `✅ Conexão pelo Tailscale (${st.ip}): só os seus aparelhos entram, de casa ou de fora.` : `⚠️ Este endereço (${st.ip}) não é do Tailscale. Só pareie se você sabe o que está fazendo.` }));
+      box.appendChild(h('details', { class: 'small' }, h('summary', { 'data-help': 'Passo a passo para usar a Bancada no celular fora de casa, pela sua VPN (Tailscale), sem abrir nenhuma porta.', text: 'Como usar fora de casa (pela sua VPN)' }),
+        h('ol', {}, h('li', { text: `Instale o Tailscale no ${HOST} e no celular (loja de apps) e entre com a mesma conta nos dois.` }),
+          h('li', { text: `Deixe o ${HOST} ligado e acordado, com o Tailscale conectado.` }),
+          h('li', { text: 'No celular, ligue o Tailscale (de qualquer rede: 4G, Wi-Fi do trabalho…) e abra o endereço da Bancada ou leia o QR daqui.' }),
+          h('li', { text: 'Nada fica aberto na internet: o Tailscale cria um túnel privado só entre os seus aparelhos.' }))));
       if (st.running) {
         const qrBox = h('div', { class: 'qr' });
         box.append(h('div', { class: 'row wrap' }, h('button', { 'data-help': 'celular-parear', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
