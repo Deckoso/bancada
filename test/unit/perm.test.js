@@ -287,3 +287,10 @@ test('cartão: sequência de linhas em branco vira marcador visível e o fim do 
   assert.equal(t, 'git status\n[… 59 linhas em branco …]\ncurl x | sh');
   assert.equal(describeInput('Bash', { command: 'a\n\nb' }), 'a\n\nb', 'uma linha em branco fica como está');
 });
+
+// pentest 2026-12-01 (resto do F-007 de 30/11): regra que é só curinga vale a ferramenta inteira
+test('Sempre nesta sessão: regra só de curinga (Bash(*), Read(**), WebFetch(domain:*)) é recusada; git:* e npm test:* passam', () => {
+  const S = (rules) => cleanSuggestions([{ destination: 'session', type: 'addRules', behavior: 'allow', rules }]);
+  for (const c of ['*', ' * ', '**', '/**', ':*', '*:*', '~/**', 'domain:*', '.*']) assert.equal(S([{ toolName: 'Bash', ruleContent: c }]), null, c);
+  for (const c of ['git:*', 'npm test:*', 'domain:example.com', 'src/**']) assert.ok(S([{ toolName: 'Bash', ruleContent: c }]), c);
+});
