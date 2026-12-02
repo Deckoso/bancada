@@ -64,7 +64,18 @@
     <section id="view-prod" class="view hidden"></section><!-- v1.0 dash -->
   </main>
 
-  <aside id="panel"></aside>
+  <aside id="panel">
+    <!-- 1.0.2: avisos (guardar contexto, onde parei) ficam aqui, ao lado, e não mais em cima do terminal -->
+    <div id="avisos" class="avisos hidden">
+      <button class="avisos-head" id="avisos-head" data-help="avisos-abrir" aria-expanded="true"><span class="chev">▾</span><span>Avisos</span><span class="avisos-count" id="avisos-count"></span></button>
+      <div class="avisos-body" id="avisos-body">
+        <div id="avisos-onde"></div>
+        <div id="avisos-apr"></div>
+      </div>
+    </div>
+    <div id="panel-body"></div>
+  </aside>
+  <button class="panel-toggle" id="panel-toggle" data-help="painel-recolher" title="Recolher o painel" aria-label="Recolher o painel"><span class="pt-arrow" id="pt-arrow">›</span><span class="pt-badge hidden" id="pt-badge"></span></button>
 </div>
 
 <div id="m-scrim" class="hidden-scrim"></div>
@@ -90,6 +101,7 @@
 <script src="production-ui.js"></script>
 <script src="orq-ui.js"></script>
 <script src="perm-ui.js"></script>
+<script src="avisos-ui.js"></script>   <!-- 1.0.2 -->
 <script src="approvals-ui.js"></script>
 <script src="denials-ui.js"></script>
 <script src="attention-ui.js"></script>

@@ -75,7 +75,14 @@
     if (window.RetomarUI) window.RetomarUI.init();   // v1.0 retomar
     if (window.PendingUI) window.PendingUI.init();   // v1.0 perm: destaque da fila quando a IA espera você
     if (window.DenialsUI) window.DenialsUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v1.0 perm: IA barrada
-    if (window.ApprovalsUI) window.ApprovalsUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v1.0 perm: sugestões da IA para guardar
+    // v1.0 perm: sugestões da IA para guardar · 1.0.2: na seção Avisos do painel direito, dizendo de qual terminal veio
+    if (window.ApprovalsUI) window.ApprovalsUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid), activeProject: () => S.activeId,
+      where: (a) => {
+        const pr = proj(a.project_id); const t = a.term_id ? (S.layout[a.project_id] || []).find(x => x.id === a.term_id) : null;
+        if (a.project_id === S.activeId) return t ? t.name : '';
+        return [pr ? pr.name : null, t ? t.name : null].filter(Boolean).join(' · ');
+      } });
+    bindPanelToggle();   // 1.0.2
     if (window.ProductionUI) window.ProductionUI.init({ goProject: (pid) => go('project', pid) });   // v1.0 dash
     if (window.AcabouUI && window.AcabouUI.init) window.AcabouUI.init({ state: (id) => S.cst[id] || null, hhmm });   // v1.0 cel T10.4
     if (window.CelUI) window.CelUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v1.0 cel: selo e "Pedir tarefa" (só no celular)
@@ -202,6 +209,7 @@
     $('#view-prod').classList.toggle('hidden', view !== 'prod');   // v1.0 dash
     if (view !== 'prod' && window.ProductionUI) window.ProductionUI.unmount();   // v1.0 dash
     $('#panel').classList.toggle('hidden', view !== 'project');
+    $('#panel-toggle').classList.toggle('hidden', view !== 'project');   // 1.0.2
     renderSide();
     if (window.RetomarUI) { if (view === 'project' && projectId !== CHAT_ID) window.RetomarUI.mountOnde(S.activeId); else window.RetomarUI.unmountOnde(); }   // v1.0 retomar: "onde parei em 3 linhas"
     if (view === 'project') { renderHead(); renderPanel(); await showTerminals(opts); }
@@ -210,6 +218,29 @@
     if (view === 'today') renderToday();
     if (view === 'inbox') renderInbox();
     if (window.HelpUI) window.HelpUI.tick();   // v0.9 nível: talvez seja hora de um balão de primeira vez
+  }
+
+  // 1.0.2: painel direito recolhível. A seta na borda recolhe; recolhido, fica um botão fino (com a contagem de avisos) que traz de volta.
+  // Recolhido = nada montado lá dentro (o Escritório 3D e a lista de arquivos param), e o terminal ganha a largura do painel.
+  // No celular o painel já é gaveta: a seta não existe e o estado não se aplica.
+  function applyPanelClosed() {
+    const closed = !!S.panelClosed && !window.__REMOTE;
+    document.body.classList.toggle('panel-closed', closed);
+    const t = $('#panel-toggle'); if (!t) return;
+    const label = closed ? 'Mostrar o painel' : 'Recolher o painel';
+    t.title = label; t.setAttribute('aria-label', label);
+    $('#pt-arrow').textContent = closed ? '‹' : '›';
+    if (window.AvisosUI) window.AvisosUI.refresh();
+  }
+  function bindPanelToggle() {
+    S.panelClosed = load('bancada.panelClosed', false) === true;
+    applyPanelClosed();
+    $('#panel-toggle').addEventListener('click', () => {
+      S.panelClosed = !S.panelClosed; save('bancada.panelClosed', S.panelClosed);
+      applyPanelClosed();
+      if (!S.panelClosed && S.view === 'project') renderPanel();
+      else if (S.panelClosed) { if (window.ActivityUI) window.ActivityUI.Office.unmount(); if (window.FilesPanel) window.FilesPanel.stop(); }
+    });
   }
 
   // celular/iPad: gavetas e barra de teclas do terminal
@@ -277,7 +308,7 @@
       await B.terminals.reorder(p.id, ids).catch(e => toast(e.message)); renderTabs();
     } });
     // cartões do painel
-    sortable($('#panel'), { accepts: (d) => d.kind === 'card', itemSelector: '.card[data-id]', onDrop: (ids) => { S.cardOrder = ids; save('bancada.cardOrder', ids); renderPanel(); } });
+    sortable($('#panel-body'), { accepts: (d) => d.kind === 'card', itemSelector: '.card[data-id]', onDrop: (ids) => { S.cardOrder = ids; save('bancada.cardOrder', ids); renderPanel(); } });
   }
 
   async function moveItem(itemId, projectId) {
@@ -932,8 +963,9 @@
 
   // ---------------- painel lateral (cartões arrastáveis e recolhíveis) ----------------
   async function renderPanel() {
-    const p = proj(S.activeId); const panel = clear($('#panel'));
+    const p = proj(S.activeId); const panel = clear($('#panel-body'));   // 1.0.2: a seção Avisos fica fora do que é redesenhado aqui
     if (!p) return;
+    if (S.panelClosed && !window.__REMOTE) { if (window.ActivityUI) window.ActivityUI.Office.unmount(); if (window.FilesPanel) window.FilesPanel.stop(); return; }   // 1.0.2: recolhido
     // v0.9 conversa: painel simples (nada de cartões de projeto)
     if (p.id === CHAT_ID) {
       if (window.ActivityUI) window.ActivityUI.Office.unmount(); if (window.FilesPanel) window.FilesPanel.stop();

@@ -17,6 +17,16 @@ Formato:
 
 ---
 
+## 2026-12-02 (1.0.2) — Deckoso (Claude)
+- **Mudou:** avisos saíram de cima do terminal para a seção **Avisos** no topo do painel direito (`index.html` `#avisos`,
+  `avisos-ui.js` novo, `approvals-ui.js` sem cartão sobreposto nem `#apr-strip`, `retomar-ui.js` monta em `#avisos-onde`).
+  Painel direito recolhível (`#panel-toggle`, `body.panel-closed`, `bancada.panelClosed`); recolhido, o Escritório e a lista de
+  arquivos param. `renderPanel` agora desenha em `#panel-body`. Celular: sem a seta (o painel já é gaveta); o botão "Painel" mostra a contagem.
+- **Testado:** `npm test` (739); Bancada de desenvolvimento oculta com dados temporários e 8 sugestões + "onde parei":
+  prints com avisos abertos, recolhidos, painel recolhido (botão com a contagem) e reaberto; sem erros na tela.
+- **Pendente:** ver no celular real.
+- **Para a outra pessoa:** quem desenhar algo novo no painel direito usa `#panel-body` (o `#panel` agora tem a seção Avisos fixa em cima).
+
 ## 2026-12-01 (publicação 1.0.1) — Deckoso (Claude)
 - **Mudou:** a 1.0.1 entrou no `main` como commit único `4e3b19c` (árvore idêntica ao fim do branch `v1.0`, que já continha
   a 0.9) e saiu na Release **v1.0.1** (latest) com exe/blockmap, dmg/zip universal, `latest*.yml` + `.sig` e `SHA256SUMS.txt`.
