@@ -963,7 +963,8 @@
 
   // ---------------- painel lateral (cartões arrastáveis e recolhíveis) ----------------
   async function renderPanel() {
-    const p = proj(S.activeId); const panel = clear($('#panel-body'));   // 1.0.2: a seção Avisos fica fora do que é redesenhado aqui
+    const p = proj(S.activeId); const panel = clear($('#panel-body'));   // 1.0.2: o bloco Avisos fica fora do que é redesenhado aqui
+    document.body.classList.remove('tab-avisos');   // 1.0.3: Avisos é uma aba; só aparece com ela aberta
     if (!p) return;
     if (S.panelClosed && !window.__REMOTE) { if (window.ActivityUI) window.ActivityUI.Office.unmount(); if (window.FilesPanel) window.FilesPanel.stop(); return; }   // 1.0.2: recolhido
     // v0.9 conversa: painel simples (nada de cartões de projeto)
@@ -976,11 +977,17 @@
     }
     // abas do painel: Projeto (cartões) · Arquivos · Mudanças (E2)
     const seg = h('div', { class: 'panel-seg' });
-    const tabsDef = [['project', 'Projeto'], ['files', 'Arquivos'], ['changes', 'Mudanças'], ['office', 'Escritório'], ['decisions', 'Decisões']];   // v1.0 retomar: + Decisões
+    const tabsDef = [['avisos', 'Avisos'], ['project', 'Projeto'], ['files', 'Arquivos'], ['changes', 'Mudanças'], ['office', 'Escritório'], ['decisions', 'Decisões']];   // v1.0 retomar: + Decisões
     if (window.OrqUI && window.OrqUI.hasFor(p.id)) tabsDef.push(['split', 'Dividida']);   // v1.0 orq: só enquanto o projeto tem tarefa dividida aberta
     else if (S.panelTab === 'split') S.panelTab = 'project';
     for (const [k, l] of tabsDef) seg.appendChild(h('button', { 'data-help': 'aba-' + k, class: `seg-btn ${S.panelTab === k ? 'on' : ''}`, dataset: { k }, onclick: () => { S.panelTab = k; save('bancada.panelTab', k); renderPanel(); } }, l));
     panel.appendChild(seg);
+    if (window.AvisosUI) window.AvisosUI.refresh();   // 1.0.3: põe a contagem no nome da aba
+    if (S.panelTab === 'avisos') {   // 1.0.3: os cartões moram em #avisos (fora do #panel-body) e continuam vivos entre trocas de aba
+      if (window.ActivityUI) window.ActivityUI.Office.unmount(); if (window.FilesPanel) window.FilesPanel.stop();
+      document.body.classList.add('tab-avisos');
+      return;
+    }
     if (S.panelTab === 'split' && window.OrqUI) {   // v1.0 orq
       if (window.ActivityUI) window.ActivityUI.Office.unmount(); if (window.FilesPanel) window.FilesPanel.stop();
       const host = h('div', { class: 'orq-host' });

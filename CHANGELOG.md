@@ -3,6 +3,15 @@
 Versões mais novas no topo. Os arquivos de cada versão ficam na página de
 [versões (Releases)](https://github.com/Deckoso/bancada/releases), com o `SHA256SUMS.txt` para conferir.
 
+## 1.0.3
+
+- **Avisos virou uma aba do painel.** Em vez de ficar empilhado em cima dos outros quadros, agora é a aba **Avisos** (a
+  primeira), ao lado de Projeto, Arquivos, Mudanças, Escritório e Decisões. O nome da aba mostra quantos são
+  ("Avisos · 9"); as outras abas ficam limpas. As abas quebram linha quando o painel é estreito.
+- **"Adding a new directory" ao abrir, de novo corrigido.** A 1.0.1 considerava confiada uma pasta cujo ANCESTRAL o
+  Claude confiava, mas o Claude só pula o diálogo do `--add-dir` para a pasta exata. Agora só a pasta exata conta; o
+  resto entra pelo arquivo de ajustes da Bancada, sem diálogo.
+
 ## 1.0.2
 
 **Mais espaço para o terminal**

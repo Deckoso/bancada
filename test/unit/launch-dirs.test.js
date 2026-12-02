@@ -60,12 +60,12 @@ test('settingsWithDirs: soma sem duplicar, ignora caminho relativo, devolve null
   assert.equal(fs.statSync(out).mode & 0o777, 0o600);
 });
 
-test('claudeTrustsDir: lê ~/.claude.json, vale para subpastas, ignora a home e erro vira false', () => {
+test('claudeTrustsDir: lê ~/.claude.json, só a pasta exata (1.0.3), ignora a home e erro vira false', () => {
   const home = tmp('ld-home-'); const f = path.join(home, '.claude.json');
   fs.writeFileSync(f, JSON.stringify({ projects: { [home]: { hasTrustDialogAccepted: true }, '/w/a': { hasTrustDialogAccepted: true }, '/w/b': { hasTrustDialogAccepted: false } } }));
   const o = { file: f, home };
   assert.equal(claudeTrustsDir('/w/a', o), true);
-  assert.equal(claudeTrustsDir('/w/a/sub/deep', o), true);
+  assert.equal(claudeTrustsDir('/w/a/sub/deep', o), false, '1.0.3: ancestral confiado não evita o diálogo do --add-dir');
   assert.equal(claudeTrustsDir('/w/b', o), false);
   assert.equal(claudeTrustsDir(path.join(home, 'x'), o), false, 'confiar na home não vale para tudo abaixo');
   assert.equal(claudeTrustsDir('/w/a', { file: path.join(home, 'nao.json'), home }), false);

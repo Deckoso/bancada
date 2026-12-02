@@ -17,6 +17,15 @@ Formato:
 
 ---
 
+## 2026-12-02 (1.0.3) — Deckoso (Claude)
+
+- Pedido do Victor ao ver a 1.0.2 instalada: a seção Avisos empilhada no topo do painel "fica horrível"; deve ser uma das abas.
+  Feito: aba **Avisos** (primeira) com contagem no nome; o bloco `#avisos` mora fora do `#panel-body` (cartões continuam vivos
+  entre trocas de aba) e só aparece com `body.tab-avisos`. Título recolhível da 1.0.2 removido (a aba substitui).
+- Diálogo "Adding a new directory" ainda aparecia para `prompt-pad` ao abrir: `claudeTrustsDir` aceitava ancestral confiado
+  ("Claudinho e Buchecha"), mas o Claude não. Agora só a pasta exata (`app/main/launch-dirs.js`, teste ajustado).
+- 739/739 testes. Instalado no Mac do Victor pelo swap.sh; sem Release pública.
+
 ## 2026-12-02 (1.0.2) — Deckoso (Claude)
 - **Mudou:** avisos saíram de cima do terminal para a seção **Avisos** no topo do painel direito (`index.html` `#avisos`,
   `avisos-ui.js` novo, `approvals-ui.js` sem cartão sobreposto nem `#apr-strip`, `retomar-ui.js` monta em `#avisos-onde`).

@@ -86,13 +86,11 @@ body.panel-closed #panel { display: none; }
 .panel-toggle:hover { color: var(--txt); border-color: var(--neon); }
 body.panel-closed .panel-toggle { right: 0; transform: translate(0, -50%); width: 22px; height: 64px; border-right: 0; border-radius: 10px 0 0 10px; }
 .pt-badge { min-width: 16px; padding: 1px 3px; border-radius: 8px; background: var(--neon); color: #fff; font: 600 10px var(--font); text-align: center; }
-/* 1.0.2: seção Avisos no topo do painel */
-.avisos { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--stroke); }
-.avisos-head { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; color: var(--txt); font: 600 12px var(--font); padding: 2px 0; cursor: pointer; text-align: left; }
-.avisos-head .chev { color: var(--dim); width: 12px; }
-.avisos-count { margin-left: auto; min-width: 18px; padding: 1px 6px; border-radius: 9px; background: color-mix(in srgb, var(--neon) 22%, transparent); color: var(--txt); font-size: 11px; text-align: center; }
-.avisos.closed .avisos-body { display: none; }
-.avisos-body { display: flex; flex-direction: column; gap: 8px; max-height: 55vh; overflow-y: auto; }
+/* 1.0.3: Avisos é uma aba do painel (o bloco fica fora do #panel-body para os cartões não serem redesenhados a cada troca) */
+.avisos { display: none; flex-direction: column; gap: 8px; }
+body.tab-avisos .avisos { display: flex; }
+.avisos-vazio { display: none; margin: 4px 2px; }
+.avisos.vazio .avisos-vazio { display: block; }
 #avisos-apr { display: flex; flex-direction: column; gap: 8px; }
 .card { padding: 0; border-radius: var(--r); box-shadow: var(--specular); }
 .card-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px 4px; }
@@ -291,8 +289,8 @@ body.remote .m-only-flex { display: flex; gap: 6px; padding: 6px 10px 0; }
 .urlchip:hover { background: rgba(100,168,255,.22); color: #fff; }
 
 /* painel lateral: Projeto · Arquivos · Mudanças */
-.panel-seg { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--seg-bg); flex: none; }
-.seg-btn { flex: 1; border: 0; background: none; color: var(--dim); font-size: 12px; font-weight: 600; padding: 6px 4px; border-radius: 8px; }
+.panel-seg { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 10px; background: var(--seg-bg); flex: none; }
+.seg-btn { flex: 1 0 auto; border: 0; white-space: nowrap; background: none; color: var(--dim); font-size: 12px; font-weight: 600; padding: 6px 4px; border-radius: 8px; }
 .seg-btn.on { background: var(--surface); color: var(--txt); box-shadow: var(--shadow); }
 .fp { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 .fp-bar { display: flex; align-items: center; gap: 6px; }
