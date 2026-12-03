@@ -12,15 +12,18 @@ const MAX_DIRS = 16;
 
 // A pasta (ou um ancestral dela, exceto a home e a raiz) já foi confiada no Claude? Só LÊ ~/.claude.json (formato do Claude:
 // projects[<pasta>].hasTrustDialogAccepted). Qualquer dúvida/erro → false (e false é o lado seguro: a pasta vai por additionalDirectories).
-function claudeTrustsDir(dir, { file = path.join(os.homedir(), '.claude.json'), home = os.homedir() } = {}) {
+// Windows: o Claude grava "C:/Users/..." (barra normal) e a letra do disco/maiúsculas podem variar → compara normalizado.
+function normDir(p, win) { let s = String(p).replace(/\\/g, '/').replace(/\/+$/, ''); if (win) s = s.toLowerCase(); return s; }
+
+function claudeTrustsDir(dir, { file = path.join(os.homedir(), '.claude.json'), home = os.homedir(), win = process.platform === 'win32' } = {}) {
+  // 1.0.3: só a pasta EXATA. Confiança num ancestral (ex.: "Claudinho e Buchecha") NÃO evita o diálogo do --add-dir para uma subpasta
+  // (visto no Mac do Victor em 02/12: prompt-pad perguntava a cada abertura). Na dúvida, additionalDirectories (sem diálogo).
   try {
     const projects = (JSON.parse(fs.readFileSync(file, 'utf8')) || {}).projects || {};
-    let cur = path.resolve(String(dir));
-    for (let i = 0; i < 64; i++) {
-      if (cur === path.dirname(cur) || cur === path.resolve(home)) return false;
-      if (projects[cur] && projects[cur].hasTrustDialogAccepted === true) return true;
-      cur = path.dirname(cur);
-    }
+    const cur = path.resolve(String(dir));
+    if (cur === path.dirname(cur) || normDir(cur, win) === normDir(path.resolve(home), win)) return false;
+    const want = normDir(cur, win);
+    for (const [k, v] of Object.entries(projects)) if (normDir(k, win) === want && v && v.hasTrustDialogAccepted === true) return true;
   } catch {}
   return false;
 }

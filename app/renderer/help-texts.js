@@ -181,6 +181,9 @@
       'aprov-todas-guardar': 'Guarda de uma vez todas as pendências antigas sugeridas (de todos os projetos). Antes de fazer, a Bancada mostra quantas são e pede a sua confirmação.',
       'aprov-todas-descartar': 'Joga fora de uma vez todas as pendências antigas sugeridas (de todos os projetos). As anotações originais continuam onde estavam; só a sugestão some. Antes, a Bancada pede a sua confirmação.',
       'aprov-faixa': 'A IA sugeriu guardar algo neste terminal. Clique para ir até ele e decidir.',
+      'aprov-ir': 'Mostra de qual terminal veio a sugestão. Clique para ir até ele.',
+      'aba-avisos': 'O que espera você: sugestões da IA para guardar nas próximas conversas e onde você parou. O número no nome da aba diz quantos são.',
+      'painel-recolher': 'Recolhe o painel da direita para o terminal ficar mais largo. Recolhido, fica um botão fino na borda para trazer de volta, com o número de avisos.',
     };
   }
 

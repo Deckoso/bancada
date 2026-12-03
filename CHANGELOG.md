@@ -3,6 +3,25 @@
 Versões mais novas no topo. Os arquivos de cada versão ficam na página de
 [versões (Releases)](https://github.com/Deckoso/bancada/releases), com o `SHA256SUMS.txt` para conferir.
 
+## 1.0.3
+
+- **Avisos virou uma aba do painel.** Em vez de ficar empilhado em cima dos outros quadros, agora é a aba **Avisos** (a
+  primeira), ao lado de Projeto, Arquivos, Mudanças, Escritório e Decisões. O nome da aba mostra quantos são
+  ("Avisos · 9"); as outras abas ficam limpas. As abas quebram linha quando o painel é estreito.
+- **"Adding a new directory" ao abrir, de novo corrigido.** A 1.0.1 considerava confiada uma pasta cujo ANCESTRAL o
+  Claude confiava, mas o Claude só pula o diálogo do `--add-dir` para a pasta exata. Agora só a pasta exata conta; o
+  resto entra pelo arquivo de ajustes da Bancada, sem diálogo. No Windows a comparação aceita o jeito como o Claude grava
+  as pastas lá (`C:/...`, sem diferenciar maiúsculas).
+
+## 1.0.2
+
+**Mais espaço para o terminal**
+- **Avisos ao lado, não mais em cima do terminal.** A faixa "💾 N sugestões para guardar", o cartão "Guardar isto para as
+  próximas conversas?" e o "Onde você parou" agora ficam numa seção **Avisos**, no topo do painel da direita. Cada
+  sugestão diz de qual terminal veio (clique para ir até ele). A seção abre e fecha pelo título e mostra quantos avisos há.
+- **Painel da direita recolhível.** Uma seta na borda recolhe o painel inteiro e o terminal ganha a largura dele. Fica um
+  botão fino na borda, com o número de avisos, para trazer de volta. A Bancada lembra como você deixou.
+
 ## 1.0.1
 
 **Correções**

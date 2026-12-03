@@ -65,3 +65,4 @@ button, .tab, .nav-proj, .mini { touch-action: manipulation; }
 /* v1.0 cel */
 .cel-selo { position: fixed; right: 12px; bottom: calc(64px + env(safe-area-inset-bottom, 0)); z-index: 60; padding: 8px 14px; border-radius: 999px;
   border: 1px solid var(--stroke); background: var(--surface); color: var(--txt); font: 600 13px var(--font); box-shadow: var(--shadow-lg); }
+#panel-toggle { display: none !important; }

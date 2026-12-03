@@ -17,6 +17,26 @@ Formato:
 
 ---
 
+## 2026-12-02 (1.0.3) — Deckoso (Claude)
+
+- Pedido do Victor ao ver a 1.0.2 instalada: a seção Avisos empilhada no topo do painel "fica horrível"; deve ser uma das abas.
+  Feito: aba **Avisos** (primeira) com contagem no nome; o bloco `#avisos` mora fora do `#panel-body` (cartões continuam vivos
+  entre trocas de aba) e só aparece com `body.tab-avisos`. Título recolhível da 1.0.2 removido (a aba substitui).
+- Diálogo "Adding a new directory" ainda aparecia para `prompt-pad` ao abrir: `claudeTrustsDir` aceitava ancestral confiado
+  ("Claudinho e Buchecha"), mas o Claude não. Agora só a pasta exata (`app/main/launch-dirs.js`, teste ajustado).
+- Windows: `claudeTrustsDir` compara normalizado (barra `/`, sem maiúsculas no win32), formato do `~/.claude.json` lá; teste novo.
+- 740/740 testes; CI Mac + Windows. Publicado como Release v1.0.3 (Mac + Windows) a pedido do Victor em 03/12.
+
+## 2026-12-02 (1.0.2) — Deckoso (Claude)
+- **Mudou:** avisos saíram de cima do terminal para a seção **Avisos** no topo do painel direito (`index.html` `#avisos`,
+  `avisos-ui.js` novo, `approvals-ui.js` sem cartão sobreposto nem `#apr-strip`, `retomar-ui.js` monta em `#avisos-onde`).
+  Painel direito recolhível (`#panel-toggle`, `body.panel-closed`, `bancada.panelClosed`); recolhido, o Escritório e a lista de
+  arquivos param. `renderPanel` agora desenha em `#panel-body`. Celular: sem a seta (o painel já é gaveta); o botão "Painel" mostra a contagem.
+- **Testado:** `npm test` (739); Bancada de desenvolvimento oculta com dados temporários e 8 sugestões + "onde parei":
+  prints com avisos abertos, recolhidos, painel recolhido (botão com a contagem) e reaberto; sem erros na tela.
+- **Pendente:** ver no celular real.
+- **Para a outra pessoa:** quem desenhar algo novo no painel direito usa `#panel-body` (o `#panel` agora tem a seção Avisos fixa em cima).
+
 ## 2026-12-01 (publicação 1.0.1) — Deckoso (Claude)
 - **Mudou:** a 1.0.1 entrou no `main` como commit único `4e3b19c` (árvore idêntica ao fim do branch `v1.0`, que já continha
   a 0.9) e saiu na Release **v1.0.1** (latest) com exe/blockmap, dmg/zip universal, `latest*.yml` + `.sig` e `SHA256SUMS.txt`.

@@ -32,17 +32,19 @@
   }
 
   // ---------------- T7.1: onde parei em 3 linhas ----------------
-  function unmountOnde() { ondeSeq++; curOnde = null; const el = document.getElementById('onde-parei'); if (el) el.remove(); }
+  const avisos = () => { if (window.AvisosUI) window.AvisosUI.refresh(); };   // 1.0.2: o cartão mora na seção Avisos do painel direito
+  function unmountOnde() { ondeSeq++; curOnde = null; const el = document.getElementById('onde-parei'); if (el) el.remove(); avisos(); }
 
   async function mountOnde(pid) {
     const seq = ++ondeSeq; curOnde = pid || null;
     const old = document.getElementById('onde-parei'); if (old) old.remove();
+    avisos();
     if (!pid || !B.retomar) return;
     let r = null;
     try { r = await B.retomar.onde(pid); } catch { return; }
     if (seq !== ondeSeq || !r || r.fechado || r.vazio) return;     // trocou de projeto enquanto esperava / já fechou hoje / sem nada a dizer
-    const host = document.getElementById('view-project'); if (!host) return;
-    const close = () => { const el = document.getElementById('onde-parei'); if (el) el.remove(); B.retomar.ondeFechar(pid).catch(() => {}); };
+    const host = document.getElementById('avisos-onde'); if (!host) return;
+    const close = () => { const el = document.getElementById('onde-parei'); if (el) el.remove(); avisos(); B.retomar.ondeFechar(pid).catch(() => {}); };
     const el = h('div', { id: 'onde-parei', class: 'onde-card aurora-glass' },
       h('div', { class: 'onde-head' }, h('b', { text: `Onde você parou em ${r.nome}` }), h('span', { class: 'grow' }),
         h('button', { class: 'onde-x', 'data-help': 'onde-fechar', title: 'Fechar por hoje', onclick: close }, '×')),
@@ -51,8 +53,8 @@
         h('span', { class: 'muted small', text: 'Parte deste resumo foi escrita pela IA. Ela só entra no que o Claude já sabe ao abrir o projeto se você aprovar. É exatamente isto que vai:' }),
         (r.aprovar || []).map((a) => h('div', { class: 'onde-line' }, h('span', { class: 'onde-k', text: a.rotulo }), h('span', { class: 'onde-t onde-full', text: a.texto }))),
         h('button', { class: 'aurora-btn aurora-btn--glass sm', 'data-help': 'onde-aprovar', onclick: async (e) => { e.target.disabled = true; try { const vistos = {}; for (const a of (r.aprovar || [])) vistos[a.campo] = a.texto; await B.retomar.ondeAprovar(pid, vistos); toast('Pronto: o Claude abre sabendo disso.'); close(); } catch (err) { e.target.disabled = false; toast(err.message); } } }, 'Usar no contexto')) : null);
-    const tabs = document.getElementById('tabs');
-    host.insertBefore(el, tabs || host.firstChild);
+    host.appendChild(el);
+    avisos();
   }
 
   // ---------------- T7.2: aba Decisões ----------------
