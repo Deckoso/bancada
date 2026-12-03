@@ -24,7 +24,8 @@ Formato:
   entre trocas de aba) e só aparece com `body.tab-avisos`. Título recolhível da 1.0.2 removido (a aba substitui).
 - Diálogo "Adding a new directory" ainda aparecia para `prompt-pad` ao abrir: `claudeTrustsDir` aceitava ancestral confiado
   ("Claudinho e Buchecha"), mas o Claude não. Agora só a pasta exata (`app/main/launch-dirs.js`, teste ajustado).
-- 739/739 testes. Instalado no Mac do Victor pelo swap.sh; sem Release pública.
+- Windows: `claudeTrustsDir` compara normalizado (barra `/`, sem maiúsculas no win32), formato do `~/.claude.json` lá; teste novo.
+- 740/740 testes; CI Mac + Windows. Publicado como Release v1.0.3 (Mac + Windows) a pedido do Victor em 03/12.
 
 ## 2026-12-02 (1.0.2) — Deckoso (Claude)
 - **Mudou:** avisos saíram de cima do terminal para a seção **Avisos** no topo do painel direito (`index.html` `#avisos`,

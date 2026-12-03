@@ -70,3 +70,11 @@ test('claudeTrustsDir: lê ~/.claude.json, só a pasta exata (1.0.3), ignora a h
   assert.equal(claudeTrustsDir(path.join(home, 'x'), o), false, 'confiar na home não vale para tudo abaixo');
   assert.equal(claudeTrustsDir('/w/a', { file: path.join(home, 'nao.json'), home }), false);
 });
+
+test('claudeTrustsDir: Windows compara com barra normal e sem diferenciar maiúsculas (formato do ~/.claude.json no Windows)', () => {
+  const home = tmp('ld-win-'); const f = path.join(home, '.claude.json');
+  fs.writeFileSync(f, JSON.stringify({ projects: { '/w/Proj/App': { hasTrustDialogAccepted: true } } }));
+  assert.equal(claudeTrustsDir('/w/proj/app/', { file: f, home, win: true }), true);
+  assert.equal(claudeTrustsDir('/w/proj/app', { file: f, home, win: false }), false, 'no Mac/Linux maiúsculas contam');
+  assert.equal(claudeTrustsDir('/w/Proj/App/sub', { file: f, home, win: true }), false);
+});

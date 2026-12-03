@@ -10,7 +10,8 @@ Versões mais novas no topo. Os arquivos de cada versão ficam na página de
   ("Avisos · 9"); as outras abas ficam limpas. As abas quebram linha quando o painel é estreito.
 - **"Adding a new directory" ao abrir, de novo corrigido.** A 1.0.1 considerava confiada uma pasta cujo ANCESTRAL o
   Claude confiava, mas o Claude só pula o diálogo do `--add-dir` para a pasta exata. Agora só a pasta exata conta; o
-  resto entra pelo arquivo de ajustes da Bancada, sem diálogo.
+  resto entra pelo arquivo de ajustes da Bancada, sem diálogo. No Windows a comparação aceita o jeito como o Claude grava
+  as pastas lá (`C:/...`, sem diferenciar maiúsculas).
 
 ## 1.0.2
 
