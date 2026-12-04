@@ -963,7 +963,14 @@
 
   // ---------------- painel lateral (cartões arrastáveis e recolhíveis) ----------------
   async function renderPanel() {
-    const p = proj(S.activeId); const panel = clear($('#panel-body'));   // 1.0.2: o bloco Avisos fica fora do que é redesenhado aqui
+    const p0 = proj(S.activeId);
+    // 1.0.4: o Escritório 3D não é redesenhado por avisos de fundo (sessões relidas a cada 30 s, itens, projeto). Antes cada aviso
+    // arrancava a sala do painel e punha de volta: "piscava como se desconectasse". Ele se atualiza sozinho pelos eventos de atividade.
+    const orqOn = !!(p0 && window.OrqUI && window.OrqUI.hasFor(p0.id));
+    const shownKey = p0 && !(S.panelClosed && !window.__REMOTE) && p0.id !== CHAT_ID ? `${p0.id}|${S.panelTab}|${orqOn}` : '';
+    if (shownKey && S.panelTab === 'office' && S.panelShown === shownKey && document.querySelector('#panel-body .office-host .office-root')) { if (window.ActivityUI) window.ActivityUI.Office.sync(); if (window.AvisosUI) window.AvisosUI.refresh(); return; }
+    S.panelShown = shownKey;
+    const p = p0; const panel = clear($('#panel-body'));   // 1.0.2: o bloco Avisos fica fora do que é redesenhado aqui
     document.body.classList.remove('tab-avisos');   // 1.0.3: Avisos é uma aba; só aparece com ela aberta
     if (!p) return;
     if (S.panelClosed && !window.__REMOTE) { if (window.ActivityUI) window.ActivityUI.Office.unmount(); if (window.FilesPanel) window.FilesPanel.stop(); return; }   // 1.0.2: recolhido

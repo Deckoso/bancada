@@ -66,7 +66,7 @@ de desligado, o Windows não deixa religar** sem reinstalar o Windows. A Bancada
 | IA | Instalador | Onde fica |
 |---|---|---|
 | Claude | `https://claude.ai/install.ps1` | `%USERPROFILE%\.local\bin\claude.exe` |
-| Codex | `https://chatgpt.com/codex/install.ps1` | onde o instalador da OpenAI puser (a Bancada procura nos lugares conhecidos) |
+| Codex | `https://chatgpt.com/codex/install.ps1` | `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe` (ou `CODEX_INSTALL_DIR`); a pasta entra na frente do PATH dos terminais (1.0.4) |
 | Google (agy) | `https://antigravity.google/cli/install.ps1` | `%LOCALAPPDATA%\agy\bin\agy.exe` |
 
 **Recomendado:** instale também o [Git para Windows](https://git-scm.com/downloads/win). Com ele o Claude roda os comandos pelo Git Bash, como no Mac, e as abas **Arquivos** e **Mudanças** mostram o git. Sem ele o Claude usa o PowerShell, o que também funciona.
