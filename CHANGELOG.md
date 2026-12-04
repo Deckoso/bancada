@@ -3,6 +3,17 @@
 Versões mais novas no topo. Os arquivos de cada versão ficam na página de
 [versões (Releases)](https://github.com/Deckoso/bancada/releases), com o `SHA256SUMS.txt` para conferir.
 
+## 1.0.4
+
+- **Codex instala no Windows.** O instalador oficial da OpenAI põe o Codex em
+  `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`, e a Bancada não procurava ali: instalava e dizia que o Codex "não apareceu".
+  Agora ela acha o Codex nesse lugar (e em `CODEX_INSTALL_DIR`), e a pasta entra no PATH dos terminais, para `codex`
+  funcionar mesmo num terminal aberto antes da instalação. Quem já tinha instalado passa a ver o Codex sem reinstalar.
+  Prova nova no Windows do GitHub: instala Codex e Claude de verdade e confere que a Bancada acha os dois.
+- **O Escritório não pisca mais** (Mac e Windows). A cada 30 s, enquanto uma IA trabalhava, a Bancada relia as sessões e
+  redesenhava o painel inteiro, arrancando a sala 3D da tela e pondo de volta; nesse meio-tempo a sala virava 50×50 e voltava.
+  Agora, com a aba Escritório aberta, esses avisos de fundo só atualizam os bonecos, e a sala ignora tamanho zero.
+
 ## 1.0.3
 
 - **Avisos virou uma aba do painel.** Em vez de ficar empilhado em cima dos outros quadros, agora é a aba **Avisos** (a

@@ -127,10 +127,11 @@ class AiTools {
   // PATH para tudo que a Bancada roda: ~/.local/bin e os do Homebrew na frente, sem repetir
   envPath(base = this.basePath) {
     if (this.win) {
-      // Windows: só a pasta do instalador oficial na frente; o resto é o PATH do usuário/sistema como veio
+      // Windows: só as pastas dos instaladores oficiais na frente; o resto é o PATH do usuário/sistema como veio
       const rest = String(base || '').split(';').filter(Boolean);
       const seen = new Set(); const out = [];
-      for (const d of [this.localBin, ...rest]) { const k = d.toLowerCase(); if (!seen.has(k)) { seen.add(k); out.push(d); } }
+      // 1.0.4: + pasta do Codex oficial
+      for (const d of [...plat.aiBinDirsWin(this.home), ...rest]) { const k = d.toLowerCase(); if (!seen.has(k)) { seen.add(k); out.push(d); } }
       return out.join(';');
     }
     const want = [this.localBin, '/opt/homebrew/bin', '/usr/local/bin'];

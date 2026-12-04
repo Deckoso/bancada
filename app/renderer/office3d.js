@@ -827,7 +827,12 @@ function retheme() {
 }
 
 function resize() {
-  const r = S.stage.getBoundingClientRect(); const w = Math.max(50, r.width | 0), h = Math.max(50, r.height | 0);
+  // 1.0.4: fora da tela (painel redesenhando, aba trocando) o ResizeObserver avisa tamanho 0. Antes a sala virava 50×50 e voltava:
+  // o canvas era apagado duas vezes e a sala "piscava como se desconectasse". Agora ignora, e só redimensiona se o tamanho mudou de fato.
+  if (!S.stage.isConnected) return;
+  const r = S.stage.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return;
+  const w = Math.max(50, r.width | 0), h = Math.max(50, r.height | 0);
+  if (w === S.w && h === S.h) { kick(60); return; }
   S.w = w; S.h = h; S.renderer.setSize(w, h, false);
   const view = 22; const asp = w / h;
   Object.assign(S.camera, { left: -view * asp / 2, right: view * asp / 2, top: view / 2, bottom: -view / 2 });
@@ -835,7 +840,9 @@ function resize() {
   // zoom inicial pelo formato; ao mudar de lugar (painel ⇄ tela cheia) reajusta, a menos que a pessoa tenha mexido na câmera
   const fit = asp < 1 ? 0.62 : asp < 1.4 ? 0.8 : 0.92;
   if (!S.sized || (S.fit !== fit && !S.userCam)) { S.sized = true; S.fit = fit; S.camera.zoom = fit; S.controls.saveState(); }
-  S.camera.updateProjectionMatrix(); kick(60);
+  S.camera.updateProjectionMatrix();
+  try { S.renderer.render(S.scene, S.camera); } catch {}   // 1.0.4: desenha já, para não sobrar um quadro vazio depois do setSize
+  kick(60);
 }
 
 // modelo: { actors: [{ id, termId, kind, name, color, mode, verb, what, bubble, taskIdx }], tasks: [...], pending: [...] }

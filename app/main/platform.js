@@ -61,6 +61,12 @@ function getPath(env, win = IS_WIN) { return env[pathKey(env, win)] || ''; }
 
 // ---------- onde cada IA fica instalada ----------
 function exeName(bin, win = IS_WIN) { return win ? `${bin}.exe` : bin; }
+// Windows: pastas onde os instaladores oficiais põem as IAs (entram na frente do PATH dos terminais, para `codex` funcionar
+// mesmo num terminal aberto antes da instalação — o instalador só muda o Path do usuário, que a Bancada aberta não vê).
+function aiBinDirsWin(home) {
+  const j = path.win32.join; const local = process.env.LOCALAPPDATA || j(home, 'AppData', 'Local');
+  return [j(home, '.local', 'bin'), ...(process.env.CODEX_INSTALL_DIR ? [process.env.CODEX_INSTALL_DIR] : []), j(local, 'Programs', 'OpenAI', 'Codex', 'bin')];
+}
 function aiCandidates(bin, home, win = IS_WIN) {
   if (!win) {
     return [path.join(home, '.local', 'bin', bin), `/opt/homebrew/bin/${bin}`, `/usr/local/bin/${bin}`,
@@ -70,7 +76,12 @@ function aiCandidates(bin, home, win = IS_WIN) {
   const local = process.env.LOCALAPPDATA || j(home, 'AppData', 'Local');
   const out = [j(home, '.local', 'bin', `${bin}.exe`)];
   if (bin === 'agy') out.push(j(local, 'agy', 'bin', 'agy.exe'), j(local, 'Antigravity', 'bin', 'agy.exe'), j(local, 'Programs', 'agy', 'agy.exe'));
-  if (bin === 'codex') out.push(j(local, 'codex', 'bin', 'codex.exe'), j(local, 'Programs', 'codex', 'codex.exe'));
+  // 1.0.4: o instalador oficial (chatgpt.com/codex/install.ps1 → releases.openai.com) põe em %LOCALAPPDATA%\Programs\OpenAI\Codex\bin
+  // (ou em CODEX_INSTALL_DIR). Antes a Bancada não olhava ali: instalava e dizia "não apareceu" (pai do Victor e um amigo, 03/12).
+  if (bin === 'codex') {
+    if (process.env.CODEX_INSTALL_DIR) out.push(j(process.env.CODEX_INSTALL_DIR, 'codex.exe'));
+    out.push(j(local, 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe'), j(local, 'codex', 'bin', 'codex.exe'), j(local, 'Programs', 'codex', 'codex.exe'));
+  }
   out.push(j(home, '.bun', 'bin', `${bin}.exe`));
   return out;
 }
@@ -116,4 +127,4 @@ function quotePath(p, win = IS_WIN) { return win ? qPs(p) : qPosix(p); }
 function isNetworkPath(p) { return typeof p === 'string' && /^[\\/]{2}/.test(p.trim()); }
 
 module.exports = { isNetworkPath, PS_SQ, sys32, IS_WIN, MACHINE, qPosix, qPs, psArg, renderCommand, defaultShell, powershellExe, shellArgs, PS_PRELUDE,
-  pathKey, setPath, getPath, exeName, aiCandidates, pingCommand, pingMs, taskOutputOk, OUTPUT_RE, OUTPUT_RE_WIN, cursorUrl, quotePath };
+  pathKey, setPath, getPath, exeName, aiCandidates, aiBinDirsWin, pingCommand, pingMs, taskOutputOk, OUTPUT_RE, OUTPUT_RE_WIN, cursorUrl, quotePath };

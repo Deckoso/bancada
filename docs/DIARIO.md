@@ -17,6 +17,19 @@ Formato:
 
 ---
 
+## 2026-12-04 (1.0.4) — Deckoso (Claude)
+- **Mudou:** (1) Codex no Windows: `platform.js` `aiCandidates` + `aiBinDirsWin` com `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`
+  (lugar do `install.ps1` oficial, conferido no script: `$defaultVisibleBinDir`) e `CODEX_INSTALL_DIR`; `ai-tools.js` `envPath`
+  põe essas pastas na frente do PATH. (2) Escritório piscando: `app.js` `renderPanel` não redesenha a aba Escritório por aviso de
+  fundo (`sessions:changed` a cada 30 s, `data:changed`), só chama `Office.sync`; `office3d.js` `resize` ignora tamanho 0 /
+  fora da tela e desenha logo após `setSize`.
+- **Testado:** `npm test`; prova nova `test/windows-ci/ai-install.test.js` (instala Codex e Claude no windows-latest e confere
+  `find`/`status`/PATH); smoke com app oculto: 3 anotações criadas com a aba Escritório aberta → antes a sala saía da tela 3×,
+  depois 0× (mesmo elemento, canvas 630×480).
+- **Pendente:** confirmar com o pai do Victor e o amigo (Windows real) depois que a 1.0.4 chegar pelo atualizador.
+- **Para a outra pessoa:** quem instalou o Codex pelo npm (`%APPDATA%\npm\codex.cmd`) ainda não é achado; precisaria rodar `.cmd`
+  com shell nas chamadas internas.
+
 ## 2026-12-02 (1.0.3) — Deckoso (Claude)
 
 - Pedido do Victor ao ver a 1.0.2 instalada: a seção Avisos empilhada no topo do painel "fica horrível"; deve ser uma das abas.

@@ -30,13 +30,17 @@ test('PATH do Windows: uma chave só (Path), separador ;', () => {
   assert.deepEqual(Object.keys(env).filter(k => k.toUpperCase() === 'PATH'), ['Path']);
   assert.equal(env.Path, 'C:\\u\\.local\\bin;C:\\Windows');
   const ai = new AiTools({ home: 'C:\\Users\\Zé', basePath: 'C:\\Windows;c:\\windows;C:\\Git\\cmd', win: true });
-  assert.equal(ai.envPath(), `${ai.localBin};C:\\Windows;C:\\Git\\cmd`, 'sem repetir (o Windows não diferencia maiúsculas)');
+  const L = process.env.LOCALAPPDATA || 'C:\\Users\\Zé\\AppData\\Local';
+  assert.equal(ai.envPath(), [...plat.aiBinDirsWin('C:\\Users\\Zé'), 'C:\\Windows', 'C:\\Git\\cmd'].join(';'), 'sem repetir (o Windows não diferencia maiúsculas)');
+  assert.ok(ai.envPath().startsWith('C:\\Users\\Zé\\.local\\bin;'), 'pasta do Claude primeiro');
+  assert.ok(ai.envPath().includes(`${L}\\Programs\\OpenAI\\Codex\\bin`), '1.0.4: pasta do Codex oficial no PATH dos terminais');
 });
 
 test('onde as IAs ficam no Windows (.exe) e o login sai em PowerShell', () => {
   const c = plat.aiCandidates('claude', 'C:\\Users\\Zé', true);
   assert.equal(c[0], 'C:\\Users\\Zé\\.local\\bin\\claude.exe');
   assert.ok(plat.aiCandidates('agy', 'C:\\Users\\Zé', true).some(p => /agy\\bin\\agy\.exe$/.test(p)));
+  assert.ok(plat.aiCandidates('codex', 'C:\\Users\\Zé', true).some(p => /Programs\\OpenAI\\Codex\\bin\\codex\.exe$/.test(p)), '1.0.4: onde o install.ps1 oficial do Codex põe');
   const ai = new AiTools({ home: 'C:\\Users\\Zé', win: true });
   ai.find = () => 'C:\\Users\\Zé\\.local\\bin\\claude.exe';
   assert.equal(ai.loginExec('claude'), "& 'C:\\Users\\Zé\\.local\\bin\\claude.exe' 'auth' 'login'");
