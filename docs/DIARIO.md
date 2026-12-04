@@ -20,7 +20,8 @@ Formato:
 ## 2026-12-04 (1.0.4) — Deckoso (Claude)
 - **Mudou:** (1) Codex no Windows: `platform.js` `aiCandidates` + `aiBinDirsWin` com `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`
   (lugar do `install.ps1` oficial, conferido no script: `$defaultVisibleBinDir`) e `CODEX_INSTALL_DIR`; `ai-tools.js` `envPath`
-  põe essas pastas na frente do PATH. (2) Escritório piscando: `app.js` `renderPanel` não redesenha a aba Escritório por aviso de
+  põe essas pastas na frente do PATH; o instalador roda com System32 na frente do PATH (o `install.ps1` chama `tar` e, com o
+  Git/usr/bin no PATH, pegava o GNU tar, que falha com `C:\` — achado pela prova nova no windows-latest). (2) Escritório piscando: `app.js` `renderPanel` não redesenha a aba Escritório por aviso de
   fundo (`sessions:changed` a cada 30 s, `data:changed`), só chama `Office.sync`; `office3d.js` `resize` ignora tamanho 0 /
   fora da tela e desenha logo após `setSize`.
 - **Testado:** `npm test`; prova nova `test/windows-ci/ai-install.test.js` (instala Codex e Claude no windows-latest e confere

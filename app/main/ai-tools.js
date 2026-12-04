@@ -140,9 +140,9 @@ class AiTools {
     const all = [...want, ...rest, ...sys];
     return [...new Set(all)].join(':');
   }
-  env(extra = {}) {
+  env(extra = {}, front = []) {
     const env = { ...process.env, HOME: this.home, ...extra };
-    plat.setPath(env, this.envPath(), this.win);
+    plat.setPath(env, [...front, this.envPath()].join(this.win ? ';' : ':'), this.win);
     delete env.ELECTRON_RUN_AS_NODE;
     for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_')) delete env[k];
     return env;
@@ -229,7 +229,7 @@ class AiTools {
 
   spawnJob(bin, args, opts = {}) {
     return new Promise((resolve) => {
-      const p = spawn(bin, args, { cwd: this.home, env: this.env(opts.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const p = spawn(bin, args, { cwd: this.home, env: this.env(opts.env, opts.pathFront || []), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       this.job.proc = p;
       const timer = setTimeout(() => { this.log('\n[tempo esgotado: 10 min]\n'); try { p.kill('SIGKILL'); } catch {} }, JOB_TIMEOUT);
       p.stdout.on('data', d => this.log(d.toString('utf8')));
@@ -255,7 +255,10 @@ class AiTools {
       if (!installerLooksOk(body, st.size, this.win)) throw new Error('o arquivo baixado não parece um instalador; parei por segurança');
       this.log(`Instalador conferido (${Math.round(st.size / 1024)} KB). Rodando, sem pedir a senha do ${plat.MACHINE}…\n\n`);
       const code = this.win
-        ? await this.spawnJob(plat.powershellExe(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { env: { TERM: 'dumb', NO_COLOR: '1' } })
+        ? await this.spawnJob(plat.powershellExe(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { env: { TERM: 'dumb', NO_COLOR: '1' },
+          // 1.0.4: System32 na frente. O install.ps1 do Codex chama `tar -xzf C:\...`; com o Git (ferramentas Unix) no PATH, vinha o
+          // tar do Git, que lê "C:" como outro computador e falha ("Error is not recoverable") — visto no Windows do GitHub.
+          pathFront: [path.win32.dirname(plat.sys32('tar.exe'))] })
         : await this.spawnJob('/bin/bash', [file], { env: { TERM: 'dumb', NO_COLOR: '1' } });
       if (this.job.cancelled) throw new Error('cancelado');
       const bin = this.find(id);

@@ -9,6 +9,8 @@ Versões mais novas no topo. Os arquivos de cada versão ficam na página de
   `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`, e a Bancada não procurava ali: instalava e dizia que o Codex "não apareceu".
   Agora ela acha o Codex nesse lugar (e em `CODEX_INSTALL_DIR`), e a pasta entra no PATH dos terminais, para `codex`
   funcionar mesmo num terminal aberto antes da instalação. Quem já tinha instalado passa a ver o Codex sem reinstalar.
+  Além disso, o próprio instalador falhava em PCs com as ferramentas Unix do Git no PATH: ele chama `tar`, e vinha o `tar` do
+  Git, que não entende `C:\` ("Error is not recoverable"). Agora a instalação roda com o `tar` do Windows na frente.
   Prova nova no Windows do GitHub: instala Codex e Claude de verdade e confere que a Bancada acha os dois.
 - **O Escritório não pisca mais** (Mac e Windows). A cada 30 s, enquanto uma IA trabalhava, a Bancada relia as sessões e
   redesenhava o painel inteiro, arrancando a sala 3D da tela e pondo de volta; nesse meio-tempo a sala virava 50×50 e voltava.
