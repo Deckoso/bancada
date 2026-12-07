@@ -17,6 +17,13 @@ Formato:
 
 ---
 
+## 2026-12-07 (1.0.5 publicada) — Deckoso (Claude)
+- **Mudou:** `main` 17e495c (squash do PR #6) e Release v1.0.5 (latest, Mac + Windows), manifestos assinados.
+- **Testado:** CI verde no Mac e no Windows, com a prova nova de copiar/colar no app empacotado (print colado, Ctrl+C,
+  Ctrl+V, menu). Sem login: os dois manifestos dizem 1.0.5, assinaturas OK, hash do .exe bate com o `latest.yml`.
+- **Pendente:** a 1.1.0 (PR #5, ia-local) precisa receber o `main` antes de sair (conflito esperado em Ajustes, CHANGELOG e
+  diário).
+
 ## 2026-12-07 (1.0.5, branch ia-principal) — Deckoso (Claude)
 - **Mudou:** ajuste "IA principal" (`ai_main`: auto | claude | codex | google). Regra única em `app/main/ai-main.js`
   (`pickMain`: escolhida se instalada, senão o automático de antes), espelhada em `mainAi()` no `app.js`. Usam a regra:
