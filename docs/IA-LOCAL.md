@@ -20,6 +20,11 @@ servidor **da sua rede**. Ele grava os arquivos direto na pasta do projeto, sem 
 - **Limite de passos por pedido** (padrão 25). Se passar, a tarefa para com aviso.
 - **Iniciante:** a IA só lê e escreve arquivos, sem rodar comandos. **Intermediário:** ela também roda comandos no
   terminal. Comando não tem barreira de pasta, e por isso o ponto de volta vem antes de cada pedido.
+- **A IA não grava em `.git/` nem em `.pi/`.** Os hooks do git ficam desligados no ponto de volta e no Desfazer, e o pi
+  ignora as configurações e extensões que vêm na pasta do projeto (`--no-approve`).
+- **Limites conhecidos:** cada ponto de volta guarda também os arquivos grandes não ignorados (vídeos etc.), e o `.git`
+  cresce. Se a IA mudar o `.gitignore`, um arquivo antes ignorado pode entrar no ponto e ser apagado no Desfazer. O
+  conteúdo dele fica no ponto "antes de desfazer".
 - **Repositório com configuração que roda programa** (filtros, fsmonitor etc.): o ponto de volta fica pausado, como o
   resto do git automático da Bancada.
 
@@ -58,8 +63,11 @@ servidor **da sua rede**. Ele grava os arquivos direto na pasta do projeto, sem 
 ### Endereço direto (sem túnel)
 
 Use quando o servidor já está protegido de outro jeito (VPN, rede isolada). O modo aceita `http://` só para endereço da
-rede local (10.x, 172.16–31.x, 192.168.x, Tailscale, `.local`). Fora disso exige `https://`. Sem o túnel, qualquer
-aparelho da mesma rede alcança o servidor. Por isso o túnel é o recomendado.
+rede local (10.x, 172.16–31.x, 192.168.x, `.local`, nome Tailscale `.ts.net`). Fora disso exige `https://`.
+
+**Cuidado:** em `http://`, um aparelho da mesma rede que se passe pelo servidor responde no lugar da IA. Ele pode mandar
+o agente gravar arquivos e, no nível intermediário, **rodar comandos no seu computador**. Por isso o túnel é o
+recomendado.
 
 ## Servidor ocupado
 

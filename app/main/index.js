@@ -528,9 +528,12 @@ function registerIpc() {
     // 1.1 IA local: terminal "IA local" = agente pi no servidor (túnel SSH), sem motor, na pasta do projeto
     if (row && project && /^bancada:local(:|$)/.test(row.startup || '')) {
       seenTerm(row.id);
-      const model = (row.startup.split(':')[2] || '').trim();
+      const model = row.startup.slice('bancada:local'.length).replace(/^:/, '').trim();   // modelo pode ter ':' (qwen3:8b)
       const spec = await localai.launch({ terminal: { ...row, local_model: model || null }, project, level: levelState((k, d) => store.kvGet(k, d)).level || 'iniciante', eventsDir: hooks.eventsDir });
-      const r = ptys.create({ ...opts, projectId: project.id, name: row.name, cwd: spec.cwd, startup: null, exec: spec.exec || null, extraEnv: spec.env || null });
+      let r;
+      try { r = ptys.create({ ...opts, projectId: project.id, name: row.name, cwd: spec.cwd, startup: null, exec: spec.exec || null, extraEnv: spec.env || null }); }
+      catch (e) { localai.done(row.id); throw e; }   // limite de terminais etc.: não deixa o túnel preso
+      if (!spec.exec) localai.done(row.id);          // só aviso (não instalado, servidor fora): nada segura o túnel
       return { ...r, warning: spec.warning || null, engine: null, permissionMode: null, localModel: spec.model || null };
     }
     if (row && project) {
@@ -1167,6 +1170,8 @@ app.whenReady().then(() => {
   ptys = new PtyManager({ send: (ch, payload) => { if (ch === 'pty:exit' && payload && localai) localai.done(payload.id); send(ch, payload); }, envPath: (p) => ai.envPath(p) });
   // v0.9 recorte: toda escrita no terminal (digitação, voz, fila…) invalida o "Desfazer" do recorte daquele terminal
   { const w = ptys.write.bind(ptys); ptys.write = (id, data) => { const ok = w(id, data); if (ok) snipUndo.noteInput(id, data); return ok; }; }
+  // 1.1 IA local: fechar/arquivar/reiniciar o terminal também solta o túnel (o pty morto de propósito não manda pty:exit)
+  { const k = ptys.kill.bind(ptys); ptys.kill = (id) => { const r = k(id); if (localai) localai.done(id); return r; }; }
   // v0.9 github: nuvem do projeto. Projetos baixados entram na raiz configurada (kv projects_root), na pasta PROJETOS de quem já
   // tem uma, ou em Documentos/Bancada (quem está começando). O progresso da instalação/clonagem só vai para a janela do computador.
   ghub = GitHubMod.init({ store, env: () => ai.env(), home: ai.home, onLog: (m) => sendLocal('github:log', m),

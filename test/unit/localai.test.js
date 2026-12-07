@@ -29,8 +29,8 @@ test('ajustes: túnel com apelido do ssh, endereço direto só em rede privada, 
   assert.throws(() => validateConfig({ mode: 'direct', url: 'http://10.0.0.2:8080/v1' }), /sem caminho/);
   assert.throws(() => validateConfig({ maxTurns: 500 }), /passos/);
   assert.throws(() => validateConfig({ model: 'a b' }), /modelo/);
-  for (const h of ['10.1.2.3', '172.20.0.1', '192.168.1.1', '100.100.1.1', 'srv.local', 'localhost']) assert.equal(privateHost(h), true, h);
-  for (const h of ['172.32.0.1', '8.8.8.8', 'exemplo.com']) assert.equal(privateHost(h), false, h);
+  for (const h of ['10.1.2.3', '172.20.0.1', '192.168.1.1', 'srv.local', 'maquina.tail1234.ts.net', 'localhost']) assert.equal(privateHost(h), true, h);
+  for (const h of ['172.32.0.1', '8.8.8.8', 'exemplo.com', '100.100.1.1']) assert.equal(privateHost(h), false, h);
 });
 
 test('cliente HTTP: não segue redirecionamento, corta resposta gigante, 404 vira null', async () => {
@@ -81,7 +81,7 @@ test('terminal: avisa sem instalar/configurar; monta pi com --no-context-files, 
   assert.equal(r.warning, undefined);
   assert.equal(r.model, 'qwen3.6-35b');
   assert.match(r.exec, /^ELECTRON_RUN_AS_NODE=1 '\/Apps\/Bancada' /);
-  assert.match(r.exec, /--offline --provider bancada-local --model 'qwen3\.6-35b' --no-context-files --append-system-prompt /);
+  assert.match(r.exec, /--offline --no-approve --provider bancada-local --model 'qwen3\.6-35b' --no-context-files --append-system-prompt /);
   assert.match(r.exec, /--tools read,edit,write -e /);
   assert.equal(r.env.BANCADA_PI_MAX_TURNS, '12'); assert.equal(r.env.BANCADA_PI_ROOT, project.paths[0]);
   assert.ok(tunnel.users.has('t1'), 'terminal segura o túnel'); ai.done('t1'); assert.equal(tunnel.users.size, 0);
@@ -108,7 +108,16 @@ test('guarda: bloqueia gravar fora do projeto, limite de passos para, estados v�
   assert.equal(guarda.inside(path.join(root, 'x.txt')), true);
   assert.equal(guarda.inside('../fora.txt'), false);
   assert.equal(guarda.inside('atalho/fora.txt'), false, 'link para fora não vale');
-  assert.deepEqual(await handlers.tool_call({ toolName: 'write', input: { path: '../fora.txt' } }), { block: true, reason: 'A Bancada só deixa a IA local gravar dentro da pasta do projeto.' });
+  // revisão de segurança 07/12: formatos que o pi expande, link no último pedaço, .git e .pi
+  for (const bad of ['~/.zshrc', '@/etc/x', 'file:///tmp/x', '//servidor/share/x', 'a\u00A0b.txt', '.git/hooks/post-checkout', '.GIT/config', '.pi/extensions/x.ts', 'sub/.pi/settings.json']) assert.equal(guarda.inside(bad), false, bad);
+  fs.symlinkSync(path.join(os.tmpdir(), 'alvo-fora-' + Date.now()), path.join(root, 'quebrado'));
+  fs.writeFileSync(path.join(os.tmpdir(), 'alvo-existente.txt'), 'x'); fs.symlinkSync(path.join(os.tmpdir(), 'alvo-existente.txt'), path.join(root, 'link-arquivo'));
+  assert.equal(guarda.inside('quebrado'), false, 'link quebrado');
+  assert.equal(guarda.inside('link-arquivo'), false, 'link no último pedaço para fora');
+  assert.equal(guarda.inside('.gitignore'), true);
+  const blocked = await handlers.tool_call({ toolName: 'write', input: { path: '../fora.txt' } });
+  assert.equal(blocked.block, true); assert.match(blocked.reason, /dentro da pasta do projeto/);
+  assert.equal((await handlers.tool_call({ toolName: 'edit', input: { path: '~/.zshrc' } })).block, true);
   assert.equal(await handlers.tool_call({ toolName: 'write', input: { path: 'ok.txt' } }), undefined);
   await handlers.before_agent_start({ messageType: 'user' }, ctx);
   assert.ok(notes.some(n => /não tem git/.test(n)), 'pasta sem git avisa');
@@ -116,5 +125,5 @@ test('guarda: bloqueia gravar fora do projeto, limite de passos para, estados v�
   assert.equal(aborted, 1);
   await handlers.agent_settled({}, ctx);
   const lines = fs.readFileSync(path.join(ev, 'term_1.log'), 'utf8').trim().split('\n').map(l => l.split(' ')[0]);
-  assert.deepEqual(lines, ['PreToolUse', 'PreToolUse', 'UserPromptSubmit', 'Stop', 'Stop']);
+  assert.deepEqual(lines, ['PreToolUse', 'PreToolUse', 'PreToolUse', 'UserPromptSubmit', 'Stop', 'Stop']);
 });

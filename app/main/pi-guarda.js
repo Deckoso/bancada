@@ -23,13 +23,30 @@ function emit(ev, payload = {}) {
   try { fs.appendFileSync(path.join(EVENTS, `${TERM}.log`), `${ev} ${Date.now()} ${JSON.stringify({ hook_event_name: ev, source: 'ia-local', ...payload }).replace(/[\r\n]/g, ' ').slice(0, 8000)}\n`, { mode: 0o600 }); } catch {}
 }
 
-// dentro da pasta do projeto? (resolve links da pasta-mãe; arquivo novo ainda não existe)
+// dentro da pasta do projeto?
+// - o pi 1.8 entende "@caminho", "~/caminho" e "file://…" (revisão de segurança 07/12, C1): esses formatos são recusados
+//   em vez de imitados, porque um erro de imitação vira escrita fora do projeto;
+// - link no ÚLTIMO pedaço também é seguido (C2): ROOT/link → ~/.ssh/authorized_keys não passa; link quebrado é recusado;
+// - .git/ e .pi/ ficam fora do alcance (C4/C5): hook do git e extensão do pi viram programa rodando sem bash.
+const UNICODE_SPACE = /[\u00A0\u1680\u2000-\u200B\u202F\u205F\u3000\uFEFF]/;
 function inside(p) {
-  const abs = path.resolve(ROOT, String(p || ''));
-  let dir = path.dirname(abs); const tail = [path.basename(abs)];
-  while (!fs.existsSync(dir) && path.dirname(dir) !== dir) { tail.unshift(path.basename(dir)); dir = path.dirname(dir); }
-  let real; try { real = path.join(fs.realpathSync(dir), ...tail); } catch { real = abs; }
-  return real === ROOT || real.startsWith(ROOT + path.sep);
+  const raw = String(p || '');
+  if (!raw || UNICODE_SPACE.test(raw) || /^\s*(@|~|file:)/i.test(raw) || /^[\\/]{2}/.test(raw)) return false;
+  const abs = path.resolve(ROOT, raw);
+  let real;
+  let st = null; try { st = fs.lstatSync(abs); } catch {}
+  if (st) {
+    try { real = fs.realpathSync(abs); } catch { return false; }   // link quebrado: não dá para saber aonde vai
+  } else {
+    let dir = path.dirname(abs); const tail = [path.basename(abs)];
+    while (!fs.existsSync(dir) && path.dirname(dir) !== dir) { tail.unshift(path.basename(dir)); dir = path.dirname(dir); }
+    try { real = path.join(fs.realpathSync(dir), ...tail); } catch { return false; }
+  }
+  const norm = (x) => (process.platform === 'darwin' || process.platform === 'win32' ? x.toLowerCase() : x);
+  const r = norm(real); const root = norm(ROOT);
+  if (!(r === root || r.startsWith(root + path.sep))) return false;
+  const parts = path.relative(ROOT, real).split(path.sep).map(x => x.toLowerCase());
+  return !parts.includes('.git') && !parts.includes('.pi');
 }
 
 let ck = null;
@@ -68,7 +85,7 @@ module.exports = function guarda(pi) {
   pi.on('tool_call', async (ev) => {
     emit('PreToolUse', { tool_name: ev.toolName });
     if ((ev.toolName === 'write' || ev.toolName === 'edit') && ev.input && typeof ev.input.path === 'string' && !inside(ev.input.path)) {
-      return { block: true, reason: 'A Bancada só deixa a IA local gravar dentro da pasta do projeto.' };
+      return { block: true, reason: 'A Bancada só deixa a IA local gravar dentro da pasta do projeto (fora de .git e .pi), com caminho comum.' };
     }
   });
 

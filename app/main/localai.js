@@ -52,7 +52,8 @@ function privateHost(h) {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
   if (m) {
     const [a, b] = [Number(m[1]), Number(m[2])];
-    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+    // 100.64/10 (Tailscale) fica fora: é também a faixa de CGNAT da operadora (revisão 07/12, C6). Tailscale: use o nome .ts.net
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
   }
   return /^(fc|fd)[0-9a-f]{2}:/.test(host) || host === '::1';
 }
@@ -155,7 +156,7 @@ class LocalAI {
     const port = await this.tunnel.acquire(who);
     return `http://127.0.0.1:${port}`;
   }
-  done(who) { if (this.config().mode === 'tunnel') this.tunnel.release(who); }
+  done(who) { this.tunnel.release(who); }   // soltar quem não segurava não faz nada (e vale mesmo se o modo mudou)
 
   async models(base) {
     const r = await this.getJsonImpl(base, '/v1/models');
@@ -282,6 +283,11 @@ class LocalAI {
     try { models = await this.models(base); } catch (e) { this.done(terminal.id); return { cwd: projDir, exec: null, warning: `IA local: ${e.message}` }; }
     const chosen = model || (models[0] && models[0].id);
     if (!chosen) { this.done(terminal.id); return { cwd: projDir, exec: null, warning: 'IA local: o servidor não tem nenhum modelo.' }; }
+    try { return this._spec({ terminal, project, level, eventsDir, win, c, base, models, chosen, projDir }); }
+    catch (e) { this.done(terminal.id); throw e; }
+  }
+
+  _spec({ terminal, project, level, eventsDir, win, c, base, models, chosen, projDir }) {
     const agentDir = this.writeModels(base, models, chosen);
     const focusDir = path.join(this.dataDir, 'foco'); fs.mkdirSync(focusDir, { recursive: true, mode: 0o700 });
     const focusFile = path.join(focusDir, `${terminal.id}.md`);
@@ -293,7 +299,7 @@ class LocalAI {
     const env = { PI_CODING_AGENT_DIR: agentDir, BANCADA_PI_MAX_TURNS: String(c.maxTurns), BANCADA_PI_ROOT: projDir };
     if (eventsDir) env.BANCADA_EVENTS_DIR = eventsDir;
     const tokens = [{ v: this.execPath, quote: true }, { v: this.piCli(), quote: true },
-      { v: '--offline' }, { v: '--provider' }, { v: 'bancada-local' }, { v: '--model' }, { v: chosen, quote: true },
+      { v: '--offline' }, { v: '--no-approve' }, { v: '--provider' }, { v: 'bancada-local' }, { v: '--model' }, { v: chosen, quote: true },
       ...(c.contextFiles ? [] : [{ v: '--no-context-files' }]),
       { v: '--append-system-prompt' }, { v: focusFile, quote: true }, { v: '--tools' }, { v: tools }, { v: '-e' }, { v: guard, quote: true }];
     return { cwd: projDir, exec: plat.renderCommand({ env: [['ELECTRON_RUN_AS_NODE', '1']], tokens }, win), env, model: chosen, base };

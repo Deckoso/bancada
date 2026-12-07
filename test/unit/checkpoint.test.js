@@ -111,3 +111,16 @@ test('projeto dentro de um repositório maior: o Desfazer só mexe na pasta do p
   assert.equal(r('vizinho/b.txt'), 'b2', 'pasta vizinha intocada');
   assert.equal(r('vizinho/outro.txt'), 'o');
 });
+
+test('hooks do git do repositório não rodam no ponto de volta nem no Desfazer', () => {
+  const { root, w } = repo();
+  const mark = root + '-hook-rodou';
+  for (const hk of ['post-checkout', 'reference-transaction', 'post-index-change']) {
+    const f = path.join(root, '.git', 'hooks', hk); fs.writeFileSync(f, `#!/bin/sh\ntouch '${mark}'\n`); fs.chmodSync(f, 0o755);
+  }
+  const ck = new Checkpoints();
+  ck.snapshot(root); w('notas.txt', 'mudou'); ck.restore(root);
+  assert.equal(fs.existsSync(mark), false);
+  w('nome *estranho?.txt', 'x'); ck.snapshot(root); w('nome *estranho?.txt', 'y'); ck.restore(root);
+  assert.equal(fs.readFileSync(path.join(root, 'nome *estranho?.txt'), 'utf8'), 'x');
+});

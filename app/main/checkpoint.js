@@ -6,7 +6,8 @@
 //     `update-ref refs/bancada/ia-local/<ms>`. Pega arquivos novos, respeita o .gitignore;
 //   - o índice real, o HEAD, o branch e o stash do usuário NÃO mudam (o teste confere);
 //   - Desfazer = antes de tudo uma foto do agora (para dar para refazer), depois volta os arquivos do ponto escolhido
-//     (checkout com índice temporário) e apaga os que nasceram depois dele. Arquivos ignorados nunca são tocados.
+//     (checkout com índice temporário) e apaga os que nasceram depois dele. Arquivos ignorados não entram na foto; se a IA
+//     mudar o .gitignore, um arquivo antes ignorado pode entrar e ser apagado no Desfazer (o conteúdo fica no ponto de refazer).
 // Segurança: git só depois do git-safe (config que roda programa, ex.: filtro clean no `add`, pausa tudo); argumentos em
 // lista (execFileSync), nada de shell; caminhos de arquivo conferidos contra a raiz do repositório antes de apagar.
 // Este arquivo também roda DENTRO do pi (cópia em <dados>/ia-local/guarda/), por isso só usa módulos do Node + git-safe.
@@ -22,6 +23,13 @@ const PREFIX = 'refs/bancada/ia-local/';
 const KEEP = 20;
 const MAX_LIST = 2000;            // arquivos mostrados na prévia do Desfazer
 const TIMEOUT = 60 * 1000;
+// hooks do git desligados (revisão 07/12, C4): um post-checkout/reference-transaction editado pela IA rodaria no clique do
+// Desfazer. hooksPath aponta para uma pasta vazia nossa; --literal-pathspecs: nome de arquivo com * ? :(…) é só nome (C8).
+let NO_HOOKS = null;
+function noHooksDir() {
+  if (!NO_HOOKS) { NO_HOOKS = fs.mkdtempSync(path.join(os.tmpdir(), 'bancada-sem-hooks-')); }
+  return NO_HOOKS;
+}
 const IDENT = { GIT_AUTHOR_NAME: 'Bancada', GIT_AUTHOR_EMAIL: 'bancada@localhost', GIT_COMMITTER_NAME: 'Bancada', GIT_COMMITTER_EMAIL: 'bancada@localhost' };
 
 function err(msg, code) { return Object.assign(new Error(msg), { code }); }
@@ -30,7 +38,7 @@ class Checkpoints {
   constructor({ gitBin = 'git', keep = KEEP, now = () => Date.now() } = {}) { this.gitBin = gitBin; this.keep = keep; this.now = now; }
 
   git(top, args, { env = {}, input = null, buffer = false } = {}) {
-    const out = execFileSync(this.gitBin, [...gitSafe.SAFE_GIT, '-C', top, ...args], {
+    const out = execFileSync(this.gitBin, [...gitSafe.SAFE_GIT, '-c', `core.hooksPath=${noHooksDir()}`, '--literal-pathspecs', '-C', top, ...args], {
       cwd: gitSafe.BIN_CWD, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', ...env },
       input, timeout: TIMEOUT, maxBuffer: 64 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
     });
@@ -166,7 +174,7 @@ class Checkpoints {
   init(dir) {
     if (!dir || !fs.existsSync(dir)) throw err('pasta não existe', 'INVALID');
     if (this.top(dir)) return { ok: true, already: true };
-    execFileSync(this.gitBin, [...gitSafe.SAFE_GIT, 'init', '-q', dir], { cwd: gitSafe.BIN_CWD, timeout: TIMEOUT, windowsHide: true, stdio: 'ignore' });
+    execFileSync(this.gitBin, [...gitSafe.SAFE_GIT, '-c', `core.hooksPath=${noHooksDir()}`, 'init', '-q', dir], { cwd: gitSafe.BIN_CWD, timeout: TIMEOUT, windowsHide: true, stdio: 'ignore' });
     return { ok: true, already: false };
   }
 }
