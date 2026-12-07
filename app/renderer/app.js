@@ -31,7 +31,7 @@
   const CARD_IDS = ['where', 'next', 'cloud', 'pending', 'prompts', 'notes', 'commands', 'sessions'];
 
   const S = {
-    projects: [], engines: [], view: 'project', activeId: null, settings: {}, aiInstalled: {},
+    projects: [], engines: [], view: 'project', activeId: null, settings: {}, aiInstalled: {}, localai: { ready: false, model: '' },
     layout: {}, activeTab: {}, shelfOpen: false, archivedN: {},   // v0.9 permissão: archivedN = quantos terminais arquivados por projeto
     tree: null, focusTerm: null, cst: {}, ctx: {}, urls: {}, panelTab: load('bancada.panelTab', 'project'),
     cardOrder: load('bancada.cardOrder', CARD_IDS), collapsed: load('bancada.collapsed', { sessions: false, commands: true }),
@@ -64,7 +64,7 @@
     // v0.9 nível: dicas por botão e balões de primeira vez (só no nível iniciante)
     if (window.HelpUI) { window.HelpUI.init({ save: saveSettings }); window.HelpUI.apply(S.settings); }
     // v0.9 nível (fim)
-    await Promise.all([loadProjects(), loadEngines(), refreshAiInstalled()]);
+    await Promise.all([loadProjects(), loadEngines(), refreshAiInstalled(), refreshLocalAi()]);
     bindChrome();
     bindLive();
     bindChats();   // v0.9 conversa
@@ -1724,6 +1724,8 @@
   // Cartões de Claude, Codex e Google: instalado? versão? conectado? + Instalar / Entrar / Atualizar / Testar.
   // Tudo pelo instalador e pelo login OFICIAIS de cada empresa; a Bancada nunca vê senha.
   async function refreshAiInstalled() { try { S.aiInstalled = await B.ai.installed(); } catch {} return S.aiInstalled; }
+  // 1.1 IA local: instalada e configurada? (decide se o botão "+ ⌂ IA local" aparece) e qual o modelo padrão (nome do terminal)
+  async function refreshLocalAi() { if (window.LocalAIUI) S.localai = await window.LocalAIUI.load(); return S.localai; }
 
   // uma linha da Checagem: ✅ ok · ❌ falta algo (com a frase do conserto) · • não dá para saber daqui
   function checkLine(sp, extra = '') {
@@ -1947,6 +1949,9 @@
         h('h3', { class: 'sec', text: 'Assistentes de IA' }),
         h('p', { class: 'muted small', text: WIN ? 'Instale e conecte as IAs com um clique. Os terminais da Bancada acham cada uma sozinhos.' : `Instale e conecte as IAs com um clique. Os terminais da Bancada acham cada uma sozinhos, mesmo que o ${T.terminal} dê "command not found".` }),
         aiSection({ after: settingsModal }),
+        // 1.1 IA local: servidor da rede (só no computador)
+        window.LocalAIUI && window.LocalAIUI.available() ? h('h3', { class: 'sec', text: 'IA local (servidor)' }) : null,
+        window.LocalAIUI && window.LocalAIUI.available() ? window.LocalAIUI.settingsSection({ onSaved: refreshLocalAi }) : null,
         // v0.9 github: Ajustes → Contas (GitHub conectado como X, Conectar, Trocar conta)
         window.GitHubUI && !window.__REMOTE ? h('h3', { class: 'sec', text: 'Contas' }) : null,
         window.GitHubUI && !window.__REMOTE ? window.GitHubUI.accountsSection({ after: settingsModal }) : null,

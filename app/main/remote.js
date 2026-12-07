@@ -264,6 +264,7 @@ class Remote {
         // atualização é só do computador: o script nem vai para o celular
         .replace('<script src="update-ui.js"></script>\n', '')
         .replace('<script src="icon-ui.js"></script>\n', '')
+        .replace(/<script src="localai-ui\.js"><\/script>[^\n]*\n/, '')   // IA local: configuração é só do computador
         .replace('<script src="app.js"></script>', '<script src="cel-ui.js"></script>\n<script src="app.js"></script>')   // v1.0 cel: só o celular tem o campo "Pedir tarefa"
         .replace('<script src="dom.js"></script>', `<script src="remote-bridge.js" data-host="${process.platform === 'win32' ? 'win32' : 'darwin'}"></script>\n<script src="dom.js"></script>`)
         .replace('<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="styles.css">\n<link rel="apple-touch-icon" href="/apple-touch-icon.png">\n<meta name="apple-mobile-web-app-title" content="Bancada">\n<link rel="stylesheet" href="mobile.css">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'));
