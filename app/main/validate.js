@@ -130,6 +130,7 @@ function settings(p) {
   if ('theme' in p) { if (!['system', 'light', 'dark'].includes(p.theme)) throw bad('tema inválido'); o.theme = p.theme; }
   if ('onboarded' in p) o.onboarded = !!p.onboarded;
   if ('claude_skip_default' in p) o.claude_skip_default = !!p.claude_skip_default;
+  if ('ai_main' in p) { if (!require('./ai-main').CHOICES.includes(p.ai_main)) throw bad('IA principal inválida'); o.ai_main = p.ai_main; }   // 1.0.5
   if ('mac_perm_notice_ok' in p) o.mac_perm_notice_ok = !!p.mac_perm_notice_ok;
   if ('shot_native' in p) o.shot_native = !!p.shot_native;   // v0.9 recorte: Windows usa a Ferramenta de Captura (plano B)
   // v1.0 perm: abrir ao ligar o computador (T3.6) e som na repetição do aviso de pedido esperando (T3.5)

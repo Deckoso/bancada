@@ -31,6 +31,10 @@
   // 1.1 IA local: nome padrão do terminal (⌂ modelo padrão) e se o botão aparece (projeto com pasta + instalada e configurada)
   const localName = () => `${AI_ICON.local} ${(S.localai && S.localai.model) || 'IA local'}`;
   const canLocal = (p) => !!((p.paths || [])[0] && S.localai && S.localai.ready && window.LocalAIUI && window.LocalAIUI.available());
+  // 1.0.5: IA principal (Ajustes → Assistentes de IA). Mesma regra do processo principal (app/main/ai-main.js):
+  // a escolhida, se instalada; senão o automático de antes (Claude, senão Codex, senão Google).
+  const AI_TOKEN = { claude: 'bancada:claude', codex: 'bancada:codex', google: 'bancada:agy' };
+  const AI_LABEL = { claude: 'Claude', codex: 'Codex', google: 'Google' };
   // v0.9 github: o quadro 'Nuvem' vem logo depois do próximo passo
   const CARD_IDS = ['where', 'next', 'cloud', 'pending', 'prompts', 'notes', 'commands', 'sessions'];
 
@@ -400,14 +404,19 @@
     limit: 'limite de uso atingido', auth: 'precisa entrar de novo (login)', error: 'erro na resposta', ended: 'conversa encerrada' };
   const STATE_RANK = { waiting: 6, auth: 5, limit: 5, error: 5, working: 4, background: 3, done: 2, unknown: 1, ended: 0.5 };
 
+  function mainAi() {
+    const has = (id) => !!S.aiInstalled[id]; const pref = S.settings && S.settings.ai_main;
+    if (pref && pref !== 'auto' && AI_TOKEN[pref] && has(pref)) return pref;
+    return has('claude') || (!has('codex') && !has('google')) ? 'claude' : has('codex') ? 'codex' : 'google';
+  }
   function defaultTerminal(p) {
     if (p.id === CHAT_ID) return null;   // v0.9 conversa: conversa nasce pelo botão Nova conversa
     const eng = engineFor(p);
-    if (eng) return { id: newId(), project_id: p.id, name: 'claude', cwd: null, startup: 'bancada:claude', skip_perms: !!S.settings.claude_skip_default && !isBeginner() };
+    const main = mainAi();   // 1.0.5: o motor é do Claude; com outra IA principal o 1º terminal é ela, na pasta do projeto
+    if (eng && (main === 'claude' || !(p.paths || [])[0])) return { id: newId(), project_id: p.id, name: 'claude', cwd: null, startup: 'bancada:claude', skip_perms: !!S.settings.claude_skip_default && !isBeginner() };
     // sem nenhum motor (quem está começando): o primeiro terminal já é a IA, na pasta do projeto
-    if ((p.paths || [])[0] && !S.engines.length) {
-      const tok = S.aiInstalled.claude || (!S.aiInstalled.codex && !S.aiInstalled.google) ? 'bancada:claude' : S.aiInstalled.codex ? 'bancada:codex' : 'bancada:agy';
-      return { id: newId(), project_id: p.id, name: AI_OF[tok] === 'google' ? 'google' : AI_OF[tok], cwd: null, startup: tok, skip_perms: false };
+    if ((p.paths || [])[0] && (!S.engines.length || main !== 'claude')) {
+      return { id: newId(), project_id: p.id, name: main, cwd: null, startup: AI_TOKEN[main], skip_perms: false };
     }
     if ((p.paths || [])[0]) return { id: newId(), project_id: p.id, name: 'terminal', cwd: p.paths[0], startup: null };
     return null;
@@ -720,7 +729,10 @@
       if (!window.__REMOTE) tabs.appendChild(h('button', { class: 'tab add', title: 'Nova conversa', 'data-help': 'conversa-nova', onclick: () => newChat() }, '+ Nova conversa'));
       return;
     }
-    if (canClaude(p)) {
+    const main = mainAi();   // 1.0.5: o botão rápido abre a IA principal
+    if (main !== 'claude' && (p.paths || [])[0]) {
+      tabs.appendChild(h('button', { 'data-help': `Abre um ${AI_LABEL[main]} novo na pasta do projeto. Esta é a sua IA principal (troque em Ajustes → Assistentes de IA).`, class: 'tab add claude', title: `Novo ${AI_LABEL[main]} na pasta do projeto (IA principal)`, onclick: () => quickClaude(false, main) }, `+ ${AI_ICON[main]} ${AI_LABEL[main]}`));
+    } else if (canClaude(p)) {
       const where = engineFor(p) ? 'no motor' : 'na pasta do projeto';
       tabs.appendChild(h('button', { 'data-help': 'novo-claude', class: 'tab add claude', title: `Novo Claude ${where}, com permissões normais (pede confirmação)`, onclick: () => quickClaude(false) }, '+ ✳︎ Claude'));
       if (!isBeginner()) tabs.appendChild(h('button', { 'data-help': 'novo-claude-livre', class: 'tab add claude skip', title: `Novo Claude ${where} com --dangerously-skip-permissions (não pede confirmação de nada)`, onclick: () => quickClaude(true) }, '+ ⚡ sem permissões'));
@@ -779,13 +791,15 @@
     });
   }
 
-  async function quickClaude(skip) {
+  async function quickClaude(skip, ai = 'claude') {   // 1.0.5: ai = codex | google abre a IA principal (sem ⚡, que é só do Claude)
     const p = proj(S.activeId); if (!p) return;
+    if (ai !== 'claude') skip = false;
     if (skip && (isBeginner() || !confirmSkip())) return;   // v1.0 perm (D-3)
     const folder = await pickProjectFolder(p);   // v0.9 várias pastas: pergunta quando há mais de uma
     if (folder === undefined) return;
-    const n = (S.layout[p.id] || []).filter(t => t.startup === 'bancada:claude' && !!t.skip_perms === !!skip).length;
-    const t = { id: newId(), project_id: p.id, name: skip ? `claude ⚡${n ? ' ' + (n + 1) : ''}` : `claude${n ? ' ' + (n + 1) : ''}`, cwd: folder || null, startup: 'bancada:claude', skip_perms: !!skip };
+    const tok = AI_TOKEN[ai] || 'bancada:claude';
+    const n = (S.layout[p.id] || []).filter(t => t.startup === tok && !!t.skip_perms === !!skip).length;
+    const t = { id: newId(), project_id: p.id, name: skip ? `claude ⚡${n ? ' ' + (n + 1) : ''}` : `${ai}${n ? ' ' + (n + 1) : ''}`, cwd: folder || null, startup: tok, skip_perms: !!skip };
     try { await B.terminals.save(t); } catch (e) { toast(e.message); return; }
     S.layout[p.id] = [...(S.layout[p.id] || []), t]; S.activeTab[p.id] = t.id; showTerminals({ fromTab: true });
   }
@@ -797,7 +811,7 @@
       const name = h('input', { class: 'aurora-input', placeholder: 'nome (ex.: claude, dev, testes)', autofocus: true });
       const hasDir = !!(p.paths || [])[0];
       const allowed = ([v]) => v === 'bancada:engine' ? !!eng : v === 'bancada:claude' ? canClaude(p) : v === 'bancada:local' ? hasDir && !!(window.LocalAIUI && window.LocalAIUI.available()) : AI_OF[v] ? hasDir : true;
-      const sel = h('select', { class: 'aurora-input' }, STARTUPS.filter(allowed).map(([v, l]) => h('option', { value: v, text: AI_OF[v] && !S.aiInstalled[AI_OF[v]] ? `${l} — não instalado` : v === 'bancada:local' && !S.localai.ready ? `${l} — não configurada` : l })));
+      const sel = h('select', { class: 'aurora-input' }, STARTUPS.filter(allowed).map(([v, l]) => h('option', { value: v, text: AI_OF[v] && !S.aiInstalled[AI_OF[v]] ? `${l} — não instalado` : v === 'bancada:local' && !S.localai.ready ? `${l} — não configurada` : l, selected: v === AI_TOKEN[mainAi()] })));   // 1.0.5: já vem na IA principal
       // v0.9 várias pastas: com mais de uma pasta no projeto, a pessoa escolhe em qual o terminal abre
       const multi = (p.paths || []).length > 1;
       const cwd = multi
@@ -1937,6 +1951,25 @@
     });
   }
 
+  // 1.0.5: IA principal. Vale na hora (como o Nível): Nova conversa, 1º terminal do projeto, botão rápido da barra de abas,
+  // "Novo terminal" e "Pedir tarefa" do celular abrem com ela. IA não instalada: a Bancada usa o automático até instalar.
+  function mainAiField(st) {
+    const has = (id) => !!S.aiInstalled[id];
+    const opts = [['auto', 'Automático (Claude, senão a que estiver instalada)'], ['claude', 'Claude (Anthropic)'], ['codex', 'Codex (ChatGPT)'], ['google', 'Google (Antigravity)']];
+    const note = h('p', { class: 'muted small' });
+    const sync = (val) => {
+      note.textContent = val !== 'auto' && !has(val) ? `O ${AI_LABEL[val]} ainda não está instalado: clique em Instalar acima. Até lá, a Bancada abre ${AI_LABEL[mainAi()]}.`
+        : `Nova conversa, o primeiro terminal de cada projeto e o botão "+ ${AI_LABEL[mainAi()]}" da barra de abas abrem com ela. As outras IAs continuam no botão "+" (Novo terminal).`;
+    };
+    const sel = h('select', { class: 'aurora-input', 'aria-label': 'IA principal', 'data-help': 'Qual IA abre por padrão quando você começa uma conversa ou um terminal novo.', onchange: async (e) => {
+      try { await B.settings.set({ ai_main: e.target.value }); S.settings = await B.settings.get(); } catch (err) { toast(err.message); return; }
+      sync(e.target.value); if (S.view === 'project') renderTabs();
+      toast(`IA principal: ${e.target.value === 'auto' ? 'automático' : AI_LABEL[e.target.value]}`);
+    } }, opts.map(([v2, l]) => h('option', { value: v2, text: v2 !== 'auto' && !has(v2) ? `${l} — não instalada` : l, selected: (st.ai_main || 'auto') === v2 })));
+    sync(st.ai_main || 'auto');
+    return h('div', { class: 'main-ai' }, field('IA principal', sel), note);
+  }
+
   async function settingsModal() {
     const st = await B.settings.get(); const ai = await B.summary.status();
     modal((c, close) => {
@@ -1958,6 +1991,7 @@
         h('h3', { class: 'sec', text: 'Assistentes de IA' }),
         h('p', { class: 'muted small', text: WIN ? 'Instale e conecte as IAs com um clique. Os terminais da Bancada acham cada uma sozinhos.' : `Instale e conecte as IAs com um clique. Os terminais da Bancada acham cada uma sozinhos, mesmo que o ${T.terminal} dê "command not found".` }),
         aiSection({ after: settingsModal }),
+        window.__REMOTE ? null : mainAiField(st),   // 1.0.5
         // 1.1 IA local: servidor da rede (só no computador)
         window.LocalAIUI && window.LocalAIUI.available() ? h('h3', { class: 'sec', text: 'IA local (servidor)' }) : null,
         window.LocalAIUI && window.LocalAIUI.available() ? window.LocalAIUI.settingsSection({ onSaved: refreshLocalAi }) : null,

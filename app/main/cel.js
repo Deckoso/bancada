@@ -3,6 +3,7 @@
 // projeto (bracketed paste) e, no nível iniciante, NUNCA recebe Enter. No intermediário o Enter só vale se o botão
 // "Enviar já" pedir. Terminal de login das IAs e terminal arquivado nunca são alvo.
 'use strict';
+const { TOKEN } = require('./ai-main');
 
 const MAX_TASK = 2000;
 const QUIET_MS = 1500;        // saída do terminal parada por este tempo = a IA terminou de abrir
@@ -65,7 +66,8 @@ function createPedirTarefa(deps) {
       row = usable(deps.store.listTerminals(projectId).filter(t => t.startup === 'bancada:claude' || t.startup === 'bancada:codex' || t.startup === 'bancada:agy' || !t.startup), liveSet)[0] || null;
       if (!row) {
         const id = deps.newId();
-        deps.store.saveTerminal({ id, project_id: projectId, name: 'claude', cwd: null, startup: 'bancada:claude', skip_perms: false });
+        const ai = deps.mainAi ? deps.mainAi() : 'claude';   // 1.0.5: IA principal (claude | codex | google)
+        deps.store.saveTerminal({ id, project_id: projectId, name: ai, cwd: null, startup: TOKEN[ai] || 'bancada:claude', skip_perms: false });
         row = deps.store.getTerminal(id); created = true;
       }
     } else {

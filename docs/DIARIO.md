@@ -17,6 +17,44 @@ Formato:
 
 ---
 
+## 2026-12-07 (1.1.0 final = 1.0.5 + IA local) — Deckoso (Claude)
+- **Mudou:** `main` (1.0.5: IA principal + copiar/colar) juntado no `ia-local` (1.1.0). Conflitos só de soma: `app.js`
+  (ícone ⌂ + AI_TOKEN/AI_LABEL; "Novo terminal" com IA local e seleção da IA principal; Ajustes com IA principal e IA
+  local), CHANGELOG (1.1.0 em cima da 1.0.5), diário e versão (fica 1.1.0).
+- **Testado:** `npm test` 771/771; app de dev oculto: Ajustes mostram IA principal e IA local (servidor).
+- **Para a outra pessoa:** o Mac do Victor tinha um build de teste da 1.1.0; a final é instalada nele à mão (o
+  atualizador não troca versão igual).
+
+## 2026-12-07 (1.0.5 publicada) — Deckoso (Claude)
+- **Mudou:** `main` 17e495c (squash do PR #6) e Release v1.0.5 (latest, Mac + Windows), manifestos assinados.
+- **Testado:** CI verde no Mac e no Windows, com a prova nova de copiar/colar no app empacotado (print colado, Ctrl+C,
+  Ctrl+V, menu). Sem login: os dois manifestos dizem 1.0.5, assinaturas OK, hash do .exe bate com o `latest.yml`.
+- **Pendente:** a 1.1.0 (PR #5, ia-local) precisa receber o `main` antes de sair (conflito esperado em Ajustes, CHANGELOG e
+  diário).
+
+## 2026-12-07 (1.0.5, branch ia-principal) — Deckoso (Claude)
+- **Mudou:** ajuste "IA principal" (`ai_main`: auto | claude | codex | google). Regra única em `app/main/ai-main.js`
+  (`pickMain`: escolhida se instalada, senão o automático de antes), espelhada em `mainAi()` no `app.js`. Usam a regra:
+  `chats:create` e `cel:pedirTarefa` (`index.js`, `cel.js`), `defaultTerminal`, botão rápido da barra de abas
+  (`quickClaude(skip, ai)`), seleção inicial do "Novo terminal". Campo em Ajustes → Assistentes de IA (`mainAiField`,
+  grava na hora). `validate.js` só aceita os 4 valores; o celular não pode mudar (fora de `REMOTE_SETTINGS`).
+  Com motor e IA principal ≠ Claude, o 1º terminal é a IA principal na pasta do projeto (o motor é do Claude).
+- **Testado:** `npm test` (744 de 745; a falha é a conhecida do `files.test.js`, identidade git global desta máquina).
+  Testes novos `test/unit/ai-main.test.js` e um caso no `cel.test.js`. App de dev oculto com dados de teste: Ajustes →
+  IA principal = Codex, botão virou "+ ◎ Codex" e abriu o Codex; Nova conversa gravou `engine = codex`.
+- **Pendente:** conferir no Windows real; a 1.1.0 (PR #5, branch ia-local) mexe nos mesmos Ajustes: ao juntar, manter os dois.
+- **Para a outra pessoa:** o ⚡ "sem permissões" continua só para o Claude.
+- **Mudou também (copiar/colar, relato de usuários):** o Electron 45.5 trocou a área de transferência do processo principal
+  pela assíncrona (`readText`/`writeText` → Promise, `read()`/`write()` com ClipboardItem; `readImage`/`writeImage`/
+  `availableFormats`/`readBuffer` não existem mais). Novo `app/main/clip.js` (adaptador das duas APIs); `attach:clipboard`,
+  `winClipImage`, `diag:report` e a vigia do plano B do recorte (`screen-shot.js`, `snapshot` assíncrono, uma leitura por
+  vez) passam por ele. Canais `clip:read`/`clip:write` (BLOCKED no celular). `terminals.js`: Ctrl+C/Ctrl+V do Windows e o
+  menu do botão direito (Copiar/Colar/Selecionar tudo) usam esses canais; colar via `term.paste` (respeita o modo de
+  colagem do programa); `macOptionClickForcesSelection`. Causa extra do Windows: `navigator.clipboard` pede permissão e o
+  nosso `setPermissionRequestHandler` só libera microfone.
+  **Testado:** `test/unit/clip.test.js` (6 casos); app de dev oculto com a área de transferência real do Mac: print colado
+  vira arquivo no terminal, Copiar e Colar pelo menu (o `echo` colado rodou). **Pendente:** Ctrl+C/Ctrl+V num Windows real.
+
 ## 2026-12-07 (1.1.0, branch ia-local) — Deckoso (Claude)
 - **Mudou:** botão "IA local" (BP-2026-12-04-001). Novos `app/main/tunnel.js` (ssh -L só 127.0.0.1), `localai.js`
   (ajustes, cliente HTTP só de saída, instalação do pi 1.8.0 + jiti 2.7.0 com sha512 fixo, rodando com
