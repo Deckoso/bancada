@@ -21,12 +21,16 @@
     ['bancada:claude', 'Claude (Anthropic)'],
     ['bancada:codex', 'Codex (ChatGPT), na pasta do projeto'],
     ['bancada:agy', 'Google (Antigravity), na pasta do projeto'],
+    ['bancada:local', 'IA local (servidor da sua rede), na pasta do projeto'],
     ['bancada:engine', 'Terminal na pasta do motor'],
     ['', 'Terminal na pasta do projeto'],
     ['npm run dev', 'npm run dev (na pasta do projeto)'],
   ];
   const AI_OF = { 'bancada:claude': 'claude', 'bancada:codex': 'codex', 'bancada:agy': 'google' };
-  const AI_ICON = { claude: '✳︎', codex: '◎', google: '✦' };
+  const AI_ICON = { claude: '✳︎', codex: '◎', google: '✦', local: '⌂' };
+  // 1.1 IA local: nome padrão do terminal (⌂ modelo padrão) e se o botão aparece (projeto com pasta + instalada e configurada)
+  const localName = () => `${AI_ICON.local} ${(S.localai && S.localai.model) || 'IA local'}`;
+  const canLocal = (p) => !!((p.paths || [])[0] && S.localai && S.localai.ready && window.LocalAIUI && window.LocalAIUI.available());
   // v0.9 github: o quadro 'Nuvem' vem logo depois do próximo passo
   const CARD_IDS = ['where', 'next', 'cloud', 'pending', 'prompts', 'notes', 'commands', 'sessions'];
 
@@ -735,7 +739,7 @@
       const pick = (id, zone = 'right') => { close(); placeTab(id, S.focusTerm, zone); };
       const add = async (t, zone) => {
         // v0.9 várias pastas: terminal novo da divisão também pergunta a pasta
-        if ((p.paths || []).length > 1 && (/^bancada:(claude|codex|agy)$/.test(t.startup || '') || t.cwd === p.paths[0])) { const f = await pickProjectFolder(p); if (f === undefined) return; if (f) t.cwd = f; }
+        if ((p.paths || []).length > 1 && (/^bancada:(claude|codex|agy|local)$/.test(t.startup || '') || t.cwd === p.paths[0])) { const f = await pickProjectFolder(p); if (f === undefined) return; if (f) t.cwd = f; }
         try { await B.terminals.save(t); } catch (e) { toast(e.message); return; } S.layout[p.id] = [...(S.layout[p.id] || []), t]; pick(t.id, zone); };
       const newClaude = (skip) => ({ id: newId(), project_id: p.id, name: skip ? 'claude ⚡' : 'claude', cwd: null, startup: 'bancada:claude', skip_perms: !!skip });
       const zone = h('select', { class: 'aurora-input sm' }, h('option', { value: 'right', text: 'à direita' }), h('option', { value: 'bottom', text: 'abaixo' }));
@@ -747,6 +751,7 @@
           canClaude(p) && !isBeginner() ? h('button', { class: 'park-opt', onclick: () => { if (confirmSkip()) add(newClaude(true), zone.value); } }, h('strong', { text: '+ ⚡ Claude sem permissões' }), h('span', { class: 'muted small', text: '--dangerously-skip-permissions' })) : null,
           (p.paths || [])[0] && S.aiInstalled.codex ? h('button', { class: 'park-opt', onclick: () => add({ id: newId(), project_id: p.id, name: 'codex', cwd: null, startup: 'bancada:codex' }, zone.value) }, h('strong', { text: '+ ◎ Codex' }), h('span', { class: 'muted small', text: 'ChatGPT, na pasta do projeto' })) : null,
           (p.paths || [])[0] && S.aiInstalled.google ? h('button', { class: 'park-opt', onclick: () => add({ id: newId(), project_id: p.id, name: 'google', cwd: null, startup: 'bancada:agy' }, zone.value) }, h('strong', { text: '+ ✦ Google' }), h('span', { class: 'muted small', text: 'Antigravity, na pasta do projeto' })) : null,
+          canLocal(p) ? h('button', { class: 'park-opt', onclick: () => add({ id: newId(), project_id: p.id, name: localName(), cwd: null, startup: 'bancada:local' }, zone.value) }, h('strong', { text: '+ ⌂ IA local' }), h('span', { class: 'muted small', text: 'IA do servidor da sua rede, na pasta do projeto' })) : null,
           (p.paths || [])[0] ? h('button', { class: 'park-opt', onclick: () => add({ id: newId(), project_id: p.id, name: 'terminal', cwd: p.paths[0], startup: null }, zone.value) }, h('strong', { text: '+ Terminal na pasta do projeto' })) : null),
         h('p', { class: 'muted small', text: 'Para pôr um terminal de OUTRO projeto ao lado: abra o projeto na barra lateral e arraste a aba dele para a borda do painel.' }),
         h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar')));
@@ -789,8 +794,8 @@
     modal((card, close) => {
       const name = h('input', { class: 'aurora-input', placeholder: 'nome (ex.: claude, dev, testes)', autofocus: true });
       const hasDir = !!(p.paths || [])[0];
-      const allowed = ([v]) => v === 'bancada:engine' ? !!eng : v === 'bancada:claude' ? canClaude(p) : AI_OF[v] ? hasDir : true;
-      const sel = h('select', { class: 'aurora-input' }, STARTUPS.filter(allowed).map(([v, l]) => h('option', { value: v, text: AI_OF[v] && !S.aiInstalled[AI_OF[v]] ? `${l} — não instalado` : l })));
+      const allowed = ([v]) => v === 'bancada:engine' ? !!eng : v === 'bancada:claude' ? canClaude(p) : v === 'bancada:local' ? hasDir && !!(window.LocalAIUI && window.LocalAIUI.available()) : AI_OF[v] ? hasDir : true;
+      const sel = h('select', { class: 'aurora-input' }, STARTUPS.filter(allowed).map(([v, l]) => h('option', { value: v, text: AI_OF[v] && !S.aiInstalled[AI_OF[v]] ? `${l} — não instalado` : v === 'bancada:local' && !S.localai.ready ? `${l} — não configurada` : l })));
       // v0.9 várias pastas: com mais de uma pasta no projeto, a pessoa escolhe em qual o terminal abre
       const multi = (p.paths || []).length > 1;
       const cwd = multi
@@ -810,9 +815,11 @@
             : `Abre o claude direto na pasta do projeto. Reabrir o app retoma a mesma conversa.`)
           : sel.value === 'bancada:codex' ? 'Abre o Codex (ChatGPT) na pasta do projeto.'
           : sel.value === 'bancada:agy' ? 'Abre a IA do Google (Antigravity CLI) na pasta do projeto.'
+          : sel.value === 'bancada:local' ? (S.localai.ready ? 'Abre a IA do servidor na pasta do projeto. A 1ª resposta pode levar 1–3 min (o servidor lê as instruções); as seguintes são rápidas.' : 'Configure em Ajustes → IA local (servidor).')
           : sel.value === 'bancada:engine' ? 'Shell na pasta do motor.' : '';
         const auto = { 'bancada:claude': 'claude', 'bancada:codex': 'codex', 'bancada:agy': 'google', 'bancada:engine': 'motor' };
-        if (!name.value || ['claude', 'codex', 'google', 'motor', 'terminal'].includes(name.value)) name.value = auto[sel.value] || 'terminal';
+        auto['bancada:local'] = localName();
+        if (!name.value || ['claude', 'codex', 'google', 'motor', 'terminal'].includes(name.value) || name.value.startsWith(`${AI_ICON.local} `)) name.value = auto[sel.value] || 'terminal';
       };
       sel.addEventListener('change', sync); sync();
       const ok = async () => {
