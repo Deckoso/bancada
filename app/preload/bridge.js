@@ -85,6 +85,7 @@ contextBridge.exposeInMainWorld('bancada', {
   git: { status: call('git:status'), diff: call('git:diff'), commit: call('git:commit') },
   changes: { summary: call('changes:summary'), onSummary: on('changes:summary') },   // v1.0 diff
   attach: { clipboard: call('attach:clipboard'), image: call('attach:image') },
+  clip: { read: call('clip:read'), write: call('clip:write') },   // 1.0.5 copiar/colar
   // v0.9 recorte: o recorte cai direto no terminal; só resta o Desfazer (send/cancel da prévia saíram)
   shot: { screen: call('shot:screen'), undo: call('shot:undo'), abort: call('shot:abort'), status: call('shot:status') },
   voice: { status: call('voice:status'), download: call('voice:download'), cancel: call('voice:cancel'), setModel: call('voice:setModel'),

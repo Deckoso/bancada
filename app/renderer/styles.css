@@ -887,3 +887,11 @@ body.remote #btn-new-chat { display: none; }
 .orq-card-part { display: flex; flex-direction: column; gap: 4px; }
 .orq-card-row { display: flex; align-items: center; gap: 6px; }
 .orq-card-row .ask-geral { flex: 1; }
+
+/* 1.0.5 copiar/colar: menu do botão direito no terminal */
+.term-menu { position: fixed; z-index: 70; min-width: 200px; max-width: 280px; background: var(--surface); border: 1px solid var(--stroke); border-radius: 10px;
+  box-shadow: var(--shadow-lg); padding: 5px; display: flex; flex-direction: column; }
+.term-menu-item { all: unset; padding: 7px 10px; border-radius: 6px; font-size: 13px; color: var(--txt); cursor: pointer; white-space: pre; }
+.term-menu-item:hover:not(:disabled), .term-menu-item:focus-visible { background: color-mix(in srgb, var(--neon) 18%, transparent); }
+.term-menu-item:disabled { color: var(--dim); cursor: default; opacity: .55; }
+.term-menu-tip { margin: 4px 6px 2px; padding-top: 6px; border-top: 1px solid var(--stroke); font-size: 11.5px; line-height: 1.35; color: var(--dim); }

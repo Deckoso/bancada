@@ -89,7 +89,8 @@
   function makeTerm() {
     const term = new window.Terminal({
       fontFamily: FONT, fontSize: 13, lineHeight: 1, letterSpacing: 0,
-      cursorBlink: true, scrollback: SCROLLBACK, allowProposedApi: true, theme: THEME, macOptionIsMeta: true, windowsPty: WIN ? { backend: 'conpty' } : undefined,
+      cursorBlink: true, scrollback: SCROLLBACK, allowProposedApi: true, theme: THEME, macOptionIsMeta: true, macOptionClickForcesSelection: true,   // 1.0.5: Option+arrastar seleciona mesmo com a IA usando o mouse
+      windowsPty: WIN ? { backend: 'conpty' } : undefined,
       drawBoldTextInBrightColors: false,
       // links OSC 8 (o Claude Code manda com FORCE_HYPERLINK=1): http → Safari; file:// → mesmo tratamento dos caminhos
       linkHandler: { allowNonHttpProtocols: true, activate: (e, uri) => { if (/^https?:/i.test(uri)) openUrl(uri); else if (/^file:\/\//i.test(uri)) { try { const u = new URL(uri); if (u.hostname) return; let p = decodeURIComponent(u.pathname); if (WIN) p = p.replace(/^\/([A-Za-z]:)/, '$1').replace(/\//g, '\\'); if (/^[\\/]{2}/.test(p)) return; openPath({ abs: p }); } catch {} } } },
@@ -224,17 +225,64 @@
     window.bancada.pty.paste(id, text).then(() => focus(id)).catch(() => {});
   }
 
+  // 1.0.5 copiar/colar: pelo processo principal (window.bancada.clip). O navigator.clipboard pede permissão ao Chromium, que
+  // a Bancada nega (só o microfone passa): no Windows o Ctrl+C não copiava nada. Colar usa term.paste, que respeita o modo de
+  // colagem do programa (bracketed paste só quando ele pediu) e troca \n por \r. Imagem sem texto: mesmo caminho do ⌘V.
+  const clipApi = () => (!window.__REMOTE && window.bancada && window.bancada.clip) || null;
+  function copySel(term) {
+    const sel = term.getSelection(); if (!sel) return false;
+    const api = clipApi();
+    (api ? api.write(sel) : navigator.clipboard.writeText(sel)).then(() => window.UI && window.UI.toast('Copiado'), () => window.UI && window.UI.toast('Não consegui copiar'));
+    return true;
+  }
+  async function pasteClip(t) {
+    const api = clipApi(); if (!api) return;
+    if (!t.alive) { window.UI.toast('Este terminal não está rodando'); return; }
+    let r; try { r = await api.read(); } catch (e) { window.UI.toast('Não consegui ler a área de transferência'); return; }
+    if (r.big) { window.UI.toast('Texto grande demais para colar (máx. 1 MB)'); return; }
+    if (r.text) { t.term.paste(r.text); t.term.focus(); return; }
+    if (r.image) { window.bancada.attach.clipboard(t.id).catch(er => window.UI.toast(String(er.message).replace(/^\[[A-Z_]+\]\s*/, ''))); return; }
+    window.UI.toast('A área de transferência está vazia');
+  }
+  // botão direito no terminal: Copiar / Colar / Selecionar tudo (+ dica para quando arrastar não seleciona)
+  let menuEl = null;
+  function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; } }
+  function termMenu(t, e) {
+    e.preventDefault(); closeMenu();
+    const has = t.term.hasSelection();
+    const item = (label, fn, off) => { const b = document.createElement('button'); b.className = 'term-menu-item'; b.textContent = label; b.disabled = !!off; b.addEventListener('click', () => { closeMenu(); fn(); }); return b; };
+    menuEl = document.createElement('div'); menuEl.className = 'term-menu'; menuEl.setAttribute('role', 'menu');
+    menuEl.append(
+      item(`Copiar${WIN ? '   Ctrl+C' : '   ⌘C'}`, () => { copySel(t.term); t.term.clearSelection(); t.term.focus(); }, !has),
+      item(`Colar${WIN ? '   Ctrl+V' : '   ⌘V'}`, () => pasteClip(t)),
+      item('Selecionar tudo', () => t.term.selectAll()));
+    const tip = document.createElement('p'); tip.className = 'term-menu-tip';
+    tip.textContent = `Arrastar não seleciona? A IA está usando o mouse: segure ${WIN ? 'Shift' : 'Option (⌥)'} enquanto arrasta.`;
+    menuEl.append(tip);
+    document.body.appendChild(menuEl);
+    const w = menuEl.offsetWidth, hh = menuEl.offsetHeight;
+    menuEl.style.left = Math.min(e.clientX, window.innerWidth - w - 8) + 'px';
+    menuEl.style.top = Math.min(e.clientY, window.innerHeight - hh - 8) + 'px';
+  }
+  document.addEventListener('mousedown', (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); }, true);
+  window.addEventListener('blur', closeMenu);
+
   // Windows: Ctrl+C copia se há seleção (senão interrompe, como sempre); Ctrl+V e Ctrl+Shift+V colam (o navegador cola,
   // e a colagem de imagem passa pelo mesmo caminho do Mac); Ctrl+Shift+C copia. Ctrl+1…5 e Ctrl+Shift+T/J/F/\\ ficam
   // com o app — Ctrl+T, Ctrl+J, Ctrl+F e Ctrl+R sozinhos continuam do terminal (o Claude usa).
-  function winKey(term, e) {
+  function winKey(t, e) {
+    const term = t.term;
     if (e.type !== 'keydown' || !e.ctrlKey || e.altKey) return true;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (k === 'c' && (e.shiftKey || term.hasSelection())) {
-      const sel = term.getSelection(); if (sel) navigator.clipboard.writeText(sel).catch(() => {});
+      copySel(term);
       term.clearSelection(); e.preventDefault(); return false;
     }
-    if (k === 'v') return false;                                  // deixa o navegador colar (evento paste)
+    if (k === 'v') {                                              // 1.0.5: cola pelo processo principal (texto ou imagem)
+      if (clipApi()) { e.preventDefault(); pasteClip(t); }
+      return false;                                               // celular: o navegador cola (evento paste)
+    }
     if (!e.shiftKey && ['1', '2', '3', '4', '5'].includes(k)) return false;
     if (e.shiftKey && ['m', 'r'].includes(k)) return false;       // v0.8: voz e recorte de tela (o app trata)
     if (e.shiftKey && ['t', 'j', 'f', '\\', '|', 'k'].includes(k)) {
@@ -264,7 +312,7 @@
       });
       // ⌘K limpa; o resto dos atalhos com ⌘ fica com o app
       term.attachCustomKeyEventHandler((e) => {
-        if (WIN) return winKey(term, e);
+        if (WIN) return winKey(t, e);
         if (e.type === 'keydown' && e.metaKey && e.key === 'k') { term.clear(); return false; }
         if (e.metaKey && ['1', '2', '3', '4', '5', 't', 'j', 'f', '\\'].includes(e.key)) return false;
         if (e.metaKey && e.shiftKey && ['m', 'r'].includes(e.key.toLowerCase())) return false;   // v0.8: voz e recorte
@@ -274,6 +322,7 @@
       // clicar no terminal também é "estou usando aqui": retoma o tamanho (o foco não dispara se já estava focado)
       el.addEventListener('mousedown', () => { if (t.stale) fitOne(t, true); });
       bindInputs(t);
+      if (!window.__REMOTE) el.addEventListener('contextmenu', (e) => termMenu(t, e));   // 1.0.5
     } else if (container && t.el.parentElement !== container) {
       container.appendChild(t.el);
     }

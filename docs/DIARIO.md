@@ -29,6 +29,16 @@ Formato:
   IA principal = Codex, botão virou "+ ◎ Codex" e abriu o Codex; Nova conversa gravou `engine = codex`.
 - **Pendente:** conferir no Windows real; a 1.1.0 (PR #5, branch ia-local) mexe nos mesmos Ajustes: ao juntar, manter os dois.
 - **Para a outra pessoa:** o ⚡ "sem permissões" continua só para o Claude.
+- **Mudou também (copiar/colar, relato de usuários):** o Electron 45.5 trocou a área de transferência do processo principal
+  pela assíncrona (`readText`/`writeText` → Promise, `read()`/`write()` com ClipboardItem; `readImage`/`writeImage`/
+  `availableFormats`/`readBuffer` não existem mais). Novo `app/main/clip.js` (adaptador das duas APIs); `attach:clipboard`,
+  `winClipImage`, `diag:report` e a vigia do plano B do recorte (`screen-shot.js`, `snapshot` assíncrono, uma leitura por
+  vez) passam por ele. Canais `clip:read`/`clip:write` (BLOCKED no celular). `terminals.js`: Ctrl+C/Ctrl+V do Windows e o
+  menu do botão direito (Copiar/Colar/Selecionar tudo) usam esses canais; colar via `term.paste` (respeita o modo de
+  colagem do programa); `macOptionClickForcesSelection`. Causa extra do Windows: `navigator.clipboard` pede permissão e o
+  nosso `setPermissionRequestHandler` só libera microfone.
+  **Testado:** `test/unit/clip.test.js` (6 casos); app de dev oculto com a área de transferência real do Mac: print colado
+  vira arquivo no terminal, Copiar e Colar pelo menu (o `echo` colado rodou). **Pendente:** Ctrl+C/Ctrl+V num Windows real.
 
 ## 2026-12-04 (1.0.4) — Deckoso (Claude)
 - **Mudou:** (1) Codex no Windows: `platform.js` `aiCandidates` + `aiBinDirsWin` com `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`
