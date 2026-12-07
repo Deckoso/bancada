@@ -94,3 +94,20 @@ test('nome com espaço e acento; repositório com filtro clean fica pausado (o a
   assert.throws(() => ck.snapshot(root), e => e.code === 'GIT_PAUSED');
   assert.equal(fs.existsSync(mark), false);
 });
+
+test('projeto dentro de um repositório maior: o Desfazer só mexe na pasta do projeto', () => {
+  const { root, g, w, r } = repo();
+  w('proj/a.txt', 'a1'); w('vizinho/b.txt', 'b1'); g('add', '.'); g('commit', '-q', '-m', 'dois projetos');
+  const ck = new Checkpoints();
+  const proj = path.join(root, 'proj');
+  ck.snapshot(proj);
+  w('proj/a.txt', 'a2'); w('proj/novo.txt', 'n');
+  w('vizinho/b.txt', 'b2'); w('vizinho/outro.txt', 'o');   // trabalho de outra pessoa/IA na pasta vizinha
+  const d = ck.diff(proj);
+  assert.deepEqual(d.files.map(f => f.path).sort(), ['proj/a.txt', 'proj/novo.txt']);
+  ck.restore(proj);
+  assert.equal(r('proj/a.txt'), 'a1');
+  assert.equal(fs.existsSync(path.join(root, 'proj', 'novo.txt')), false);
+  assert.equal(r('vizinho/b.txt'), 'b2', 'pasta vizinha intocada');
+  assert.equal(r('vizinho/outro.txt'), 'o');
+});

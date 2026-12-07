@@ -55,7 +55,7 @@ class Checkpoints {
   }
 
   // árvore do estado atual (sem criar ref), usando uma cópia do índice real (rápido: aproveita o cache de stat)
-  treeNow(top) {
+  treeNow(top, scope = '.') {
     const real = this.git(top, ['rev-parse', '--git-path', 'index']);
     const realAbs = path.isAbsolute(real) ? real : path.join(top, real);
     const tmp = path.join(os.tmpdir(), `bancada-idx-${process.pid}-${crypto.randomBytes(6).toString('hex')}`);
@@ -64,9 +64,19 @@ class Checkpoints {
       // "no mesmo segundo e do mesmo tamanho" (racy git). Com a data nova da cópia, essa mudança passava batida.
       if (fs.existsSync(realAbs)) { const st = fs.statSync(realAbs); fs.copyFileSync(realAbs, tmp); fs.utimesSync(tmp, st.atime, st.mtime); }
       const env = { GIT_INDEX_FILE: tmp };
-      this.git(top, ['add', '-A', '--', '.'], { env });
+      this.git(top, ['add', '-A', '--', scope], { env });
       return this.git(top, ['write-tree'], { env });
     } finally { try { fs.unlinkSync(tmp); } catch {} try { fs.unlinkSync(tmp + '.lock'); } catch {} }
+  }
+
+  // a foto e o Desfazer valem só para a pasta do projeto, mesmo quando o repositório começa acima dela
+  // (projeto dentro de um repositório maior: o Desfazer nunca mexe nas outras pastas do repositório)
+  scope(top, dir) {
+    let real; try { real = fs.realpathSync(dir); } catch { real = path.resolve(dir); }
+    const topReal = fs.realpathSync(top);
+    const rel = path.relative(topReal, real);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) throw err('pasta fora do repositório', 'INVALID');
+    return rel ? rel.split(path.sep).join('/') : '.';
   }
 
   head(top) { try { return this.git(top, ['rev-parse', '--verify', '-q', 'HEAD^{commit}']); } catch { return null; } }
@@ -84,7 +94,7 @@ class Checkpoints {
   snapshot(dir, label = 'antes do pedido') {
     const top = this.top(dir);
     if (!top) return { git: false };
-    const tree = this.treeNow(top);
+    const tree = this.treeNow(top, this.scope(top, dir));
     const last = this.list(top)[0];
     if (last && last.tree === tree) return { git: true, ref: last.ref, at: last.at, same: true };
     const parent = this.head(top);
@@ -112,8 +122,9 @@ class Checkpoints {
     const top = this.top(dir);
     if (!top) return { git: false, files: [] };
     const c = this.resolve(top, ref);
-    const now = this.treeNow(top);
-    const raw = this.git(top, ['diff-tree', '-r', '-z', '--no-renames', '--name-status', c.tree, now], { buffer: true }).toString('utf8');
+    const sc = this.scope(top, dir);
+    const now = this.treeNow(top, sc);
+    const raw = this.git(top, ['diff-tree', '-r', '-z', '--no-renames', '--name-status', c.tree, now, '--', sc], { buffer: true }).toString('utf8');
     const parts = raw.split('\0').filter(Boolean);
     const files = [];
     for (let i = 0; i + 1 < parts.length && files.length < MAX_LIST; i += 2) {
@@ -127,13 +138,14 @@ class Checkpoints {
     const top = this.top(dir);
     if (!top) throw err('pasta sem git: não há ponto de volta', 'INVALID');
     const c = this.resolve(top, ref);
-    const before = this.snapshot(top, 'antes de desfazer');   // dá para refazer
-    const now = this.treeNow(top);
-    const raw = this.git(top, ['diff-tree', '-r', '-z', '--no-renames', '--name-status', c.tree, now], { buffer: true }).toString('utf8');
+    const sc = this.scope(top, dir);
+    const before = this.snapshot(dir, 'antes de desfazer');   // dá para refazer
+    const now = this.treeNow(top, sc);
+    const raw = this.git(top, ['diff-tree', '-r', '-z', '--no-renames', '--name-status', c.tree, now, '--', sc], { buffer: true }).toString('utf8');
     const parts = raw.split('\0').filter(Boolean);
     const toDelete = []; const toRestore = [];
     for (let i = 0; i + 1 < parts.length; i += 2) (parts[i][0] === 'A' ? toDelete : toRestore).push(parts[i + 1]);
-    const rootReal = fs.realpathSync(top);
+    const rootReal = fs.realpathSync(path.join(top, sc));   // apagar só dentro da pasta do projeto
     for (const rel of toDelete) {
       const abs = path.resolve(top, rel);
       let parentReal; try { parentReal = fs.realpathSync(path.dirname(abs)); } catch { continue; }
