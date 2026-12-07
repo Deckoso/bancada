@@ -60,7 +60,9 @@ class Checkpoints {
     const realAbs = path.isAbsolute(real) ? real : path.join(top, real);
     const tmp = path.join(os.tmpdir(), `bancada-idx-${process.pid}-${crypto.randomBytes(6).toString('hex')}`);
     try {
-      if (fs.existsSync(realAbs)) fs.copyFileSync(realAbs, tmp);
+      // a cópia mantém a data do índice real: o git compara a data de cada arquivo com a do índice para achar mudança
+      // "no mesmo segundo e do mesmo tamanho" (racy git). Com a data nova da cópia, essa mudança passava batida.
+      if (fs.existsSync(realAbs)) { const st = fs.statSync(realAbs); fs.copyFileSync(realAbs, tmp); fs.utimesSync(tmp, st.atime, st.mtime); }
       const env = { GIT_INDEX_FILE: tmp };
       this.git(top, ['add', '-A', '--', '.'], { env });
       return this.git(top, ['write-tree'], { env });
