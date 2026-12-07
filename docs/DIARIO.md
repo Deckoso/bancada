@@ -17,6 +17,19 @@ Formato:
 
 ---
 
+## 2026-12-07 (1.0.5, branch ia-principal) — Deckoso (Claude)
+- **Mudou:** ajuste "IA principal" (`ai_main`: auto | claude | codex | google). Regra única em `app/main/ai-main.js`
+  (`pickMain`: escolhida se instalada, senão o automático de antes), espelhada em `mainAi()` no `app.js`. Usam a regra:
+  `chats:create` e `cel:pedirTarefa` (`index.js`, `cel.js`), `defaultTerminal`, botão rápido da barra de abas
+  (`quickClaude(skip, ai)`), seleção inicial do "Novo terminal". Campo em Ajustes → Assistentes de IA (`mainAiField`,
+  grava na hora). `validate.js` só aceita os 4 valores; o celular não pode mudar (fora de `REMOTE_SETTINGS`).
+  Com motor e IA principal ≠ Claude, o 1º terminal é a IA principal na pasta do projeto (o motor é do Claude).
+- **Testado:** `npm test` (744 de 745; a falha é a conhecida do `files.test.js`, identidade git global desta máquina).
+  Testes novos `test/unit/ai-main.test.js` e um caso no `cel.test.js`. App de dev oculto com dados de teste: Ajustes →
+  IA principal = Codex, botão virou "+ ◎ Codex" e abriu o Codex; Nova conversa gravou `engine = codex`.
+- **Pendente:** conferir no Windows real; a 1.1.0 (PR #5, branch ia-local) mexe nos mesmos Ajustes: ao juntar, manter os dois.
+- **Para a outra pessoa:** o ⚡ "sem permissões" continua só para o Claude.
+
 ## 2026-12-04 (1.0.4) — Deckoso (Claude)
 - **Mudou:** (1) Codex no Windows: `platform.js` `aiCandidates` + `aiBinDirsWin` com `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`
   (lugar do `install.ps1` oficial, conferido no script: `$defaultVisibleBinDir`) e `CODEX_INSTALL_DIR`; `ai-tools.js` `envPath`

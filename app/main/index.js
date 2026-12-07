@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const { open, uid, CHAT_PROJECT } = require('./db');   // v0.9 conversa: CHAT_PROJECT
 const { PtyManager } = require('./pty-manager');
+const aiMain = require('./ai-main');   // 1.0.5: IA principal
 const { importPromptPad } = require('./import-promptpad');
 const { discoverProjects } = require('./discover');
 const { SessionReader } = require('./sessions/reader');
@@ -609,10 +610,11 @@ function registerIpc() {
   // ---- v1.0 dash (fim) ----
   // v0.9 conversa: Conversa Simples (a lista vale no celular; criar é só do computador)
   handle('chats:list', () => chats.list());
+  const mainAi = () => aiMain.pickMain(store.kvGet('ai_main', 'auto'), (id) => !!ai.find(id));   // 1.0.5
   handle('chats:create', (o) => {
     const asked = o && typeof o.engine === 'string' ? o.engine : '';
-    // IA padrão = a do resto do app: Claude, senão Codex, senão Google (o que estiver instalado)
-    const engine = ['claude', 'codex', 'agy'].includes(asked) ? asked : (ai.find('claude') || (!ai.find('codex') && !ai.find('google'))) ? 'claude' : ai.find('codex') ? 'codex' : 'agy';
+    // 1.0.5: IA padrão = a IA principal escolhida em Ajustes (automático: Claude, senão Codex, senão Google)
+    const engine = ['claude', 'codex', 'agy'].includes(asked) ? asked : aiMain.CHAT_ENGINE[mainAi()];
     return chats.create({ engine });
   });
   // v0.9 conversa (fim)
@@ -622,7 +624,8 @@ function registerIpc() {
     newId: () => 't' + Math.random().toString(36).slice(2, 12),
     level: () => levelState((k, d) => store.kvGet(k, d)).level,
     chatTerminals: () => store.listTerminals(CHAT_PROJECT),
-    createChat: () => { const engine = ai.find('claude') || (!ai.find('codex') && !ai.find('google')) ? 'claude' : ai.find('codex') ? 'codex' : 'agy'; return chats.create({ engine }).terminal; },
+    createChat: () => chats.create({ engine: aiMain.CHAT_ENGINE[mainAi()] }).terminal,
+    mainAi: () => mainAi(),   // 1.0.5: terminal novo do projeto abre com a IA principal
     startPty: (row) => handlers.get('pty:create')({ id: row.id, projectId: row.project_id, name: row.name }),
   }));
   // v1.0 cel (E10): Checagem do computador (macOS 13+, Command Line Tools) e o botão que abre o instalador OFICIAL da Apple
@@ -925,6 +928,7 @@ function registerIpc() {
     theme: store.kvGet('theme', 'system'),
     onboarded: store.kvGet('onboarded', false),
     claude_skip_default: store.kvGet('claude_skip_default', false),
+    ai_main: store.kvGet('ai_main', 'auto'),   // 1.0.5: IA principal (auto | claude | codex | google)
     mac_perm_notice_ok: store.kvGet('mac_perm_notice_ok', false),
     shot_native: store.kvGet('shot_native', false),   // v0.9 recorte
     alert_sound: store.kvGet('alert_sound', false), login_item: store.kvGet('login_item', false),   // v1.0 perm: som na repetição do aviso · abrir ao ligar

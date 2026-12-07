@@ -3,6 +3,14 @@
 Versões mais novas no topo. Os arquivos de cada versão ficam na página de
 [versões (Releases)](https://github.com/Deckoso/bancada/releases), com o `SHA256SUMS.txt` para conferir.
 
+## 1.0.5
+
+- **Escolha a sua IA principal.** Em Ajustes → Assistentes de IA há o campo **IA principal**: Automático (como antes:
+  Claude, senão a que estiver instalada), Claude, Codex ou Google. Vale na hora para a **Nova conversa**, o primeiro
+  terminal de cada projeto, o botão rápido da barra de abas (vira "+ ◎ Codex" ou "+ ✦ Google"), o diálogo "Novo terminal"
+  (já vem nela) e o "Pedir tarefa" do celular. Se a IA escolhida ainda não estiver instalada, a Bancada avisa e usa o
+  automático até você instalar. O celular não muda esse ajuste.
+
 ## 1.0.4
 
 - **Codex instala no Windows.** O instalador oficial da OpenAI põe o Codex em
