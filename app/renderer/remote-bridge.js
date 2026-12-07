@@ -93,6 +93,8 @@
     perm: { list: call('perm:list'), answer: call('perm:answer'), onChanged: on('perm:changed') },
     // v0.9 codex
     codex: { state: call('codex:state'), onChanged: on('codex:changed') },
+    // IA local: o celular não configura nem desfaz (canais bloqueados no Mac); a tela só vê que não há nada
+    localai: null,
     // v0.9 sinais: no celular só se lê a opção
     sinais: { openingContext: call('sinais:openingContext'), setOpeningContext: null },
     asks: { list: call('asks:list'), answer: call('asks:answer'), answerLocal: null, dismiss: call('asks:dismiss'), onChanged: on('asks:changed') },

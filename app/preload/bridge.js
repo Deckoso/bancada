@@ -57,6 +57,9 @@ contextBridge.exposeInMainWorld('bancada', {
   perm: { list: call('perm:list'), answer: call('perm:answer'), onChanged: on('perm:changed') },
   // v0.9 codex
   codex: { state: call('codex:state'), onChanged: on('codex:changed') },
+  // 1.1 IA local (servidor da rede): ajustes, teste, instalação do pi, ponto de volta e Desfazer
+  localai: { get: call('localai:get'), set: call('localai:set'), test: call('localai:test'), install: call('localai:install'), busy: call('localai:busy'),
+    checkpoints: call('localai:checkpoints'), undoPreview: call('localai:undoPreview'), undo: call('localai:undo'), protect: call('localai:protect'), onTunnel: on('localai:tunnel') },
   // v0.9 sinais
   sinais: { openingContext: call('sinais:openingContext'), setOpeningContext: call('sinais:setOpeningContext') },
   // v1.0 dash: painel de Produção
