@@ -95,3 +95,21 @@ jobs:
           cat "$d/out/smoke-security.json" || { echo "o app não chegou ao smoke"; cat "$d/app.log"; exit 1; }
           node -e "const s=require(process.argv[1]); const bad=[]; if(s.contextIsolation!==true)bad.push('contextIsolation'); if(s.sandbox!==true)bad.push('sandbox'); if(s.nodeIntegration!==false)bad.push('nodeIntegration'); if(s.webSecurity!==true)bad.push('webSecurity'); if(s.probe.require!=='undefined'||s.probe.process!=='undefined')bad.push('require/process visíveis'); if(bad.length){console.error('smoke: '+bad.join(', '));process.exit(1)} console.log('smoke ok; erros da página:', JSON.stringify(s.probe.errors))" "$d/out/smoke-security.json"
           powershell -NoProfile -Command "Stop-Process -Name Bancada -Force -ErrorAction SilentlyContinue" || true
+      # 1.0.5 copiar/colar: no app EMPACOTADO, com a área de transferência real do Windows. Print na área de transferência →
+      # colar imagem vira arquivo no terminal; Selecionar tudo (menu do botão direito) + Ctrl+C copia; Ctrl+V cola e o
+      # comando colado roda no terminal. Reprova o job se qualquer um falhar.
+      - name: copiar e colar no terminal (app empacotado, área de transferência real do Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 8
+        run: |
+          app="dist-ci/win-unpacked"
+          d="$RUNNER_TEMP/clip"; rm -rf "$d"; mkdir -p "$d/out" "$d/data"
+          powershell -NoProfile -Sta -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b = New-Object System.Drawing.Bitmap 64,48; \$g = [System.Drawing.Graphics]::FromImage(\$b); \$g.Clear([System.Drawing.Color]::MediumPurple); [System.Windows.Forms.Clipboard]::SetImage(\$b); 'imagem na área de transferência'"
+          export BANCADA_SMOKE="$(cygpath -w "$d/out")" BANCADA_DATA_DIR="$(cygpath -w "$d/data")" BANCADA_HIDDEN=1
+          export BANCADA_SMOKE_STEPS_FILE="$(cygpath -w "$PWD/test/windows-ci/smoke/clip-steps.txt")"
+          "$app/Bancada.exe" > "$d/app.log" 2>&1 &
+          for i in $(seq 1 90); do [ -f "$d/out/smoke-log.json" ] && break; sleep 2; done
+          cat "$d/out/smoke-log.json" || { echo "o app não terminou os passos"; cat "$d/app.log"; exit 1; }
+          cat "$d/out/smoke-errors.txt" 2>/dev/null || true
+          node test/windows-ci/smoke/clip-check.js "$d/out/smoke-log.json"
+          powershell -NoProfile -Command "Stop-Process -Name Bancada -Force -ErrorAction SilentlyContinue" || true
