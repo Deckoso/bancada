@@ -256,10 +256,12 @@ class LocalAI {
     return agentDir;
   }
 
-  focusText(project, dir) {
+  focusText(project, dir, { bash = false } = {}) {
     return [
       `Você trabalha no projeto "${String(project.name || '').slice(0, 80)}", na pasta ${dir}.`,
       'Responda sempre em português do Brasil.',
+      // prova 07/12: sem bash e com "rode para testar" no pedido, o modelo entrava em laço reescrevendo arquivos até o limite
+      ...(bash ? [] : ['Você NÃO consegue rodar comandos nem programas aqui: só ler, criar e editar arquivos. Se o pedido mandar rodar ou testar, não tente: termine o código e diga em uma linha qual comando a pessoa deve rodar para testar.']),
       'Só crie ou altere os arquivos que o pedido precisa. Nunca sobrescreva um arquivo que já existe só para testar: para testar, crie um arquivo novo com nome próprio.',
       'Antes de editar um arquivo que já existe, leia esse arquivo.',
       'Ao terminar, diga em 1 a 3 frases o que mudou e em quais arquivos. Não invente números: se não contou, não diga.',
@@ -283,9 +285,10 @@ class LocalAI {
     const agentDir = this.writeModels(base, models, chosen);
     const focusDir = path.join(this.dataDir, 'foco'); fs.mkdirSync(focusDir, { recursive: true, mode: 0o700 });
     const focusFile = path.join(focusDir, `${terminal.id}.md`);
-    fs.writeFileSync(focusFile, this.focusText(project, projDir), { mode: 0o600 });
+    
     const guard = this.guardDir();
     const tools = level === 'intermediario' ? 'read,edit,write,bash' : 'read,edit,write';   // D-10: iniciante sem bash
+    fs.writeFileSync(focusFile, this.focusText(project, projDir, { bash: level === 'intermediario' }), { mode: 0o600 });
     // variáveis vão pelo ambiente do pty (extraEnv), não pela linha de comando: caminhos com espaço ("Application Support")
     const env = { PI_CODING_AGENT_DIR: agentDir, BANCADA_PI_MAX_TURNS: String(c.maxTurns), BANCADA_PI_ROOT: projDir };
     if (eventsDir) env.BANCADA_EVENTS_DIR = eventsDir;
