@@ -17,6 +17,25 @@ Formato:
 
 ---
 
+## 2026-12-07 (1.1.0, branch ia-local) — Deckoso (Claude)
+- **Mudou:** botão "IA local" (BP-2026-12-04-001). Novos `app/main/tunnel.js` (ssh -L só 127.0.0.1), `localai.js`
+  (ajustes, cliente HTTP só de saída, instalação do pi 1.8.0 + jiti 2.7.0 com sha512 fixo, rodando com
+  `ELECTRON_RUN_AS_NODE`), `checkpoint.js` (ponto de volta em `refs/bancada/ia-local/*` com índice temporário; Desfazer
+  limitado à pasta do projeto; hooks do git desligados; pathspec literal), `pi-guarda.js` (extensão do pi: ponto de volta
+  antes de cada pedido, bloqueia escrita fora do projeto/`.git`/`.pi`/`~`/`@`/`file:`/link, limite de passos, estados
+  no mesmo `events/<id>.log` do hook do Claude). `index.js`: ramo `bancada:local[:modelo]` no `pty:create`, canais
+  `localai:*` (todos BLOCKED em `remote.js`), túnel solto no `pty:exit`/`kill`/quit. Tela: `localai-ui.js`, Ajustes,
+  "+ ⌂ IA local", faixa do terminal com Desfazer. Guia `docs/IA-LOCAL.md`. `platform.js`: `sshBin`/`tarBin`.
+- **Testado:** `npm test` (759 de 760; a falha é o `files.test.js` "mudanças…", que depende de identidade git global e já
+  falhava no `main` desta máquina). Prova real contra um servidor llama-swap pelo túnel: instala em 2 s, cria arquivo
+  em 21–39 s, Desfazer volta tudo e o `git status` fica limpo. App de dev oculto com dados temporários: prints dos Ajustes,
+  da faixa e do diálogo do Desfazer. Revisão de segurança independente: 10 achados, todos corrigidos com teste
+  (C1 guarda contornável com `~`, C3 Desfazer fora do projeto, C4 hooks do git, C5 extensões `.pi` do projeto…).
+- **Pendente:** Windows com servidor real; o aviso "fd/ripgrep not found" do pi aparece em inglês ao abrir (inofensivo:
+  essas ferramentas não estão ligadas); `pentest --quick` formal da ATHENA.
+- **Para a outra pessoa:** **pedir revisão de segurança** (mexe em arquivos do projeto, git e processos externos). A
+  IA local nunca vai para a Conversa Simples nem para o orquestrador.
+
 ## 2026-12-04 (1.0.4) — Deckoso (Claude)
 - **Mudou:** (1) Codex no Windows: `platform.js` `aiCandidates` + `aiBinDirsWin` com `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`
   (lugar do `install.ps1` oficial, conferido no script: `$defaultVisibleBinDir`) e `CODEX_INSTALL_DIR`; `ai-tools.js` `envPath`

@@ -3,6 +3,23 @@
 Versões mais novas no topo. Os arquivos de cada versão ficam na página de
 [versões (Releases)](https://github.com/Deckoso/bancada/releases), com o `SHA256SUMS.txt` para conferir.
 
+## 1.1.0
+
+- **Botão "IA local": a IA de um servidor da sua rede grava direto no projeto.** Em vez de copiar e colar código do chat
+  do servidor, o "+ ⌂ IA local" abre um agente de código (o pi) que lê e escreve os arquivos na pasta do projeto. A
+  conexão é por **túnel SSH**: nada fica aberto na rede, e entra só quem tem a chave SSH. Configure em **Ajustes → IA
+  local (servidor)**: Instalar (sem precisar de Node; a Bancada baixa o pi e confere o hash), Testar (mostra os
+  modelos e se o servidor está livre), modelo padrão e limite de passos. Guia do servidor em `docs/IA-LOCAL.md`.
+- **Rede de segurança:** antes de cada pedido, a Bancada guarda um **ponto de volta** invisível, sem mexer no seu git
+  (índice, branch, stash e status ficam iguais). O botão **"Desfazer o que a IA local fez"** mostra antes quais arquivos
+  voltam, quais são apagados e quais são recriados, e também guarda o estado de agora, para dar para refazer. A IA só
+  grava dentro da pasta do projeto (fora de `.git` e `.pi`), para no limite de passos e, no nível iniciante, não roda
+  comandos. Pasta sem git ganha o botão "Proteger com git" (só quando você clica).
+- **Avisos na faixa do terminal:** túnel conectado/caiu (religa sozinho), "outra pessoa está usando a IA agora" e "a
+  1ª resposta pode levar 1–3 min; as seguintes são rápidas".
+- Fora desta versão: a Conversa Simples e o "Dividir em tarefas" continuam só com Claude/Codex/Google. No Windows a
+  IA local foi testada só em teste automático, sem um servidor real.
+
 ## 1.0.4
 
 - **Codex instala no Windows.** O instalador oficial da OpenAI põe o Codex em
