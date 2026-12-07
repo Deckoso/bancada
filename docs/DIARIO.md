@@ -17,6 +17,15 @@ Formato:
 
 ---
 
+## 2026-12-07 (1.1.0 publicada) — Deckoso (Claude)
+- **Mudou:** `main` 4be971a (squash do PR #5, já com a 1.0.5) e Release v1.1.0 (latest, Mac + Windows).
+- **Testado:** CI verde no Mac e no Windows (Codex instalado de verdade, app empacotado, copiar/colar). App empacotado
+  do Mac aberto oculto: terminal roda, assinatura e travas da janela OK. Sem login: manifestos 1.1.0, assinaturas OK,
+  hash do .exe e do .zip batem com os manifestos.
+- **Atenção no build:** `npm ci` no `~/bancada-build` cria `node_modules/node-pty/bin/darwin-arm64-*`, que quebra o
+  universal do Mac; apagar essa pasta antes do `dist:mac` (o node-pty carrega de `build/Release` ou `prebuilds/`).
+- **Pendente:** IA local num Windows com servidor real.
+
 ## 2026-12-07 (1.1.0 final = 1.0.5 + IA local) — Deckoso (Claude)
 - **Mudou:** `main` (1.0.5: IA principal + copiar/colar) juntado no `ia-local` (1.1.0). Conflitos só de soma: `app.js`
   (ícone ⌂ + AI_TOKEN/AI_LABEL; "Novo terminal" com IA local e seleção da IA principal; Ajustes com IA principal e IA
