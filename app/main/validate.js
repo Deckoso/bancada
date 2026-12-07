@@ -164,4 +164,14 @@ function taskConclude(o) {
   return { commitMessage: o && o.commitMessage != null ? text(o.commitMessage, 2000) : null };
 }
 
-module.exports = { taskCreate, taskConclude, paneTree, int, strList, id, idList, text, date, dir, projectCreate, projectPatch, itemCreate, itemPatch, terminal, ptyCreate, settings };
+// 1.1 IA local: só os campos conhecidos, com tipo; a validação de conteúdo (host, porta, URL) é do localai.validateConfig
+function localai(c) {
+  if (!c || typeof c !== 'object' || Array.isArray(c)) throw bad('ajustes inválidos');
+  const o = {};
+  if (c.mode != null) o.mode = c.mode === 'direct' ? 'direct' : 'tunnel';
+  for (const k of ['host', 'url', 'model']) if (c[k] != null) o[k] = text(c[k], 300);
+  for (const k of ['remotePort', 'context', 'maxTurns']) if (c[k] != null) { const n = Number(c[k]); if (!Number.isFinite(n)) throw bad('número inválido'); o[k] = n; }
+  if (c.contextFiles != null) o.contextFiles = !!c.contextFiles;
+  return o;
+}
+module.exports = { localai, taskCreate, taskConclude, paneTree, int, strList, id, idList, text, date, dir, projectCreate, projectPatch, itemCreate, itemPatch, terminal, ptyCreate, settings };

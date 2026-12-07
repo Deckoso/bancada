@@ -35,6 +35,9 @@ const { Retomar } = require('./retomar');                // v1.0 retomar: onde p
 const { Production } = require('./production');          // v1.0 dash: painel de produção
 const { Orq, agentInFront } = require('./orq');                        // v1.0 orq: Tarefa dividida entre agentes
 const { AiTools, IDS: AI_IDS, firstProjectDir } = require('./ai-tools');
+const { Tunnel } = require('./tunnel');           // 1.1 IA local (BP-2026-12-04-001)
+const { LocalAI } = require('./localai');
+const { Checkpoints } = require('./checkpoint');
 const files = require('./files');
 const links = require('./links');
 const { execFile } = require('child_process');
@@ -148,6 +151,7 @@ let stopAnexosCleanup = null;
 let appIcon = null;   // v0.9: ícone escolhido nos Ajustes (Dock no Mac, janelas no Windows)
 let updater = null;   // v0.8: atualização automática (Windows: electron-updater; Mac: nossa, com DR conferido)
 let worktrees = null; // v0.9 tarefa isolada: cópias de trabalho (git worktree) por tarefa
+let tunnel = null, localai = null, checkpoints = null;   // 1.1 IA local: túnel SSH, servidor + pi, ponto de volta
 const initialPrompts = new Map();   // terminal -> 1ª mensagem do Claude (entrevista guiada); usada uma vez
 const PLUGIN_DIR_NAME = 'plugin';
 let focusedTerm = null;          // terminal que o usuário está olhando no Mac (para não avisar dele)
@@ -279,6 +283,15 @@ function codexSync() {
 }
 
 // v0.9 permissão (B3): "já vi" — o usuário abriu/olhou o terminal: o "terminou" perde o destaque e a hora fica guardada
+// 1.1 IA local: pasta do projeto de um terminal "IA local" (o ponto de volta e o Desfazer só valem nela; a tela não escolhe pasta)
+function localDir(tid) {
+  const row = store.getTerminal(v.id(tid));
+  if (!row || !/^bancada:local(:|$)/.test(row.startup || '')) throw Object.assign(new Error('não é um terminal de IA local'), { code: 'INVALID' });
+  const p = store.getProject(row.project_id);
+  const dir = p && (p.paths || [])[0];
+  if (!dir) throw Object.assign(new Error('projeto sem pasta'), { code: 'INVALID' });
+  return dir;
+}
 function seenTerm(id) {
   try { store.markSeen(id); } catch (e) { log.warn('main', 'já vi: ' + errText(e)); }
   hooks.seen(id);
@@ -514,6 +527,17 @@ function registerIpc() {
       return ptys.create({ ...opts, name: `login ${login[1]}`, cwd: ai.home, startup: null, exec: ai.loginExec(login[1]), oneShot: true });
     }
     const project = store.getProject(row ? row.project_id : opts.projectId);
+    // 1.1 IA local: terminal "IA local" = agente pi no servidor (túnel SSH), sem motor, na pasta do projeto
+    if (row && project && /^bancada:local(:|$)/.test(row.startup || '')) {
+      seenTerm(row.id);
+      const model = row.startup.slice('bancada:local'.length).replace(/^:/, '').trim();   // modelo pode ter ':' (qwen3:8b)
+      const spec = await localai.launch({ terminal: { ...row, local_model: model || null }, project, level: levelState((k, d) => store.kvGet(k, d)).level || 'iniciante', eventsDir: hooks.eventsDir });
+      let r;
+      try { r = ptys.create({ ...opts, projectId: project.id, name: row.name, cwd: spec.cwd, startup: null, exec: spec.exec || null, extraEnv: spec.env || null }); }
+      catch (e) { localai.done(row.id); throw e; }   // limite de terminais etc.: não deixa o túnel preso
+      if (!spec.exec) localai.done(row.id);          // só aviso (não instalado, servidor fora): nada segura o túnel
+      return { ...r, warning: spec.warning || null, engine: null, permissionMode: null, localModel: spec.model || null };
+    }
     if (row && project) {
       // terminal salvo: o processo principal decide pasta e comando (motor + foco no projeto); a página não escolhe
       const initialPrompt = initialPrompts.get(row.id) || null; initialPrompts.delete(row.id);
@@ -849,6 +873,16 @@ function registerIpc() {
   handle('ai:install', (id) => ai.install(aiId(id)));
   handle('ai:update', (id) => ai.update(aiId(id)));
   handle('ai:cancel', () => ai.cancel());
+  // 1.1 IA local (BP-2026-12-04-001): só no computador (BLOCKED no celular, D-16)
+  handle('localai:get', () => ({ config: localai.config(), pi: localai.piStatus(), tunnel: tunnel.status() }));
+  handle('localai:set', (c) => localai.setConfig(v.localai(c)));
+  handle('localai:test', () => localai.test());
+  handle('localai:install', () => localai.install());
+  handle('localai:busy', async () => { const who = 'busy'; if (localai.config().mode === 'tunnel' && tunnel.status().state !== 'up') return { busy: null, loaded: [] }; /* não abre túnel só para perguntar */ try { const base = await localai.base(who); return await localai.busy(base, localai.config().model || null); } catch (e) { return { busy: null, error: e.message }; } finally { localai.done(who); } });
+  handle('localai:checkpoints', (tid) => { const d = localDir(tid); return { ...checkpoints.status(d), list: checkpoints.status(d).git ? checkpoints.list(d).slice(0, 20).map(c => ({ ref: c.ref, at: c.at, kind: c.kind })) : [] }; });
+  handle('localai:undoPreview', (tid, ref) => checkpoints.diff(localDir(tid), ref ? v.text(ref, 120) : null));
+  handle('localai:undo', (tid, ref) => checkpoints.restore(localDir(tid), ref ? v.text(ref, 120) : null));
+  handle('localai:protect', (tid) => checkpoints.init(localDir(tid)));
   handle('ai:shellCheck', () => ai.shellCheck());
   handle('ai:fixShell', () => ai.fixShell());
   // leigo: cria ~/Documents/Bancada/Meu primeiro projeto e o projeto na Bancada (em foco se couber)
@@ -1147,9 +1181,16 @@ app.whenReady().then(() => {
   // BANCADA_AI_HOME: só para teste (instalar numa pasta isolada sem tocar no ~ de verdade)
   ai = new AiTools({ home: process.env.BANCADA_AI_HOME || os.homedir(), onLog: (m) => send('ai:log', m) });
   syncClaudeVersion().catch(() => {});   // v1.0 perm: descobre a versão do Claude e ajusta os eventos declarados
-  ptys = new PtyManager({ send, envPath: (p) => ai.envPath(p) });
+  // 1.1 IA local: o túnel fecha quando o último terminal "IA local" sai (pty:exit) e ao sair do app
+  tunnel = new Tunnel({ sshBin: plat.sshBin(), log });
+  tunnel.on('change', (st) => sendLocal('localai:tunnel', st));
+  localai = new LocalAI({ store, tunnel, dataDir: path.join(USER_DIR, 'ia-local'), log });
+  checkpoints = new Checkpoints();
+  ptys = new PtyManager({ send: (ch, payload) => { if (ch === 'pty:exit' && payload && localai) localai.done(payload.id); send(ch, payload); }, envPath: (p) => ai.envPath(p) });
   // v0.9 recorte: toda escrita no terminal (digitação, voz, fila…) invalida o "Desfazer" do recorte daquele terminal
   { const w = ptys.write.bind(ptys); ptys.write = (id, data) => { const ok = w(id, data); if (ok) snipUndo.noteInput(id, data); return ok; }; }
+  // 1.1 IA local: fechar/arquivar/reiniciar o terminal também solta o túnel (o pty morto de propósito não manda pty:exit)
+  { const k = ptys.kill.bind(ptys); ptys.kill = (id) => { const r = k(id); if (localai) localai.done(id); return r; }; }
   // v0.9 github: nuvem do projeto. Projetos baixados entram na raiz configurada (kv projects_root), na pasta PROJETOS de quem já
   // tem uma, ou em Documentos/Bancada (quem está começando). O progresso da instalação/clonagem só vai para a janela do computador.
   ghub = GitHubMod.init({ store, env: () => ai.env(), home: ai.home, onLog: (m) => sendLocal('github:log', m),
@@ -1161,7 +1202,7 @@ app.whenReady().then(() => {
   // pulso de cada projeto (terminais comuns, servidor local, git, testes, Codex/Google pela saída). Tipo do terminal pelo
   // comando de abertura salvo; terminal sem tipo com Claude de hooks conta como Claude.
   pulse = new ProjectPulse({ ptys,
-    kindOf: (id) => { const r = store.getTerminal(id); const st = (r && r.startup) || ''; return /^bancada:codex/.test(st) ? 'codex' : /^bancada:agy/.test(st) ? 'agy' : (/^bancada:claude/.test(st) || hooks.get(id)) ? 'claude' : 'shell'; },
+    kindOf: (id) => { const r = store.getTerminal(id); const st = (r && r.startup) || ''; return /^bancada:codex/.test(st) ? 'codex' : /^bancada:agy/.test(st) ? 'agy' : /^bancada:local/.test(st) ? 'local' : (/^bancada:claude/.test(st) || hooks.get(id)) ? 'claude' : 'shell'; },
     projectOf: (id) => { const r = store.getTerminal(id); return r ? r.project_id : null; },
     dirOf: (pid) => { const p = store.getProject(pid); return p && p.paths && p.paths[0] ? p.paths[0] : null; },
     git: (dir) => git.status(dir), onChange: (x) => { send('pulse:changed', x); codexSync(); } }).start();
@@ -1282,6 +1323,7 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   if (updater) { updater.onQuit(process.pid); updater.stop(); }
   if (ptys) ptys.killAll();
+  if (tunnel) tunnel.stop();   // 1.1 IA local
   if (reader) reader.stop();
   if (summarizer) summarizer.stop();
   if (changes) changes.stop();   // v1.0 diff
