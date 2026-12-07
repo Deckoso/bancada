@@ -25,6 +25,8 @@ const BLOCKED = new Set(['app:pickFolder', 'app:openInCursor', 'app:importPrompt
   'files:reveal', 'files:openInCursor', 'attach:clipboard', 'preview:open', 'ui:layoutSet',
   // instalar/atualizar/consertar/login de IA mexem no Mac e abrem o navegador do Mac: só no próprio Mac (o status pode)
   'ai:install', 'ai:update', 'ai:cancel', 'ai:shellCheck', 'ai:fixShell', 'ai:firstProject',
+  // 1.1 IA local: configurar servidor, instalar, testar e desfazer são do computador (D-16)
+  'localai:get', 'localai:set', 'localai:test', 'localai:install', 'localai:busy', 'localai:checkpoints', 'localai:undoPreview', 'localai:undo', 'localai:protect',
   // v0.6: o celular não dispara consulta aos servidores nem abre o arquivo da lista no Mac
   'servers:refresh', 'servers:edit',
   // links: Finder e Safari são do Mac (no celular o link da web abre no próprio aparelho)
