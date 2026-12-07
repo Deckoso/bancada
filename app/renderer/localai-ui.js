@@ -68,7 +68,7 @@
       } catch (e) { status.textContent = clean(e); }
     };
 
-    const install = h('button', { class: 'aurora-btn aurora-btn--glass', onclick: async () => {
+    const install = h('button', { 'data-help': 'localai-instalar', class: 'aurora-btn aurora-btn--glass', onclick: async () => {
       if (install.disabled) return; install.disabled = true; status.className = 'small muted'; status.textContent = 'instalando… (baixa uns 30 MB; pode levar 1 minuto)';
       try { const pi = await B.localai.install(); paintStatus(pi); if (pi && pi.installed) { toast('IA local instalada'); if (onSaved) onSaved(); } }
       catch (e) { status.className = 'small amber-text'; status.textContent = `❌ ${clean(e)}`; }
@@ -76,7 +76,7 @@
     } }, 'Instalar a IA local');
 
     const result = h('div', { class: 'small' });
-    const test = h('button', { class: 'aurora-btn aurora-btn--glass', onclick: async () => {
+    const test = h('button', { 'data-help': 'localai-testar', class: 'aurora-btn aurora-btn--glass', onclick: async () => {
       if (test.disabled) return; test.disabled = true; result.className = 'small muted'; result.textContent = 'testando… (no túnel, a 1ª vez demora uns segundos)';
       try {
         // testa o que está na tela: salva antes, senão o teste usaria a configuração antiga
@@ -94,7 +94,7 @@
 
     const read = () => ({ mode: mode.value, host: host.value.trim(), remotePort: Number(port.value), url: url.value.trim(), model: model.value, maxTurns: Number(turns.value), context: Number(ctx.value), contextFiles: files.checked });
     const err = h('p', { class: 'small amber-text hidden' });
-    const save = h('button', { class: 'aurora-btn aurora-btn--primary', onclick: async () => {
+    const save = h('button', { 'data-help': 'localai-salvar', class: 'aurora-btn aurora-btn--primary', onclick: async () => {
       err.classList.add('hidden');
       try { await B.localai.set(read()); toast('IA local salva'); if (onSaved) await onSaved(); }
       catch (e) { err.textContent = clean(e); err.classList.remove('hidden'); }
@@ -111,5 +111,126 @@
     return box;
   }
 
-  window.LocalAIUI = { available, isLocal, load, settingsSection };
+  // ---------------- Faixa do terminal "IA local" ----------------
+  const BUSY_MS = 30000;
+  const ACTION = { voltar: 'volta ao que era', apagar: 'será apagado', recriar: 'será recriado' };
+  let ctx = { info: () => null, openChanges: null };   // info(termId) → { startup, projectId } | null
+  const bars = new Map();   // termId → { el, tun, busy, mode, git }
+  let timer = 0, offTunnel = null, lastTun = null;
+
+  const TUNNEL = { up: ['● túnel conectado', 'ok-text'], opening: ['● conectando ao servidor…', 'muted'], reconnecting: ['● reconectando…', 'amber-text'], down: ['● túnel fora do ar', 'amber-text'], off: ['● túnel desligado (abre quando você pedir)', 'muted'] };
+  const hhmm = (ms) => { const d = new Date(ms); const p = (n) => String(n).padStart(2, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}`; };
+
+  function paintBar(b) {
+    const t = b.tun;
+    if (b.mode === 'direct') { b.tunEl.textContent = '● conexão direta na rede local'; b.tunEl.className = 'small muted'; }
+    else if (t) {
+      const [txt, cls] = TUNNEL[t.state] || TUNNEL.off;
+      b.tunEl.textContent = t.state === 'down' && t.error ? `${txt}: ${t.error}` : txt; b.tunEl.className = `small ${cls}`;
+    }
+    b.busyEl.classList.toggle('hidden', b.busy !== true);
+    b.gitEl.classList.toggle('hidden', b.git !== false);
+  }
+
+  async function refreshGit(id, b) {
+    try { const c = await B.localai.checkpoints(id); b.git = !!c.git; } catch { b.git = null; }
+    paintBar(b);
+  }
+
+  // abre o diálogo do Desfazer: lista de arquivos antes, confirmação depois. Pontos anteriores na lista, se houver.
+  async function undoDialog(id, b) {
+    let cps = { list: [] }; try { cps = await B.localai.checkpoints(id); } catch {}
+    if (cps.git === false) { toast('Esta pasta não tem git: o Desfazer não funciona.', 4000); return; }
+    let prev; try { prev = await B.localai.undoPreview(id, null); } catch (e) { toast(clean(e), 4000); return; }
+    modal((card, close) => {
+      const point = h('select', { class: 'aurora-input' }, (cps.list || []).map((c, i) => h('option', { value: i === 0 ? '' : c.ref, text: `${i === 0 ? 'Último ponto' : 'Ponto'} · ${hhmm(c.at)}` })));
+      const listBox = h('div', { class: 'localai-files', style: { maxHeight: '240px', overflowY: 'auto' } });
+      const note = h('p', { class: 'muted small' });
+      const go = h('button', { 'data-help': 'localai-desfazer', class: 'aurora-btn aurora-btn--primary' }, 'Desfazer');
+      const paintList = (r) => {
+        while (listBox.firstChild) listBox.removeChild(listBox.firstChild);
+        const files = (r && r.files) || [];
+        if (!files.length) listBox.append(h('p', { class: 'small muted', text: 'Nenhum arquivo mudou desde esse ponto.' }));
+        for (const f of files) listBox.append(h('div', { class: 'small row' }, h('span', { class: 'muted', text: ACTION[f.action] || f.action }), h('code', { text: f.path })));
+        note.textContent = r && r.truncated ? 'A lista mostra só os primeiros arquivos; o Desfazer vale para todos.' : '';
+        go.disabled = !files.length;
+      };
+      paintList(prev);
+      point.addEventListener('change', async () => {
+        try { paintList(await B.localai.undoPreview(id, point.value || null)); } catch (e) { toast(clean(e), 4000); }
+      });
+      go.addEventListener('click', async () => {
+        if (go.disabled) return; go.disabled = true;
+        try {
+          const r = await B.localai.undo(id, point.value || null);
+          close();
+          toast(`Voltou ${r.restored} arquivos, apagou ${r.deleted}. Para refazer: Desfazer de novo escolhendo o ponto 'antes de desfazer'.`, 8000);
+          refreshGit(id, b);
+        } catch (e) { toast(clean(e), 5000); go.disabled = false; }
+      });
+      card.append(h('h2', { text: 'Desfazer o que a IA local fez' }),
+        h('p', { class: 'small', text: 'Estes arquivos vão mudar para ficar como estavam no ponto escolhido. O estado de agora também fica guardado, então dá para refazer.' }),
+        (cps.list || []).length > 1 ? h('label', { class: 'field' }, h('span', { text: 'Voltar para' }), point) : null,
+        listBox, note,
+        h('div', { class: 'row end' }, h('button', { class: 'aurora-btn aurora-btn--text', onclick: close }, 'Cancelar'), go));
+    });
+  }
+
+  function buildBar(id, info) {
+    const b = { tun: lastTun, busy: null, mode: 'tunnel', git: null };
+    b.tunEl = h('span', { class: 'small muted', 'aria-live': 'polite' });
+    b.busyEl = h('span', { class: 'small amber-text hidden', text: 'Outra pessoa está usando a IA agora; a resposta começa quando ela terminar.' });
+    const undo = h('button', { 'data-help': 'localai-desfazer', class: 'aurora-btn aurora-btn--glass sm', onclick: () => { if (undo.disabled) return; undo.disabled = true; undoDialog(id, b).finally(() => { undo.disabled = false; }); } }, 'Desfazer o que a IA local fez');
+    const changes = ctx.openChanges ? h('button', { 'data-help': 'mudou-ver', class: 'aurora-btn aurora-btn--glass sm', onclick: () => ctx.openChanges(info.projectId) }, 'Ver mudanças') : null;
+    const protect = h('button', { 'data-help': 'localai-proteger', class: 'aurora-btn aurora-btn--glass sm', onclick: async () => {
+      if (protect.disabled) return; protect.disabled = true;
+      try { await B.localai.protect(id); toast('Pasta protegida com git (só neste computador, sem enviar nada).'); } catch (e) { toast(clean(e), 5000); }
+      protect.disabled = false; refreshGit(id, b);
+    } }, 'Proteger com git');
+    b.gitEl = h('div', { class: 'row wrap hidden' }, h('span', { class: 'small amber-text', text: 'Esta pasta não tem git: o Desfazer não funciona.' }), protect);
+    b.el = h('div', { class: 'loc-bar', style: { padding: '4px 10px', display: 'flex', flexDirection: 'column', gap: '4px', flex: 'none' } },
+      h('div', { class: 'row wrap' }, b.tunEl, b.busyEl, h('span', { style: { flex: '1' } }), changes, undo),
+      h('div', { class: 'muted small', text: 'A 1ª resposta pode levar 1–3 min; as seguintes são rápidas. Confira as mudanças, não o resumo da IA.' }),
+      b.gitEl);
+    return b;
+  }
+
+  async function pollBusy() {
+    if (document.visibilityState !== 'visible' || !B.localai) return;
+    for (const [id, b] of bars) {
+      if (!b.el.isConnected) { bars.delete(id); continue; }
+      if (!b.el.offsetParent) continue;   // terminal fora da tela: não consulta
+      try { const r = await B.localai.busy(); b.busy = r && r.busy === true ? true : r && r.busy === false ? false : null; } catch { b.busy = null; }
+      paintBar(b);
+    }
+    if (!bars.size) stopTimer();
+  }
+  function stopTimer() { if (timer) clearInterval(timer); timer = 0; }
+
+  // chamada depois que os painéis são desenhados (renderPanes): põe a faixa nos terminais "IA local"
+  function paint() {
+    if (!available()) return;
+    for (const [id, b] of bars) if (!b.el.isConnected) bars.delete(id);
+    for (const pane of document.querySelectorAll('#terms .pane')) {
+      const id = pane.dataset.id; const info = ctx.info(id);
+      if (!info || !isLocal(info.startup)) continue;
+      if (pane.querySelector(':scope > .loc-bar')) continue;
+      const b = buildBar(id, info);
+      bars.set(id, b);
+      const head = pane.querySelector(':scope > .pane-head');
+      if (head) head.after(b.el); else pane.prepend(b.el);
+      B.localai.get().then((g) => { b.mode = g.config.mode; if (g.tunnel) { b.tun = g.tunnel; lastTun = g.tunnel; } paintBar(b); }).catch(() => {});
+      refreshGit(id, b);
+      B.localai.busy().then((r) => { b.busy = r && r.busy === true ? true : r && r.busy === false ? false : null; paintBar(b); }).catch(() => {});   // ao abrir
+    }
+    if (bars.size && !timer) timer = setInterval(pollBusy, BUSY_MS);
+  }
+
+  function init(c) {
+    ctx = { ...ctx, ...c };
+    if (!available() || offTunnel) return;
+    offTunnel = B.localai.onTunnel((st) => { lastTun = st; for (const b of bars.values()) { b.tun = st; paintBar(b); } });
+  }
+
+  window.LocalAIUI = { available, isLocal, load, settingsSection, init, paint };
 })();

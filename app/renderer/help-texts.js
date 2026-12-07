@@ -169,6 +169,12 @@
       'mudou-mandar-comentarios': 'Junta os comentários que você deixou nas linhas e escreve tudo num pedido só no terminal. Nada é enviado até você apertar Enter.',
       'mudou-comentar': 'Salva o seu comentário nesta linha. Depois você manda todos juntos para a IA.',
       'mudou-ver': 'Abre a lista do que mudou, arquivo por arquivo.',
+      // 1.1 IA local
+      'localai-instalar': 'Baixa e instala a IA local no seu computador (uns 30 MB). Só precisa fazer uma vez.',
+      'localai-testar': 'Confere se o servidor responde e mostra os modelos que ele tem. Também diz se alguém está usando a IA agora.',
+      'localai-salvar': 'Guarda estas configurações da IA local.',
+      'localai-desfazer': 'Mostra os arquivos que a IA local mexeu e, se você confirmar, volta tudo ao ponto de antes do pedido. Dá para refazer.',
+      'localai-proteger': 'Cria um histórico local (git) nesta pasta, sem enviar nada para a internet. Sem ele, o Desfazer não funciona.',
       'mudou-fechar-cartao': 'Esconde este resumo. Ele volta no próximo turno da IA.',
       'glossario-abrir': 'Abre a lista de palavras que aparecem na Bancada, cada uma com uma explicação curta.',
       // v1.0 perm: a IA sugeriu guardar algo; só entra nas próximas conversas se você aprovar

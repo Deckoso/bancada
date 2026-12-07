@@ -74,6 +74,7 @@
     bindChats();   // v0.9 conversa
     window.AskUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });
     // v1.0 diff: cartão "o que mudou" ao fim do turno; "Ver mudanças" abre a aba Mudanças do projeto
+    if (window.LocalAIUI) window.LocalAIUI.init({ info: (id) => { const m = meta(id); return m ? { startup: m.t.startup, projectId: m.p.id } : null; }, openChanges: (pid) => { if (pid && S.activeId !== pid) { S.activeId = pid; B.projects.setActive(pid).catch(() => {}); renderHead(); } S.panelTab = 'changes'; save('bancada.panelTab', 'changes'); renderPanel(); } });
     if (window.ChangesUI) window.ChangesUI.init({ openChanges: (pid) => { if (pid && S.activeId !== pid) { S.activeId = pid; B.projects.setActive(pid).catch(() => {}); renderHead(); } S.panelTab = 'changes'; save('bancada.panelTab', 'changes'); renderPanel(); } });
     if (window.PermUI) window.PermUI.init({ goTerm: (pid, tid) => goTerminal(pid, tid) });   // v0.9 permissão
     if (window.RetomarUI) window.RetomarUI.init();   // v1.0 retomar
@@ -614,6 +615,7 @@
     window.AskUI.paint();
     if (window.PermUI) window.PermUI.paint();   // v0.9 permissão
     if (window.ChangesUI) window.ChangesUI.paint();   // v1.0 diff
+    if (window.LocalAIUI) window.LocalAIUI.paint();   // 1.1 IA local: faixa do terminal
     if (window.ApprovalsUI) window.ApprovalsUI.paint();   // v1.0 perm
     if (window.DenialsUI) window.DenialsUI.paint();
   }
