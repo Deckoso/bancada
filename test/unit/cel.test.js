@@ -18,7 +18,7 @@ test('validateTask: tamanho, controles e vazio', () => {
   assert.equal(validateTask('ação — é ñ 😀 "aspas" $(rm -rf)').length > 0, true, 'texto comum e emoji passam (vai como colagem, nunca como comando)');
 });
 
-function fixture({ level = 'iniciante', live = [], chatLive = false } = {}) {
+function fixture({ level = 'iniciante', live = [], chatLive = false, mainAi } = {}) {
   const store = open(':memory:');
   const p = store.createProject({ name: 'Proj' });
   const pasted = []; const written = []; const started = [];
@@ -26,7 +26,7 @@ function fixture({ level = 'iniciante', live = [], chatLive = false } = {}) {
   const ptys = { list: () => livePtys, paste: (i, t) => { pasted.push([i, t]); return true; }, write: (i, d) => { written.push([i, d]); return true; }, lastOutput: () => 1 };
   let t = 0;
   const fn = createPedirTarefa({
-    store, ptys, level: () => level, newId: () => 'tnew' + (++t),
+    store, ptys, level: () => level, newId: () => 'tnew' + (++t), mainAi,
     chatTerminals: () => (chatLive ? [{ id: 'tchat', project_id: 'chat' }] : []),
     createChat: () => { const row = { id: 'tchatnovo', project_id: 'chat', name: 'claude' }; livePtys.push({ id: row.id }); return row; },
     startPty: async (row) => { started.push(row.id); livePtys.push({ id: row.id }); },
@@ -68,6 +68,15 @@ test('sem terminal aberto no projeto: abre um (Claude, sem pular permissões) e 
   const row = f.store.getTerminal(r.termId);
   assert.equal(row.startup, 'bancada:claude'); assert.equal(row.skip_perms, 0);
   assert.deepEqual(f.pasted, [[r.termId, 'nova tarefa']]);
+});
+
+test('1.0.5: sem terminal aberto, abre com a IA principal (Codex/Google)', async () => {
+  for (const [ai, tok] of [['codex', 'bancada:codex'], ['google', 'bancada:agy']]) {
+    const f = fixture({ mainAi: () => ai });
+    const r = await f.fn({ text: 'x', projectId: f.p.id });
+    const row = f.store.getTerminal(r.termId);
+    assert.equal(row.startup, tok); assert.equal(row.name, ai); assert.equal(row.skip_perms, 0);
+  }
 });
 
 test('terminal de login e terminal fora do ar nunca são o alvo', async () => {

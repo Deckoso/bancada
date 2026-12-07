@@ -45,15 +45,16 @@ const tooBig = (d) => !!d && d.width * d.height > MAX_PIXELS;
 // Só decodifica quando a assinatura barata MUDA e há imagem. Exceção: sem o formato "PNG" para comparar e com a mesma
 // lista de formatos de antes, decodifica a cada 3 voltas (~2 s) e compara a impressão digital com a de antes.
 // Imagem acima de ~50 MP (pelo cabeçalho do PNG, ou pelo tamanho depois de decodificar) é ignorada.
-function watchClipboard({ clipboard, before = null, beforeFp, interval = TICK_MS, timeout = WATCH_MS, timers = { setInterval, clearInterval }, fp = fingerprint, now = Date.now }) {
-  let timer = null, done = null, n = 0; let last = before;
+// 1.0.5: snapshot() (opcional, async) → objeto com availableFormats/readBuffer/readImage. É o caminho do Electron 45.5,
+// cuja área de transferência é assíncrona (app/main/clip.js). Sem snapshot, usa `clipboard` direto (API antiga e testes).
+// Com snapshot, uma volta só começa quando a leitura anterior terminou.
+function watchClipboard({ clipboard, snapshot = null, before = null, beforeFp, interval = TICK_MS, timeout = WATCH_MS, timers = { setInterval, clearInterval }, fp = fingerprint, now = Date.now }) {
+  let timer = null, done = null, n = 0; let last = before; let reading = false;
   const t0 = now();
-  const decode = () => { let img; try { img = clipboard.readImage(); } catch { return null; } if (!img || img.isEmpty()) return null; try { if (tooBig(img.getSize())) return null; } catch {} return img; };
   const promise = new Promise((resolve) => {
     done = (v) => { if (timer) { timers.clearInterval(timer); timer = null; } const r = done; done = null; if (r) resolve(v); };
-    timer = timers.setInterval(() => {
-      if (!done) return;
-      if (now() - t0 >= timeout) return done(null);
+    const step = (clipboard) => {
+      const decode = () => { let img; try { img = clipboard.readImage(); } catch { return null; } if (!img || img.isEmpty()) return null; try { if (tooBig(img.getSize())) return null; } catch {} return img; };
       n++;
       const c = cheapSig(clipboard);
       if (!c.image) { last = c.sig; return; }
@@ -67,6 +68,14 @@ function watchClipboard({ clipboard, before = null, beforeFp, interval = TICK_MS
       if (beforeFp === undefined) { const b = decode(); beforeFp = b ? fp(b) : null; return; }   // só o caso sem "PNG"
       const img = decode(); const f = img && fp(img);
       if (f && f !== beforeFp) done(img);
+    };
+    timer = timers.setInterval(() => {
+      if (!done) return;
+      if (now() - t0 >= timeout) return done(null);
+      if (!snapshot) return step(clipboard);
+      if (reading) return;
+      reading = true;
+      Promise.resolve().then(snapshot).then((snap) => { reading = false; if (done) step(snap); }, () => { reading = false; });
     }, interval);
   });
   return { promise, cancel: () => { if (done) done(null); } };
@@ -76,8 +85,8 @@ class ScreenShot {
   // save(buf) → caminho · reserve() → caminho novo · adopt(file) → caminho|null
   // overlay.pick() → { png, width, height } | null · native() → true usa a ferramenta do sistema (plano B no Windows)
   // smokeImage() → PNG (só no smoke: nada de seletor de verdade nem área de transferência)
-  constructor({ win = process.platform === 'win32', exec, openExternal, clipboard, save, reserve, adopt, overlay = null, native = () => false, smokeImage = null, now = Date.now }) {
-    Object.assign(this, { win, exec, openExternal, clipboard, save, reserve, adopt, overlay, native, smokeImage, now });
+  constructor({ win = process.platform === 'win32', exec, openExternal, clipboard, snapshot = null, save, reserve, adopt, overlay = null, native = () => false, smokeImage = null, now = Date.now }) {
+    Object.assign(this, { win, exec, openExternal, clipboard, snapshot, save, reserve, adopt, overlay, native, smokeImage, now });
     this.busy = false; this.watch = null; this.child = null;
   }
 
@@ -118,10 +127,11 @@ class ScreenShot {
 
   async _win() {
     // sem decodificar a imagem que já estava lá — exceto se não houver o formato "PNG" para comparar (uma vez só)
-    const c0 = cheapSig(this.clipboard);
+    const cb0 = this.snapshot ? await this.snapshot() : this.clipboard;   // 1.0.5: foto assíncrona no Electron 45.5
+    const c0 = cheapSig(cb0);
     let beforeFp = null;
-    if (c0.image && !c0.png) { try { const img = this.clipboard.readImage(); beforeFp = img && !img.isEmpty() && !tooBig(img.getSize()) ? fingerprint(img) : null; } catch {} }
-    this.watch = watchClipboard({ clipboard: this.clipboard, before: c0.sig, beforeFp });
+    if (c0.image && !c0.png) { try { const img = cb0.readImage(); beforeFp = img && !img.isEmpty() && !tooBig(img.getSize()) ? fingerprint(img) : null; } catch {} }
+    this.watch = watchClipboard({ clipboard: this.clipboard, snapshot: this.snapshot, before: c0.sig, beforeFp });
     try { await this.openExternal(SCREENCLIP_URI); } catch (e) { this.watch.cancel(); throw bad('não deu para abrir a Ferramenta de Captura: ' + e.message); }
     const img = await this.watch.promise;
     return img ? this.save(img.toPNG()) : null;

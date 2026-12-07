@@ -22,7 +22,7 @@ const PAIR_FAIL_LIMIT = 10;              // tentativas erradas por janela de 10 
 const BLOCKED = new Set(['app:pickFolder', 'app:openInCursor', 'app:importPromptPad', 'capture:submit', 'capture:hide',
   'engines:add', 'engines:update', 'engines:remove', 'engines:setDefault', 'remote:status', 'remote:enable', 'remote:disable',
   'remote:pairStart', 'remote:revoke', 'remote:devices', 'ui:focusTerm',
-  'files:reveal', 'files:openInCursor', 'attach:clipboard', 'preview:open', 'ui:layoutSet',
+  'files:reveal', 'files:openInCursor', 'attach:clipboard', 'clip:read', 'clip:write', 'preview:open', 'ui:layoutSet',
   // instalar/atualizar/consertar/login de IA mexem no Mac e abrem o navegador do Mac: só no próprio Mac (o status pode)
   'ai:install', 'ai:update', 'ai:cancel', 'ai:shellCheck', 'ai:fixShell', 'ai:firstProject',
   // v0.6: o celular não dispara consulta aos servidores nem abre o arquivo da lista no Mac

@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const { open, uid, CHAT_PROJECT } = require('./db');   // v0.9 conversa: CHAT_PROJECT
 const { PtyManager } = require('./pty-manager');
+const aiMain = require('./ai-main');   // 1.0.5: IA principal
 const { importPromptPad } = require('./import-promptpad');
 const { discoverProjects } = require('./discover');
 const { SessionReader } = require('./sessions/reader');
@@ -44,7 +45,8 @@ const gitview = require('./gitview');
 const attachments = require('./attachments');
 const contextMeter = require('./context-meter');
 const preview = require('./preview');
-const { clipboard } = require('electron');
+const { clipboard, ClipboardItem } = require('electron');
+const clip = require('./clip');   // 1.0.5: área de transferência do Electron 45.5 (assíncrona) e da antiga
 const QRCode = require('qrcode');
 const git = require('./git');
 const v = require('./validate');
@@ -609,10 +611,11 @@ function registerIpc() {
   // ---- v1.0 dash (fim) ----
   // v0.9 conversa: Conversa Simples (a lista vale no celular; criar é só do computador)
   handle('chats:list', () => chats.list());
+  const mainAi = () => aiMain.pickMain(store.kvGet('ai_main', 'auto'), (id) => !!ai.find(id));   // 1.0.5
   handle('chats:create', (o) => {
     const asked = o && typeof o.engine === 'string' ? o.engine : '';
-    // IA padrão = a do resto do app: Claude, senão Codex, senão Google (o que estiver instalado)
-    const engine = ['claude', 'codex', 'agy'].includes(asked) ? asked : (ai.find('claude') || (!ai.find('codex') && !ai.find('google'))) ? 'claude' : ai.find('codex') ? 'codex' : 'agy';
+    // 1.0.5: IA padrão = a IA principal escolhida em Ajustes (automático: Claude, senão Codex, senão Google)
+    const engine = ['claude', 'codex', 'agy'].includes(asked) ? asked : aiMain.CHAT_ENGINE[mainAi()];
     return chats.create({ engine });
   });
   // v0.9 conversa (fim)
@@ -622,7 +625,8 @@ function registerIpc() {
     newId: () => 't' + Math.random().toString(36).slice(2, 12),
     level: () => levelState((k, d) => store.kvGet(k, d)).level,
     chatTerminals: () => store.listTerminals(CHAT_PROJECT),
-    createChat: () => { const engine = ai.find('claude') || (!ai.find('codex') && !ai.find('google')) ? 'claude' : ai.find('codex') ? 'codex' : 'agy'; return chats.create({ engine }).terminal; },
+    createChat: () => chats.create({ engine: aiMain.CHAT_ENGINE[mainAi()] }).terminal,
+    mainAi: () => mainAi(),   // 1.0.5: terminal novo do projeto abre com a IA principal
     startPty: (row) => handlers.get('pty:create')({ id: row.id, projectId: row.project_id, name: row.name }),
   }));
   // v1.0 cel (E10): Checagem do computador (macOS 13+, Command Line Tools) e o botão que abre o instalador OFICIAL da Apple
@@ -716,12 +720,25 @@ function registerIpc() {
   // ---- imagens no terminal (E4) ----
   // v1.0 win: no Windows o caminho vai com barras normais (o Claude apaga contrabarras: ver shot-paste.js) e a imagem também
   // fica na área de transferência (Alt+V no Claude do Windows). No Mac nada muda.
-  const winClipImage = (file) => { if (!plat.IS_WIN || process.env.BANCADA_SMOKE) return false; try { const im = nativeImage.createFromPath(file); if (im.isEmpty()) return false; clipboard.writeImage(im); return true; } catch { return false; } };
+  const winClipImage = (file) => {
+    if (!plat.IS_WIN || process.env.BANCADA_SMOKE) return false;
+    let buf; try { buf = fs.readFileSync(file); } catch { return false; }
+    clip.writePng(clipboard, { nativeImage, ClipboardItem }, buf).catch((e) => log.warn('anexos', 'imagem na área de transferência: ' + errText(e)));   // 1.0.5
+    return true;
+  };
   const pasteFile = (id, file) => { ptys.paste(id, shotPaste.text(file)); return { file, clip: winClipImage(file), hint: plat.IS_WIN ? shotPaste.ALT_V_HINT : null }; };
-  handle('attach:clipboard', (id) => {
-    const img = clipboard.readImage();
-    if (img.isEmpty()) { const e = new Error('a área de transferência não tem imagem'); e.code = 'NO_IMAGE'; throw e; }
-    return pasteFile(v.id(id), attachments.save(ANEXOS_DIR, img.toPNG()));
+  handle('attach:clipboard', async (id) => {
+    const png = await clip.readPng(clipboard, nativeImage);   // 1.0.5: readImage não existe mais no Electron 45.5
+    if (!png) { const e = new Error('a área de transferência não tem imagem'); e.code = 'NO_IMAGE'; throw e; }
+    return pasteFile(v.id(id), attachments.save(ANEXOS_DIR, png));
+  });
+  // 1.0.5 copiar/colar: a área de transferência passa pelo processo principal (clipboard do Electron). O navigator.clipboard
+  // da página pede permissão ao Chromium e a Bancada nega tudo que não é microfone: no Windows o Ctrl+C falhava calado.
+  handle('clip:write', async (text) => { await clip.writeText(clipboard, v.text(text, 1024 * 1024)); return true; });
+  handle('clip:read', async () => {
+    const raw = await clip.readText(clipboard); const big = raw.length > 1024 * 1024;
+    let image = false; if (!raw) { try { image = !!(await clip.readPng(clipboard, nativeImage)); } catch {} }
+    return { text: big ? '' : raw, image, big };
   });
   handle('attach:image', (id, o) => pasteFile(v.id(id), attachments.fromBase64(ANEXOS_DIR, o && o.b64)));
   // v0.9 recorte: só no computador. O terminal-alvo é o que a página mandou NO CLIQUE; o recorte cai nele sem prévia e sem
@@ -925,6 +942,7 @@ function registerIpc() {
     theme: store.kvGet('theme', 'system'),
     onboarded: store.kvGet('onboarded', false),
     claude_skip_default: store.kvGet('claude_skip_default', false),
+    ai_main: store.kvGet('ai_main', 'auto'),   // 1.0.5: IA principal (auto | claude | codex | google)
     mac_perm_notice_ok: store.kvGet('mac_perm_notice_ok', false),
     shot_native: store.kvGet('shot_native', false),   // v0.9 recorte
     alert_sound: store.kvGet('alert_sound', false), login_item: store.kvGet('login_item', false),   // v1.0 perm: som na repetição do aviso · abrir ao ligar
@@ -965,7 +983,7 @@ function registerIpc() {
   handle('feedback:dismiss', (kind) => feedback.dismiss(v.text(kind, 10)));
   handle('diag:report', async () => {
     const text = await diagnostic();
-    if (!process.env.BANCADA_SMOKE) clipboard.writeText(text);   // o smoke não mexe na área de transferência de verdade
+    if (!process.env.BANCADA_SMOKE) await clip.writeText(clipboard, text);   // 1.0.5: assíncrono no Electron 45.5 · o smoke não mexe na área de transferência de verdade
     log.info('main', 'diagnóstico copiado'); return { text, copied: true };
   });
 }
@@ -1111,6 +1129,7 @@ app.whenReady().then(() => {
   const overlay = new SnipOverlay({ electron: { BrowserWindow, screen, desktopCapturer, ipcMain }, preload: path.join(__dirname, '..', 'preload', 'snip-bridge.js'),
     page: path.join(RENDERER, 'snip.html'), source: snipSource });
   shots = new ScreenShot({ win: plat.IS_WIN, exec: execFile, openExternal: (u) => shell.openExternal(u), clipboard,
+    snapshot: () => clip.snapshot(clipboard, nativeImage),   // 1.0.5: vigia do plano B do Windows na API nova
     save: (buf) => attachments.save(ANEXOS_DIR, buf), reserve: () => attachments.reserve(ANEXOS_DIR), adopt: attachments.adopt,
     overlay, native: () => plat.IS_WIN && store.kvGet('shot_native', false) === true,
     // smoke: a "captura" é um print da própria janela (nada de seletor do sistema nem área de transferência de verdade)

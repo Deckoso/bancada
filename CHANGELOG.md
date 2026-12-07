@@ -3,6 +3,22 @@
 Versões mais novas no topo. Os arquivos de cada versão ficam na página de
 [versões (Releases)](https://github.com/Deckoso/bancada/releases), com o `SHA256SUMS.txt` para conferir.
 
+## 1.0.5
+
+- **Copiar e colar no terminal voltaram a funcionar** (Mac e Windows). A Bancada passou a rodar numa versão do Electron
+  (45.5) em que a área de transferência mudou de jeito, e três coisas quebravam sem aviso: o **Ctrl+C do Windows** não
+  copiava nada, **colar um print** no terminal dava erro ("clipboard.readImage is not a function") e o recorte pela
+  Ferramenta de Captura do Windows não via a imagem. Agora tudo passa por um adaptador que funciona com o jeito novo e
+  o antigo, e o Ctrl+C/Ctrl+V do Windows usa a área de transferência do sistema diretamente.
+- **Botão direito no terminal:** menu com Copiar, Colar e Selecionar tudo. Ao copiar aparece "Copiado".
+- **Arrastar não seleciona?** Quando a IA está usando o mouse, segure **Shift** (Windows) ou **Option ⌥** (Mac) enquanto
+  arrasta. O menu do botão direito lembra isso.
+- **Escolha a sua IA principal.** Em Ajustes → Assistentes de IA há o campo **IA principal**: Automático (como antes:
+  Claude, senão a que estiver instalada), Claude, Codex ou Google. Vale na hora para a **Nova conversa**, o primeiro
+  terminal de cada projeto, o botão rápido da barra de abas (vira "+ ◎ Codex" ou "+ ✦ Google"), o diálogo "Novo terminal"
+  (já vem nela) e o "Pedir tarefa" do celular. Se a IA escolhida ainda não estiver instalada, a Bancada avisa e usa o
+  automático até você instalar. O celular não muda esse ajuste.
+
 ## 1.0.4
 
 - **Codex instala no Windows.** O instalador oficial da OpenAI põe o Codex em
