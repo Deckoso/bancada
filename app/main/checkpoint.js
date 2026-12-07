@@ -75,8 +75,9 @@ class Checkpoints {
   list(dir) {
     const top = this.top(dir);
     if (!top) return [];
-    const out = this.git(top, ['for-each-ref', '--format=%(refname) %(objectname) %(tree)', PREFIX]);
-    return out.split('\n').filter(Boolean).map(l => { const [ref, commit, tree] = l.split(' '); return { ref, commit, tree, at: Number(ref.slice(PREFIX.length)) || 0 }; })
+    const out = this.git(top, ['for-each-ref', '--format=%(refname) %(objectname) %(tree) %(subject)', PREFIX]);
+    return out.split('\n').filter(Boolean).map(l => { const [ref, commit, tree, ...rest] = l.split(' '); const subj = rest.join(' ');
+      return { ref, commit, tree, at: Number(ref.slice(PREFIX.length)) || 0, kind: /antes de desfazer/.test(subj) ? 'desfazer' : 'pedido' }; })
       .sort((a, b) => b.at - a.at);
   }
 

@@ -143,7 +143,7 @@
     if (cps.git === false) { toast('Esta pasta não tem git: o Desfazer não funciona.', 4000); return; }
     let prev; try { prev = await B.localai.undoPreview(id, null); } catch (e) { toast(clean(e), 4000); return; }
     modal((card, close) => {
-      const point = h('select', { class: 'aurora-input' }, (cps.list || []).map((c, i) => h('option', { value: i === 0 ? '' : c.ref, text: `${i === 0 ? 'Último ponto' : 'Ponto'} · ${hhmm(c.at)}` })));
+      const point = h('select', { class: 'aurora-input' }, (cps.list || []).map((c, i) => h('option', { value: i === 0 ? '' : c.ref, text: `${hhmm(c.at)} · ${c.kind === 'desfazer' ? 'antes de desfazer (refazer)' : 'antes do pedido'}${i === 0 ? ' · o mais recente' : ''}` })));
       const listBox = h('div', { class: 'localai-files', style: { maxHeight: '240px', overflowY: 'auto' } });
       const note = h('p', { class: 'muted small' });
       const go = h('button', { 'data-help': 'localai-desfazer', class: 'aurora-btn aurora-btn--primary' }, 'Desfazer');

@@ -859,7 +859,7 @@ function registerIpc() {
   handle('localai:test', () => localai.test());
   handle('localai:install', () => localai.install());
   handle('localai:busy', async () => { const who = 'busy'; if (localai.config().mode === 'tunnel' && tunnel.status().state !== 'up') return { busy: null, loaded: [] }; /* não abre túnel só para perguntar */ try { const base = await localai.base(who); return await localai.busy(base, localai.config().model || null); } catch (e) { return { busy: null, error: e.message }; } finally { localai.done(who); } });
-  handle('localai:checkpoints', (tid) => { const d = localDir(tid); return { ...checkpoints.status(d), list: checkpoints.status(d).git ? checkpoints.list(d).slice(0, 20).map(c => ({ ref: c.ref, at: c.at })) : [] }; });
+  handle('localai:checkpoints', (tid) => { const d = localDir(tid); return { ...checkpoints.status(d), list: checkpoints.status(d).git ? checkpoints.list(d).slice(0, 20).map(c => ({ ref: c.ref, at: c.at, kind: c.kind })) : [] }; });
   handle('localai:undoPreview', (tid, ref) => checkpoints.diff(localDir(tid), ref ? v.text(ref, 120) : null));
   handle('localai:undo', (tid, ref) => checkpoints.restore(localDir(tid), ref ? v.text(ref, 120) : null));
   handle('localai:protect', (tid) => checkpoints.init(localDir(tid)));
