@@ -86,6 +86,11 @@ function aiCandidates(bin, home, win = IS_WIN) {
   return out;
 }
 
+// ---------- IA local (BP-2026-12-04-001): ssh e tar do sistema, sempre pelo caminho completo ----------
+// Mac: /usr/bin/ssh e /usr/bin/tar (bsdtar). Windows 10+: OpenSSH e tar.exe (bsdtar) vêm no System32.
+function sshBin(win = IS_WIN) { return win ? path.win32.join(systemRoot(), 'System32', 'OpenSSH', 'ssh.exe') : '/usr/bin/ssh'; }
+function tarBin(win = IS_WIN) { return win ? sys32('tar.exe') : '/usr/bin/tar'; }
+
 // ---------- ping (sala de servidores) ----------
 function pingCommand(host, win = IS_WIN) {
   return win ? { bin: path.win32.join(systemRoot(), 'System32', 'PING.EXE'), args: ['-n', '1', '-w', '2000', host] }
@@ -126,5 +131,5 @@ function quotePath(p, win = IS_WIN) { return win ? qPs(p) : qPosix(p); }
 // hash NTLM do usuário. A Bancada só mexe em caminho de disco local (C:\…).
 function isNetworkPath(p) { return typeof p === 'string' && /^[\\/]{2}/.test(p.trim()); }
 
-module.exports = { isNetworkPath, PS_SQ, sys32, IS_WIN, MACHINE, qPosix, qPs, psArg, renderCommand, defaultShell, powershellExe, shellArgs, PS_PRELUDE,
+module.exports = { sshBin, tarBin, isNetworkPath, PS_SQ, sys32, IS_WIN, MACHINE, qPosix, qPs, psArg, renderCommand, defaultShell, powershellExe, shellArgs, PS_PRELUDE,
   pathKey, setPath, getPath, exeName, aiCandidates, aiBinDirsWin, pingCommand, pingMs, taskOutputOk, OUTPUT_RE, OUTPUT_RE_WIN, cursorUrl, quotePath };
