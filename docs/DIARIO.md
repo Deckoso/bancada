@@ -17,6 +17,12 @@ Formato:
 
 ---
 
+## 2026-12-08 (1.1.1 publicada) — Deckoso (Claude)
+- **Mudou:** `main` 667163b (squash do PR #7) e Release v1.1.1 (latest, Mac + Windows). Regra nova no `CLAUDE.md`: tudo
+  vale para Mac E Windows na mesma versão.
+- **Testado:** CI verde no Mac e no Windows (app empacotado, copiar/colar). Sem login: manifestos 1.1.1, assinaturas OK,
+  hash do .exe e do .zip batem. App empacotado do Mac aberto oculto: terminal roda e o ▾ da Nova conversa existe.
+
 ## 2026-12-08 (1.1.1, branch conversa-escolher-ia) — Deckoso (Claude)
 - **Mudou:** Conversa Simples com escolha de IA por conversa. `chat-ui.js`: ▾ ao lado de "Nova conversa" (menu com as
   IAs, a principal primeiro, não instaladas desligadas); `app.js`: `newChat(engine)`, barra de abas da Conversa com um
