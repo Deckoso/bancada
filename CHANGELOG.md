@@ -3,6 +3,16 @@
 Versões mais novas no topo. Os arquivos de cada versão ficam na página de
 [versões (Releases)](https://github.com/Deckoso/bancada/releases), com o `SHA256SUMS.txt` para conferir.
 
+## 1.1.1
+
+- **Escolha a IA de cada Conversa Simples.** Sem projeto também dá para usar a IA que você quiser:
+  - **▾ ao lado de "Nova conversa"** (na lateral): Claude, Codex ou Google. O botão "Nova conversa" sozinho (e o ⌘N /
+    Ctrl+Shift+N) continua abrindo a sua IA principal na hora.
+  - **Na barra de abas da Conversa Simples:** um botão por IA instalada ("+ ✳︎ Claude", "+ ◎ Codex", "+ ✦ Google"),
+    a principal primeiro.
+  - IA não instalada aparece desligada; pedida mesmo assim, a Bancada avisa onde instalar em vez de abrir um terminal
+    quebrado. Cada conversa da lista mostra o ícone da IA dela.
+
 ## 1.1.0
 
 - **Botão "IA local": a IA de um servidor da sua rede grava direto no projeto.** Em vez de copiar e colar código do chat

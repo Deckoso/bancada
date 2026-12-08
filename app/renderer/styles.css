@@ -895,3 +895,9 @@ body.remote #btn-new-chat { display: none; }
 .term-menu-item:hover:not(:disabled), .term-menu-item:focus-visible { background: color-mix(in srgb, var(--neon) 18%, transparent); }
 .term-menu-item:disabled { color: var(--dim); cursor: default; opacity: .55; }
 .term-menu-tip { margin: 4px 6px 2px; padding-top: 6px; border-top: 1px solid var(--stroke); font-size: 11.5px; line-height: 1.35; color: var(--dim); }
+
+/* 1.1.1: Nova conversa + ▾ para escolher a IA */
+.chat-new-row { display: flex; align-items: stretch; gap: 2px; margin: 2px 0 4px; }
+.chat-new-row #btn-new-chat { margin: 0; flex: 1; min-width: 0; }
+.chat-new-row .chat-pick { width: auto; flex: none; padding: 8px 9px; color: var(--dim); justify-content: center; }
+.chat-ai-menu { min-width: 220px; }
