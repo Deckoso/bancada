@@ -40,7 +40,15 @@ Claudes que trabalham aqui. As regras abaixo existem para ninguém trabalhar às
   (no Windows: `set ELECTRON_RUN_AS_NODE=1` e depois `node_modules\.bin\electron --test test\unit\*.test.js`).
 
   O `syntax.test.js` compila os scripts da tela: um erro de sintaxe ali deixa o app inteiro travado.
-- **Mac e Windows:**
+- **Tudo vale para Mac E Windows (regra do dono, 08/12/2026).** Nenhuma mudança é "só do Mac": cada recurso novo ou
+  conserto precisa funcionar no Windows também, na mesma versão. Na prática:
+  - antes do PR, pense no caminho do Windows (atalho Ctrl × ⌘, caminhos com `\`, PowerShell, pastas do
+    `%LOCALAPPDATA%`, área de transferência, instaladores) e escreva no diário como ele foi coberto;
+  - o CI precisa ficar **verde no Windows** (`testes (windows-latest)`), não só no Mac. O que não dá para provar com
+    teste unitário ganha prova em `test/windows-ci/` ou no smoke do app empacotado do `.github/workflows/ci.yml`;
+  - Release sai sempre com os instaladores dos dois sistemas e os dois manifestos assinados;
+  - se algo realmente não der para o Windows, diga isso no PR e no diário, com o motivo, antes de juntar.
+- **Mac e Windows (como fazer):**
   - toda diferença entre os dois sistemas fica em `app/main/platform.js`;
   - na tela, textos com Finder/Explorador, ⌘/Ctrl e Mac/PC passam por `window.UI.T` (`app/renderer/dom.js`). O teste
     `textos-sistema.test.js` confere isso.
