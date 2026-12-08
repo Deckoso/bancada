@@ -640,6 +640,9 @@ function registerIpc() {
     const asked = o && typeof o.engine === 'string' ? o.engine : '';
     // 1.0.5: IA padrão = a IA principal escolhida em Ajustes (automático: Claude, senão Codex, senão Google)
     const engine = ['claude', 'codex', 'agy'].includes(asked) ? asked : aiMain.CHAT_ENGINE[mainAi()];
+    // 1.1.1: a pessoa escolheu a IA desta conversa → ela precisa estar instalada (senão abriria um terminal quebrado)
+    const aiId = engine === 'agy' ? 'google' : engine;
+    if (asked && !ai.find(aiId)) throw Object.assign(new Error(`${{ claude: 'O Claude', codex: 'O Codex', google: 'O Google (Antigravity)' }[aiId]} não está instalado neste computador. Instale em Ajustes → Assistentes de IA.`), { code: 'NOT_INSTALLED' });
     return chats.create({ engine });
   });
   // v0.9 conversa (fim)

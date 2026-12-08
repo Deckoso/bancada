@@ -7,7 +7,7 @@
   const B = window.bancada;
   const ICON = { claude: '✳︎', codex: '◎', agy: '✦' };
   let list = [];
-  let cb = { open: () => {}, create: () => {}, isOn: () => false, dot: () => null };
+  let cb = { open: () => {}, create: () => {}, isOn: () => false, dot: () => null, ais: () => [] };
 
   function init(opts) { cb = { ...cb, ...opts }; }
   async function refresh() {
@@ -34,7 +34,28 @@
     const b = document.getElementById('btn-new-chat'); if (!b) return;
     if (window.__REMOTE || !B.chats || !B.chats.create) { b.classList.add('hidden'); return; }
     b.addEventListener('click', () => cb.create());
+    // 1.1.1: ▾ ao lado = escolher a IA desta conversa (o clique no botão continua abrindo a IA principal)
+    const row = h('div', { class: 'chat-new-row' });
+    b.parentNode.insertBefore(row, b); row.appendChild(b);
+    const pick = h('button', { class: 'nav-item chat-pick', id: 'btn-new-chat-pick', type: 'button', 'aria-haspopup': 'menu', title: 'Escolher a IA desta conversa', 'data-help': 'Escolha com qual IA a conversa nova abre: Claude, Codex ou Google. O botão "Nova conversa" sozinho abre a sua IA principal.' }, '▾');
+    pick.addEventListener('click', (e) => { e.stopPropagation(); openPicker(pick); });
+    row.appendChild(pick);
   }
+  let menu = null;
+  function closePicker() { if (menu) { menu.remove(); menu = null; } }
+  function openPicker(anchor) {
+    if (menu) return closePicker();
+    menu = h('div', { class: 'term-menu chat-ai-menu', role: 'menu' },
+      h('p', { class: 'term-menu-tip', style: 'border:0;margin-top:0;padding-top:0', text: 'Nova conversa com:' }),
+      ...cb.ais().map(a => h('button', { class: 'term-menu-item', role: 'menuitem', 'data-help': a.installed ? `Abre uma conversa nova com ${a.label}.` : `${a.label} não está instalado: instale em Ajustes → Assistentes de IA.`, disabled: !a.installed, onclick: () => { closePicker(); cb.create(a.engine); } },
+        `${a.icon}  ${a.label}${a.main ? '  (principal)' : ''}${a.installed ? '' : '  — não instalado'}`)));
+    document.body.appendChild(menu);
+    const r = anchor.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+    menu.style.top = Math.min(r.bottom + 4, window.innerHeight - menu.offsetHeight - 8) + 'px';
+  }
+  document.addEventListener('mousedown', (e) => { if (menu && !menu.contains(e.target) && e.target.id !== 'btn-new-chat-pick') closePicker(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePicker(); }, true);
 
   window.ChatUI = { init, refresh, paint, titleOf, has, bindButton, list: () => list };
 })();

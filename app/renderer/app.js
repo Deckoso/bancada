@@ -173,11 +173,12 @@
     await go('project', p.id, { fromTab: true });
   }
   let creatingChat = false;
-  async function newChat() {
+  // 1.1.1: engine = 'claude' | 'codex' | 'agy' escolhida pela pessoa; sem engine = IA principal (⌘N, botão da lateral)
+  async function newChat(engine) {
     if (window.__REMOTE || !B.chats || !B.chats.create || creatingChat) return;
     creatingChat = true;   // um clique por vez: a conversa nova abre antes de aceitar outro pedido
     try {
-      const r = await B.chats.create({});
+      const r = await B.chats.create(engine ? { engine } : {});
       if (window.ChatUI) await window.ChatUI.refresh();
       await openChat(r.chat.id);
     } catch (e) { toast(String(e.message || e).replace(/^\[[A-Z_]+\]\s*/, '')); }
@@ -197,7 +198,9 @@
   }
   function bindChats() {
     if (!window.ChatUI) return;
-    window.ChatUI.init({ open: (id) => openChat(id), create: () => newChat(), isOn: (id) => S.view === 'project' && S.activeId === CHAT_ID && S.focusTerm === id, dot: (id) => dotFor(id) });
+    window.ChatUI.init({ open: (id) => openChat(id), create: (engine) => newChat(engine),
+      ais: () => { const main = mainAi(); return [main, ...['claude', 'codex', 'google'].filter(x => x !== main)].map(id => ({ id, engine: id === 'google' ? 'agy' : id, label: AI_LABEL[id], icon: AI_ICON[id], installed: !!S.aiInstalled[id], main: id === main })); },   // 1.1.1
+      isOn: (id) => S.view === 'project' && S.activeId === CHAT_ID && S.focusTerm === id, dot: (id) => dotFor(id) });
     window.ChatUI.bindButton();
     const kbd = document.getElementById('chat-kbd'); if (kbd && !window.__REMOTE) kbd.textContent = WIN ? 'Ctrl+Shift+N' : '⌘N';
     if (B.chats) {
@@ -726,7 +729,15 @@
       tabs.appendChild(el);
     }
     if (p.id === CHAT_ID) {   // v0.9 conversa: aqui só se abre conversa nova (pelo botão da lateral)
-      if (!window.__REMOTE) tabs.appendChild(h('button', { class: 'tab add', title: 'Nova conversa', 'data-help': 'conversa-nova', onclick: () => newChat() }, '+ Nova conversa'));
+      if (!window.__REMOTE) {
+        // 1.1.1: uma conversa nova com cada IA instalada (a principal primeiro)
+        const main = mainAi();
+        for (const id of [main, ...['claude', 'codex', 'google'].filter(x => x !== main)]) {
+          if (!S.aiInstalled[id]) continue;
+          tabs.appendChild(h('button', { class: 'tab add claude', 'data-help': `Nova conversa com ${AI_LABEL[id]}.${id === main ? ' É a sua IA principal.' : ''}`, title: `Nova conversa com ${AI_LABEL[id]}`, onclick: () => newChat(id === 'google' ? 'agy' : id) }, `+ ${AI_ICON[id]} ${AI_LABEL[id]}`));
+        }
+        if (!['claude', 'codex', 'google'].some(x => S.aiInstalled[x])) tabs.appendChild(h('button', { class: 'tab add', title: 'Nova conversa', 'data-help': 'conversa-nova', onclick: () => newChat() }, '+ Nova conversa'));
+      }
       return;
     }
     const main = mainAi();   // 1.0.5: o botão rápido abre a IA principal

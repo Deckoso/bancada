@@ -17,6 +17,15 @@ Formato:
 
 ---
 
+## 2026-12-08 (1.1.1, branch conversa-escolher-ia) — Deckoso (Claude)
+- **Mudou:** Conversa Simples com escolha de IA por conversa. `chat-ui.js`: ▾ ao lado de "Nova conversa" (menu com as
+  IAs, a principal primeiro, não instaladas desligadas); `app.js`: `newChat(engine)`, barra de abas da Conversa com um
+  botão por IA instalada; `index.js` `chats:create`: IA pedida e não instalada → erro `NOT_INSTALLED` com o caminho de
+  instalar. O motor das conversas (`chat.js`) já aceitava `claude|codex|agy`.
+- **Testado:** `npm test` 770/771 (a falha é a conhecida do `files.test.js`); app de dev oculto: ▾ → Codex abriu a
+  conversa no Codex; pedir Google sem instalar devolve o aviso; barra de abas com "+ ✳︎ Claude" e "+ ◎ Codex".
+- **Para a outra pessoa:** a IA local continua fora da Conversa Simples (decisão da 1.1.0).
+
 ## 2026-12-07 (1.1.0 publicada) — Deckoso (Claude)
 - **Mudou:** `main` 4be971a (squash do PR #5, já com a 1.0.5) e Release v1.1.0 (latest, Mac + Windows).
 - **Testado:** CI verde no Mac e no Windows (Codex instalado de verdade, app empacotado, copiar/colar). App empacotado
